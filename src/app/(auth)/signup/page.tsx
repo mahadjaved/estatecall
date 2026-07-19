@@ -28,6 +28,12 @@ export default function SignupPage() {
 
     const supabase = createClient()
 
+    if (!supabase) {
+      setError('Authentication is not configured. Please contact support.')
+      setLoading(false)
+      return
+    }
+
     const { data: authData, error: authError } = await supabase.auth.signUp({
       email: data.email,
       password: data.password,

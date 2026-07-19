@@ -26,6 +26,13 @@ export default function LoginPage() {
     setError(null)
 
     const supabase = createClient()
+
+    if (!supabase) {
+      setError('Authentication is not configured. Please contact support.')
+      setLoading(false)
+      return
+    }
+
     const { error: authError } = await supabase.auth.signInWithPassword({
       email: data.email,
       password: data.password,
