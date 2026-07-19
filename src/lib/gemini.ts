@@ -9,5 +9,5 @@ export function getGemini() {
 
 export function getGeminiModel(model?: string) {
   const genAI = getGemini()
-  return genAI.getGenerativeModel({ model: model || process.env.GOOGLE_AI_MODEL || 'gemini-2.0-flash' })
+  return genAI.getGenerativeModel({ model: model || process.env.GOOGLE_AI_MODEL || 'gemini-3.1-flash-lite' })
 }
