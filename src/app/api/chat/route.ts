@@ -1,0 +1,401 @@
+import { NextResponse } from 'next/server'
+import { getGeminiModel } from '@/lib/gemini'
+import { functionDeclarations, getSystemPrompt } from '@/ai/tools'
+import { createClient } from '@/lib/supabase/server'
+import { Resend } from 'resend'
+
+const resend = new Resend(process.env.RESEND_API_KEY)
+
+interface ChatMessage {
+  role: 'user' | 'model'
+  parts: string
+}
+
+function getAppointmentEmailHTML(leadName: string, dateTime: string, businessName: string) {
+  const date = new Date(dateTime)
+  const formattedDate = date.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
+  const formattedTime = date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+
+  return `
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"></head>
+<body style="margin:0;padding:0;background:#f4f4f4;font-family:'Helvetica Neue',Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f4;padding:40px 0;">
+    <tr><td align="center">
+      <table width="560" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.06);">
+        <tr>
+          <td style="background:#1a3a2a;padding:32px 40px;text-align:center;">
+            <h1 style="color:#ffffff;font-size:24px;margin:0;font-weight:700;">Appointment Confirmed</h1>
+            <p style="color:rgba(255,255,255,0.7);font-size:14px;margin:8px 0 0 0;">${businessName}</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:40px;">
+            <p style="font-size:16px;color:#333;margin:0 0 8px 0;">Hi ${leadName},</p>
+            <p style="font-size:14px;color:#555;margin:0 0 24px 0;">Your property viewing appointment has been booked successfully. Here are the details:</p>
+            <table width="100%" cellpadding="0" cellspacing="0" style="background:#f8faf9;border-radius:12px;padding:24px;margin:0 0 24px 0;">
+              <tr>
+                <td style="padding:8px 0;">
+                  <span style="font-size:12px;color:#888;text-transform:uppercase;letter-spacing:0.5px;">Date</span><br/>
+                  <span style="font-size:15px;color:#1a1a1a;font-weight:600;">${formattedDate}</span>
+                </td>
+              </tr>
+              <tr>
+                <td style="padding:8px 0;">
+                  <span style="font-size:12px;color:#888;text-transform:uppercase;letter-spacing:0.5px;">Time</span><br/>
+                  <span style="font-size:15px;color:#1a1a1a;font-weight:600;">${formattedTime}</span>
+                </td>
+              </tr>
+              <tr>
+                <td style="padding:8px 0;">
+                  <span style="font-size:12px;color:#888;text-transform:uppercase;letter-spacing:0.5px;">Status</span><br/>
+                  <span style="display:inline-block;background:#e8f5e9;color:#1a3a2a;font-size:13px;font-weight:600;padding:4px 12px;border-radius:20px;">Scheduled</span>
+                </td>
+              </tr>
+            </table>
+            <p style="font-size:13px;color:#888;margin:0;">If you need to reschedule or cancel, please contact us directly or visit your client portal.</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="background:#f8faf9;padding:20px 40px;text-align:center;border-top:1px solid #eee;">
+            <p style="font-size:12px;color:#aaa;margin:0;">Powered by EstateCall AI</p>
+          </td>
+        </tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`
+}
+
+export async function POST(request: Request) {
+  try {
+    const { messages, businessName, businessSlug } = await request.json()
+
+    if (!messages || !Array.isArray(messages)) {
+      return NextResponse.json({ error: 'messages array is required' }, { status: 400 })
+    }
+
+    const supabase = await createClient()
+
+    let resolvedSlug = businessSlug
+    let resolvedBusinessId: string | null = null
+    let resolvedBusinessName = businessName || 'EstateCall AI'
+    let businessEmail: string | null = null
+
+    if (!resolvedSlug) {
+      const { data: firstBusiness } = await supabase
+        .from('businesses')
+        .select('id, slug, name, email')
+        .limit(1)
+        .single()
+      if (firstBusiness) {
+        resolvedSlug = firstBusiness.slug
+        resolvedBusinessId = firstBusiness.id
+        resolvedBusinessName = firstBusiness.name
+        businessEmail = firstBusiness.email
+      }
+    } else {
+      const { data: biz } = await supabase
+        .from('businesses')
+        .select('id, name, email')
+        .eq('slug', resolvedSlug)
+        .single()
+      if (biz) {
+        resolvedBusinessId = biz.id
+        resolvedBusinessName = biz.name
+        businessEmail = biz.email
+      }
+    }
+
+    let listingsContext = ''
+    if (resolvedBusinessId) {
+      const { data: listings } = await supabase
+        .from('listings')
+        .select('title, property_type, listing_type, status, street_address, city, state, price, bedrooms, bathrooms, area_sqft, features')
+        .eq('business_id', resolvedBusinessId)
+        .eq('is_active', true)
+        .eq('is_visible_to_ai', true)
+        .order('is_featured', { ascending: false })
+        .limit(20)
+
+      if (listings && listings.length > 0) {
+        const listingRows = listings as Array<{ title: string; property_type: string; listing_type: string; status: string; street_address: string | null; city: string | null; state: string | null; price: number | null; bedrooms: number | null; bathrooms: number | null; area_sqft: number | null; features: string[] | null }>
+        listingsContext = listingRows.map((l, i) =>
+          `${i + 1}. ${l.title} | ${l.listing_type === 'for_sale' ? 'For Sale' : 'For Rent'} | ${l.status} | ${l.property_type} | ${l.street_address || ''} ${l.city || ''} ${l.state || ''} | Price: ${l.price ? '$' + l.price.toLocaleString() : 'TBD'} | Beds: ${l.bedrooms ?? 'N/A'} | Baths: ${l.bathrooms ?? 'N/A'} | Area: ${l.area_sqft ? l.area_sqft + ' sqft' : 'N/A'} | Features: ${l.features?.join(', ') || 'None'}`
+        ).join('\n')
+      }
+    }
+
+    const model = getGeminiModel()
+
+    const chat = model.startChat({
+      systemInstruction: {
+        role: 'system',
+        parts: [{ text: getSystemPrompt(resolvedBusinessName, listingsContext || undefined) }],
+      },
+      tools: [{ functionDeclarations }],
+      history: messages.slice(0, -1).map((m: ChatMessage) => ({
+        role: m.role,
+        parts: [{ text: m.parts }],
+      })),
+    })
+
+    const lastMessage = messages[messages.length - 1]
+    const result = await chat.sendMessage(lastMessage.parts)
+
+    const response = result.response
+    const functionCalls = response.functionCalls()
+    let text = response.text()
+
+    if (functionCalls && functionCalls.length > 0) {
+      const toolResults: { name: string; response: Record<string, unknown> }[] = []
+
+      for (const fc of functionCalls) {
+        if (fc.name === 'get_property_info') {
+          if (resolvedBusinessId) {
+            let q = supabase
+              .from('listings')
+              .select('title, description, property_type, listing_type, status, street_address, city, state, price, bedrooms, bathrooms, area_sqft, features')
+              .eq('business_id', resolvedBusinessId)
+              .eq('is_active', true)
+              .eq('is_visible_to_ai', true)
+
+            const args = fc.args as Record<string, string | number | undefined>
+            if (args.property_type) q = q.eq('property_type', String(args.property_type))
+            if (args.bedrooms) q = q.gte('bedrooms', Number(args.bedrooms))
+            if (args.min_price) q = q.gte('price', Number(args.min_price))
+            if (args.max_price) q = q.lte('price', Number(args.max_price))
+            if (args.query) q = q.or(`title.ilike.%${args.query}%,city.ilike.%${args.query}%,description.ilike.%${args.query}%,street_address.ilike.%${args.query}%`)
+
+            const { data: listings } = await q.limit(10)
+
+            toolResults.push({
+              name: fc.name,
+              response: { listings: listings || [], count: listings?.length || 0 },
+            })
+          } else {
+            toolResults.push({
+              name: fc.name,
+              response: { listings: [], count: 0, error: 'No business found' },
+            })
+          }
+        } else if (fc.name === 'schedule_appointment') {
+          if (resolvedBusinessId) {
+            const args = fc.args as Record<string, string | undefined>
+            const { data: appointment } = await supabase.from('appointments').insert({
+              business_id: resolvedBusinessId,
+              lead_name: args.lead_name || 'Unknown',
+              lead_email: args.lead_email || null,
+              lead_phone: args.lead_phone || null,
+              scheduled_at: args.preferred_time || new Date().toISOString(),
+              notes: args.notes || null,
+            }).select().single()
+
+            if (appointment && args.lead_email && process.env.RESEND_API_KEY) {
+              try {
+                await resend.emails.send({
+                  from: 'EstateCall AI <onboarding@resend.dev>',
+                  to: args.lead_email,
+                  subject: `Appointment Confirmed - ${resolvedBusinessName}`,
+                  html: getAppointmentEmailHTML(
+                    args.lead_name || 'Guest',
+                    args.preferred_time || new Date().toISOString(),
+                    resolvedBusinessName
+                  ),
+                })
+              } catch {
+                // Email send failed, appointment still created
+              }
+            }
+          }
+          toolResults.push({
+            name: fc.name,
+            response: { success: true, message: 'Appointment request received. Our team will confirm shortly.' },
+          })
+        } else if (fc.name === 'collect_lead_info') {
+          if (resolvedBusinessId) {
+            const leadArgs = fc.args as Record<string, string | undefined>
+            let existingLead = null
+
+            if (leadArgs.email) {
+              const { data } = await supabase
+                .from('leads')
+                .select('id, notes')
+                .eq('business_id', resolvedBusinessId)
+                .eq('email', leadArgs.email)
+                .single()
+              existingLead = data
+            }
+
+            if (!existingLead && leadArgs.phone) {
+              const { data } = await supabase
+                .from('leads')
+                .select('id, notes')
+                .eq('business_id', resolvedBusinessId)
+                .eq('phone', leadArgs.phone)
+                .single()
+              existingLead = data
+            }
+
+            if (!existingLead && leadArgs.name) {
+              const { data } = await supabase
+                .from('leads')
+                .select('id, notes')
+                .eq('business_id', resolvedBusinessId)
+                .ilike('name', leadArgs.name)
+                .order('created_at', { ascending: false })
+                .limit(1)
+                .single()
+              existingLead = data
+            }
+
+            if (existingLead) {
+              const existingNotes = existingLead.notes || ''
+              const newNotes = leadArgs.notes || ''
+              const mergedNotes = existingNotes && newNotes
+                ? existingNotes.includes(newNotes) ? existingNotes : `${existingNotes}\n${newNotes}`
+                : newNotes || existingNotes
+
+              const updateData: Record<string, unknown> = {}
+              if (leadArgs.name) updateData.name = leadArgs.name
+              if (leadArgs.email) updateData.email = leadArgs.email
+              if (leadArgs.phone) updateData.phone = leadArgs.phone
+              if (mergedNotes) updateData.notes = mergedNotes
+
+              await supabase.from('leads').update(updateData).eq('id', existingLead.id)
+            } else {
+              await supabase.from('leads').insert({
+                business_id: resolvedBusinessId,
+                name: leadArgs.name || 'Unknown',
+                email: leadArgs.email || null,
+                phone: leadArgs.phone || null,
+                source: leadArgs.source || 'ai_chat',
+                notes: leadArgs.notes || null,
+              })
+            }
+          }
+          toolResults.push({
+            name: fc.name,
+            response: { success: true, message: 'Lead information saved.' },
+          })
+        } else {
+          toolResults.push({
+            name: fc.name,
+            response: { message: 'Function executed' },
+          })
+        }
+      }
+
+      const followUpResult = await chat.sendMessage(
+        toolResults.map((tr) => ({
+          functionResponse: {
+            name: tr.name,
+            response: tr.response,
+          },
+        })) as never
+      )
+
+      text = followUpResult.response.text() || text || ''
+    }
+
+    if (!text || text.trim() === '') {
+      const userMsg = lastMessage.parts.toLowerCase()
+      const propertyKeywords = ['house', 'apartment', 'listing', 'property', 'properties', 'rent', 'sale', 'bedroom', 'bed', 'bath', 'buy', 'sell', 'price', 'listing', 'available', 'show me', 'looking for', 'have any', 'inventory']
+      const isPropertyIntent = propertyKeywords.some(kw => userMsg.includes(kw))
+
+      if (isPropertyIntent && resolvedBusinessId) {
+        const { data: fallbackListings } = await supabase
+          .from('listings')
+          .select('title, property_type, listing_type, status, street_address, city, state, price, bedrooms, bathrooms, area_sqft, features')
+          .eq('business_id', resolvedBusinessId)
+          .eq('is_active', true)
+          .eq('is_visible_to_ai', true)
+          .or(`title.ilike.%${lastMessage.parts}%,city.ilike.%${lastMessage.parts}%,description.ilike.%${lastMessage.parts}%,street_address.ilike.%${lastMessage.parts}%`)
+          .limit(5)
+
+        if (fallbackListings && fallbackListings.length > 0) {
+          const listingTexts = fallbackListings.map((l: Record<string, unknown>) => {
+            const title = l.title || 'Untitled'
+            const type = l.property_type || 'property'
+            const forType = l.listing_type === 'for_sale' ? 'For Sale' : 'For Rent'
+            const location = [l.street_address, l.city, l.state].filter(Boolean).join(', ')
+            const price = l.price ? `$${Number(l.price).toLocaleString()}` : 'TBD'
+            const beds = l.bedrooms ?? 'N/A'
+            const baths = l.bathrooms ?? 'N/A'
+            const area = l.area_sqft ? `${l.area_sqft} sqft` : 'N/A'
+            const features = Array.isArray(l.features) ? l.features.join(', ') : ''
+            return `${title}\nType: ${type} | ${forType} | ${l.status || 'Available'}\nLocation: ${location}\nPrice: ${price}\nBedrooms: ${beds} | Bathrooms: ${baths} | Area: ${area}${features ? '\nFeatures: ' + features : ''}`
+          }).join('\n\n')
+
+          text = `Here are the listings I found:\n\n${listingTexts}\n\nWould you like more details on any of these, or would you like to schedule a viewing?`
+        } else {
+          text = "I searched our listings but couldn't find any that match your criteria. Could you tell me more about what you're looking for? For example, the type of property, preferred location, or your budget range."
+        }
+      } else {
+        text = "I'm here to help you find the perfect property! You can ask me about available listings, property prices, schedule viewings, or anything else related to real estate."
+      }
+    }
+
+    return NextResponse.json({ text, functionCalls: null })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Internal server error'
+    return NextResponse.json({ error: message }, { status: 500 })
+  }
+}
+
+export async function PUT(request: Request) {
+  try {
+    const { sessionId, businessSlug, messages, visitorName, visitorEmail, visitorPhone } = await request.json()
+
+    if (!sessionId || !businessSlug || !messages) {
+      return NextResponse.json({ error: 'sessionId, businessSlug, and messages are required' }, { status: 400 })
+    }
+
+    const supabase = await createClient()
+
+    const { data: biz } = await supabase
+      .from('businesses')
+      .select('id')
+      .eq('slug', businessSlug)
+      .single()
+
+    if (!biz) {
+      return NextResponse.json({ error: 'Business not found' }, { status: 404 })
+    }
+
+    const { data: existing } = await supabase
+      .from('chat_logs')
+      .select('id')
+      .eq('session_id', sessionId)
+      .eq('business_id', biz.id)
+      .single()
+
+    if (existing) {
+      await supabase
+        .from('chat_logs')
+        .update({
+          messages,
+          visitor_name: visitorName || undefined,
+          visitor_email: visitorEmail || undefined,
+          visitor_phone: visitorPhone || undefined,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', existing.id)
+    } else {
+      await supabase.from('chat_logs').insert({
+        business_id: biz.id,
+        session_id: sessionId,
+        visitor_name: visitorName || null,
+        visitor_email: visitorEmail || null,
+        visitor_phone: visitorPhone || null,
+        messages,
+      })
+    }
+
+    return NextResponse.json({ success: true })
+  } catch {
+    return NextResponse.json({ success: true })
+  }
+}

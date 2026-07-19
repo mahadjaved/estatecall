@@ -1,0 +1,185 @@
+export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
+
+export interface Database {
+  public: {
+    Tables: {
+      businesses: {
+        Row: {
+          id: string
+          user_id: string
+          name: string
+          slug: string
+          logo_url: string | null
+          phone: string | null
+          email: string | null
+          website: string | null
+          address: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          name: string
+          slug: string
+          logo_url?: string | null
+          phone?: string | null
+          email?: string | null
+          website?: string | null
+          address?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          name?: string
+          slug?: string
+          logo_url?: string | null
+          phone?: string | null
+          email?: string | null
+          website?: string | null
+          address?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
+      agents: {
+        Row: {
+          id: string
+          business_id: string
+          name: string
+          description: string | null
+          system_prompt: string | null
+          is_active: boolean
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          business_id: string
+          name: string
+          description?: string | null
+          system_prompt?: string | null
+          is_active?: boolean
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          business_id?: string
+          name?: string
+          description?: string | null
+          system_prompt?: string | null
+          is_active?: boolean
+          created_at?: string
+        }
+        Relationships: []
+      }
+      appointments: {
+        Row: {
+          id: string
+          business_id: string
+          agent_id: string | null
+          lead_name: string
+          lead_email: string | null
+          lead_phone: string | null
+          scheduled_at: string
+          status: string
+          notes: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          business_id: string
+          agent_id?: string | null
+          lead_name: string
+          lead_email?: string | null
+          lead_phone?: string | null
+          scheduled_at: string
+          status?: string
+          notes?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          business_id?: string
+          agent_id?: string | null
+          lead_name?: string
+          lead_email?: string | null
+          lead_phone?: string | null
+          scheduled_at?: string
+          status?: string
+          notes?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
+      leads: {
+        Row: {
+          id: string
+          business_id: string
+          name: string
+          email: string | null
+          phone: string | null
+          source: string | null
+          status: string
+          notes: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          business_id: string
+          name: string
+          email?: string | null
+          phone?: string | null
+          source?: string | null
+          status?: string
+          notes?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          business_id?: string
+          name?: string
+          email?: string | null
+          phone?: string | null
+          source?: string | null
+          status?: string
+          notes?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
+      subscriptions: {
+        Row: {
+          id: string
+          user_id: string
+          stripe_customer_id: string | null
+          stripe_subscription_id: string | null
+          plan_name: string
+          status: string
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          stripe_customer_id?: string | null
+          stripe_subscription_id?: string | null
+          plan_name?: string
+          status?: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          stripe_customer_id?: string | null
+          stripe_subscription_id?: string | null
+          plan_name?: string
+          status?: string
+          created_at?: string
+        }
+        Relationships: []
+      }
+    }
+    Views: Record<string, never>
+    Functions: Record<string, never>
+    Enums: Record<string, never>
+  }
+}
