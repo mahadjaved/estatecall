@@ -2,8 +2,6 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { Resend } from 'resend'
 
-const resend = new Resend(process.env.RESEND_API_KEY)
-
 function getAppointmentEmailHTML(leadName: string, dateTime: string, businessName: string) {
   const date = new Date(dateTime)
   const formattedDate = date.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
@@ -127,7 +125,7 @@ export async function POST(request: Request) {
 
     if (process.env.RESEND_API_KEY) {
       try {
-        await resend.emails.send({
+        await new Resend(process.env.RESEND_API_KEY).emails.send({
           from: 'EstateCall AI <onboarding@resend.dev>',
           to: lead_email,
           subject: `Appointment Confirmed - ${business.name}`,

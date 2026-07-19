@@ -4,8 +4,6 @@ import { functionDeclarations, getSystemPrompt } from '@/ai/tools'
 import { createClient } from '@/lib/supabase/server'
 import { Resend } from 'resend'
 
-const resend = new Resend(process.env.RESEND_API_KEY)
-
 interface ChatMessage {
   role: 'user' | 'model'
   parts: string
@@ -195,7 +193,7 @@ export async function POST(request: Request) {
 
             if (appointment && args.lead_email && process.env.RESEND_API_KEY) {
               try {
-                await resend.emails.send({
+                await new Resend(process.env.RESEND_API_KEY).emails.send({
                   from: 'EstateCall AI <onboarding@resend.dev>',
                   to: args.lead_email,
                   subject: `Appointment Confirmed - ${resolvedBusinessName}`,
