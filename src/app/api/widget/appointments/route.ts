@@ -12,6 +12,10 @@ export async function POST(request: Request) {
 
     const supabase = await createClient()
 
+    if (!supabase) {
+      return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
+    }
+
     const { data: appointment, error } = await supabase
       .from('appointments')
       .insert({

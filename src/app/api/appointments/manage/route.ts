@@ -98,6 +98,10 @@ export async function DELETE(request: Request) {
 
     const supabase = await createClient()
 
+    if (!supabase) {
+      return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
+    }
+
     const { data: appointment, error: fetchError } = await supabase
       .from('appointments')
       .select('*, businesses(name)')
@@ -146,6 +150,10 @@ export async function PATCH(request: Request) {
 
     const supabase = await createClient()
 
+    if (!supabase) {
+      return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
+    }
+
     const { data: appointment, error: fetchError } = await supabase
       .from('appointments')
       .select('*, businesses(name)')
@@ -157,7 +165,6 @@ export async function PATCH(request: Request) {
     }
 
     const { error } = await supabase
-      .from('appointments')
       .update({ scheduled_at, status: 'scheduled' })
       .eq('id', id)
 

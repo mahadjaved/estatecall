@@ -3,7 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 
 export default async function Home() {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user } } = supabase ? await supabase.auth.getUser() : { data: { user: null } }
 
   return (
     <div className="min-h-screen" style={{ background: '#f8faf8' }}>

@@ -5,6 +5,16 @@ export default async function ChatPage({ params }: { params: Promise<{ slug: str
   const { slug } = await params
   const supabase = await createClient()
 
+  if (!supabase) {
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', fontFamily: 'Inter, system-ui, sans-serif', background: '#f8fafc' }}>
+        <div style={{ textAlign: 'center' }}>
+          <p style={{ fontSize: '14px', color: '#64748b' }}>Chat is not available</p>
+        </div>
+      </div>
+    )
+  }
+
   const { data: business } = await supabase
     .from('businesses')
     .select('id, name, slug')

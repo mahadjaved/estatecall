@@ -77,6 +77,10 @@ export async function POST(request: Request) {
 
     const supabase = await createClient()
 
+    if (!supabase) {
+      return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
+    }
+
     let resolvedSlug = businessSlug
     let resolvedBusinessId: string | null = null
     let resolvedBusinessName = businessName || 'EstateCall AI'
@@ -352,6 +356,10 @@ export async function PUT(request: Request) {
     }
 
     const supabase = await createClient()
+
+    if (!supabase) {
+      return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
+    }
 
     const { data: biz } = await supabase
       .from('businesses')

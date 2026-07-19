@@ -17,6 +17,10 @@ export async function GET(request: Request) {
 
     const supabase = await createClient()
 
+    if (!supabase) {
+      return NextResponse.json({ listings: [] })
+    }
+
     const { data: business, error: bizError } = await supabase
       .from('businesses')
       .select('id')

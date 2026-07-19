@@ -12,6 +12,10 @@ export async function GET(request: Request) {
 
     const supabase = await createClient()
 
+    if (!supabase) {
+      return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
+    }
+
     const { data: business, error } = await supabase
       .from('businesses')
       .select('*')

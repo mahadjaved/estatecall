@@ -88,6 +88,7 @@ export async function GET(request: NextRequest) {
 
   if (mode === 'subscribe' && verifyToken) {
     const supabase = await createClient()
+    if (!supabase) return new NextResponse('Forbidden', { status: 403 })
     const { data: config } = await supabase
       .from('whatsapp_config')
       .select('id')
@@ -110,6 +111,10 @@ export async function POST(request: NextRequest) {
   try {
     const payload: WhatsAppPayload = await request.json()
     const supabase = await createClient()
+
+    if (!supabase) {
+      return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
+    }
 
     for (const entry of payload.entry) {
       for (const change of entry.changes) {
