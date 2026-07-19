@@ -150,7 +150,10 @@ export function useChat(businessName?: string, businessSlug?: string) {
         }),
       })
 
-      if (!res.ok) throw new Error('Failed to get AI response')
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        throw new Error(body.error || `Server error (${res.status})`)
+      }
 
       const data = await res.json()
       const rawReply = data.text || 'I could not process that request.'
