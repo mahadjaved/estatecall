@@ -10,6 +10,7 @@ const nextConfig = {
   },
   async rewrites() {
     return [
+      { source: '/api/whatsapp/', destination: '/api/whatsapp' },
       { source: '/widget.js', destination: '/api/widget-script' },
     ];
   },
