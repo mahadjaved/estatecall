@@ -17,6 +17,7 @@ const seenNotificationIds = new Set<string>()
 
 export default function FloatingNotifications() {
   const [toasts, setToasts] = useState<Toast[]>([])
+  const mountedAtRef = useRef<string>(new Date().toISOString())
 
   useEffect(() => {
     return subscribeToasts(setToasts)
@@ -42,6 +43,7 @@ export default function FloatingNotifications() {
         .eq('business_id', business.id)
         .eq('type', 'appointment')
         .eq('is_read', false)
+        .gte('created_at', mountedAtRef.current)
         .order('created_at', { ascending: false })
         .limit(3)
 

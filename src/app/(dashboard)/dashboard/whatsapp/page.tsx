@@ -29,6 +29,7 @@ interface WhatsAppConfig {
   phone_number_id: string | null
   access_token: string | null
   webhook_url: string | null
+  verify_token: string | null
 }
 
 interface Conversation {
@@ -111,7 +112,7 @@ export default function WhatsAppPage() {
     if (!user) return
     const { data: business } = await supabase
       .from('businesses')
-      .select('id')
+      .select('id, slug')
       .eq('user_id', user.id)
       .limit(1)
       .single()
@@ -123,7 +124,31 @@ export default function WhatsAppPage() {
       .eq('business_id', business.id)
       .limit(1)
       .single()
-    if (data) setConfig(data as WhatsAppConfig)
+
+    if (data) {
+      const cfg = data as WhatsAppConfig
+      if (!cfg.webhook_url) {
+        const webhookUrl = `${window.location.origin}/api/whatsapp`
+        await supabase.from('whatsapp_config').update({ webhook_url: webhookUrl }).eq('id', cfg.id)
+        cfg.webhook_url = webhookUrl
+      }
+      setConfig(cfg)
+    } else {
+      const webhookUrl = `${window.location.origin}/api/whatsapp`
+      const verifyToken = process.env.NEXT_PUBLIC_WHATSAPP_VERIFY_TOKEN || 'estatecall_verify'
+      const { data: newConfig } = await supabase
+        .from('whatsapp_config')
+        .insert({
+          business_id: business.id,
+          is_active: false,
+          auto_reply: true,
+          webhook_url: webhookUrl,
+          verify_token: verifyToken,
+        })
+        .select('*')
+        .single()
+      if (newConfig) setConfig(newConfig as WhatsAppConfig)
+    }
   }, [])
 
   const fetchConversations = useCallback(async () => {
@@ -289,6 +314,9 @@ export default function WhatsAppPage() {
   const updateConfig = async (updates: Partial<WhatsAppConfig>) => {
     const supabase = createClient()
     if (!supabase || !config) return
+    if (!config.webhook_url) {
+      updates.webhook_url = `${window.location.origin}/api/whatsapp`
+    }
     await supabase
       .from('whatsapp_config')
       .update(updates)

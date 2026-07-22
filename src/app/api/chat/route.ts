@@ -69,7 +69,7 @@ function getAppointmentEmailHTML(leadName: string, dateTime: string, businessNam
 
 export async function POST(request: Request) {
   try {
-    const { messages, businessName, businessSlug } = await request.json()
+    const { messages, businessName, businessSlug, visitorEmail } = await request.json()
 
     if (!messages || !Array.isArray(messages)) {
       return NextResponse.json({ error: 'messages array is required' }, { status: 400 })
@@ -108,6 +108,25 @@ export async function POST(request: Request) {
         resolvedBusinessId = biz.id
         resolvedBusinessName = biz.name
         businessEmail = biz.email
+      }
+    }
+
+    if (resolvedBusinessId && visitorEmail) {
+      const { data: existingLead } = await supabase
+        .from('leads')
+        .select('id')
+        .eq('business_id', resolvedBusinessId)
+        .eq('email', visitorEmail)
+        .single()
+
+      if (!existingLead) {
+        await supabase.from('leads').insert({
+          business_id: resolvedBusinessId,
+          name: 'Unknown',
+          email: visitorEmail,
+          source: 'ai_chat',
+          notes: null,
+        })
       }
     }
 

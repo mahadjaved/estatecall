@@ -10,6 +10,57 @@ function formatMessage(text: string) {
   return text.replace(/\*\*/g, '').replace(/\*/g, '').replace(/#{1,6}\s/g, '').replace(/`{1,3}[^`]*`{1,3}/g, (m) => m.replace(/`/g, '')).replace(/^\s*[-*]\s+/gm, '').replace(/\n{3,}/g, '\n\n').trim()
 }
 
+function EmailGate({ onEmailSubmit, businessName, primaryColor }: { onEmailSubmit: (email: string) => void; businessName: string; primaryColor: string }) {
+  const [email, setEmail] = useState('')
+  const [error, setError] = useState('')
+
+  function handleSubmit() {
+    const trimmed = email.trim()
+    if (!trimmed) {
+      setError('Please enter your email address')
+      return
+    }
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    if (!emailRegex.test(trimmed)) {
+      setError('Please enter a valid email address')
+      return
+    }
+    setError('')
+    onEmailSubmit(trimmed)
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '32px 24px', textAlign: 'center', flex: 1 }}>
+      <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: primaryColor, display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '16px' }}>
+        <MessageCircle size={24} color="#fff" />
+      </div>
+      <h3 style={{ fontSize: '16px', fontWeight: 600, margin: '0 0 8px 0', color: '#1a1a1a' }}>Welcome to {businessName}</h3>
+      <p style={{ fontSize: '13px', color: '#666', margin: '0 0 20px 0', lineHeight: '1.5' }}>Enter your email to start chatting with our AI assistant</p>
+      <input
+        type="email"
+        placeholder="your@email.com"
+        value={email}
+        onChange={(e) => { setEmail(e.target.value); setError('') }}
+        onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
+        style={{
+          width: '100%', maxWidth: '260px', fontSize: '13px', padding: '10px 14px',
+          borderRadius: '8px', border: error ? '1px solid #ef4444' : '1px solid #ddd',
+          outline: 'none', marginBottom: '8px', boxSizing: 'border-box',
+        }}
+      />
+      {error && <p style={{ fontSize: '11px', color: '#ef4444', margin: '0 0 8px 0' }}>{error}</p>}
+      <button
+        onClick={handleSubmit}
+        style={{
+          width: '100%', maxWidth: '260px', padding: '10px 0', borderRadius: '8px',
+          border: 'none', background: primaryColor, color: '#fff', fontSize: '13px',
+          fontWeight: 600, cursor: 'pointer',
+        }}
+      >Continue</button>
+    </div>
+  )
+}
+
 function BookingForm({ data, onConfirm, onCancel, isSubmitting }: {
   data: { lead_name: string; lead_email: string; lead_phone: string; preferred_time: string; notes?: string }
   onConfirm: () => void; onCancel: () => void; isSubmitting: boolean
@@ -77,9 +128,25 @@ interface Props {
   fullPage?: boolean
 }
 
+function getEmailStorageKey(slug: string) {
+  return `estatecall_chat_email_${slug}`
+}
+
+function getStoredEmail(slug: string): string | null {
+  if (typeof window === 'undefined') return null
+  return localStorage.getItem(getEmailStorageKey(slug))
+}
+
+function storeEmail(slug: string, email: string) {
+  if (typeof window === 'undefined') return
+  localStorage.setItem(getEmailStorageKey(slug), email)
+}
+
 export default function ChatWidget({ businessName, businessSlug, primaryColor, secondaryColor, isPulse, cardBg, textColor, font, defaultOpen = false, fullPage = false }: Props) {
   const [open, setOpen] = useState(fullPage || defaultOpen)
-  const { messages, isLoading, error, sendMessage, bookingData, clearBookingData, clearMessages } = useChat(businessName, businessSlug)
+  const [visitorEmail, setVisitorEmail] = useState<string | null>(() => getStoredEmail(businessSlug))
+  const [showEmailGate, setShowEmailGate] = useState(false)
+  const { messages, isLoading, error, sendMessage, bookingData, clearBookingData, clearMessages } = useChat(businessName, businessSlug, visitorEmail || undefined)
   const [input, setInput] = useState('')
   const [bookingSuccess, setBookingSuccess] = useState(false)
   const [bookingSubmitting, setBookingSubmitting] = useState(false)
@@ -91,6 +158,18 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages, bookingData, bookingError, bookingSuccess])
 
   useEffect(() => { setBookingError('') }, [messages])
+
+  useEffect(() => {
+    if (open && !visitorEmail && !fullPage) {
+      setShowEmailGate(true)
+    }
+  }, [open, visitorEmail, fullPage])
+
+  function handleEmailSubmit(email: string) {
+    storeEmail(businessSlug, email)
+    setVisitorEmail(email)
+    setShowEmailGate(false)
+  }
 
   function handleSend() {
     if (!input.trim() || isLoading) return
@@ -119,11 +198,24 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
     setBookingSubmitting(false)
   }
 
+  function handleOpen() {
+    if (!open) {
+      if (!visitorEmail && !fullPage) {
+        setShowEmailGate(true)
+      }
+      setOpen(true)
+    } else {
+      setOpen(false)
+    }
+  }
+
+  const showChat = visitorEmail || fullPage
+
   return (
     <div style={fullPage ? { position: 'fixed', inset: 0, zIndex: 2147483647, fontFamily: font } : { position: 'fixed', bottom: '20px', right: '20px', zIndex: 2147483647, fontFamily: font }}>
       {!fullPage && (
         <button
-          onClick={() => setOpen(!open)}
+          onClick={handleOpen}
           style={{
             width: '56px', height: '56px', borderRadius: '50%', border: 'none', cursor: 'pointer',
             background: p, display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -157,7 +249,7 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
                 <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.7)' }}>Online</span>
               </div>
             </div>
-            {messages.length > 0 && (
+            {showChat && messages.length > 0 && (
               <button
                 onClick={clearMessages}
                 title="New conversation"
@@ -173,92 +265,98 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
             )}
           </div>
 
-          <div style={{ flex: 1, padding: '16px', overflow: 'auto', display: 'flex', flexDirection: 'column', gap: '12px', background: fullPage ? '#f8f8f8' : (isPulse ? '#111' : '#f8f8f8') }}>
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: p, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                <MessageCircle size={12} color="#fff" />
-              </div>
-              <div style={{ borderRadius: '12px', borderTopLeftRadius: '4px', padding: '8px 12px', maxWidth: '80%', background: cardBg, boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
-                <p style={{ fontSize: '12px', lineHeight: '1.5', whiteSpace: 'pre-wrap', color: textColor, margin: 0 }}>Hi! I&apos;m the AI assistant for {businessName}. How can I help you today?</p>
-              </div>
-            </div>
-
-            {messages.map((msg: { role: string; parts: string }, i: number) => (
-              <div key={i} style={{ display: 'flex', gap: '8px', flexDirection: msg.role === 'user' ? 'row-reverse' : 'row' }}>
-                {msg.role !== 'user' && (
+          {!showChat ? (
+            <EmailGate onEmailSubmit={handleEmailSubmit} businessName={businessName} primaryColor={primaryColor} />
+          ) : (
+            <>
+              <div style={{ flex: 1, padding: '16px', overflow: 'auto', display: 'flex', flexDirection: 'column', gap: '12px', background: fullPage ? '#f8f8f8' : (isPulse ? '#111' : '#f8f8f8') }}>
+                <div style={{ display: 'flex', gap: '8px' }}>
                   <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: p, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                     <MessageCircle size={12} color="#fff" />
                   </div>
+                  <div style={{ borderRadius: '12px', borderTopLeftRadius: '4px', padding: '8px 12px', maxWidth: '80%', background: cardBg, boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
+                    <p style={{ fontSize: '12px', lineHeight: '1.5', whiteSpace: 'pre-wrap', color: textColor, margin: 0 }}>Hi! I&apos;m the AI assistant for {businessName}. How can I help you today?</p>
+                  </div>
+                </div>
+
+                {messages.map((msg: { role: string; parts: string }, i: number) => (
+                  <div key={i} style={{ display: 'flex', gap: '8px', flexDirection: msg.role === 'user' ? 'row-reverse' : 'row' }}>
+                    {msg.role !== 'user' && (
+                      <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: p, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                        <MessageCircle size={12} color="#fff" />
+                      </div>
+                    )}
+                    <div style={{
+                      borderRadius: '12px', padding: '8px 12px', maxWidth: '80%',
+                      ...(msg.role === 'user'
+                        ? { borderTopRightRadius: '4px', background: p, color: '#fff' }
+                        : { borderTopLeftRadius: '4px', background: cardBg, color: textColor }),
+                      boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
+                    }}>
+                      <p style={{ fontSize: '12px', lineHeight: '1.5', whiteSpace: 'pre-wrap', margin: 0 }}>{formatMessage(msg.parts)}</p>
+                    </div>
+                  </div>
+                ))}
+
+                {bookingData && (
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: p, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <MessageCircle size={12} color="#fff" />
+                    </div>
+                    <BookingForm data={bookingData} onConfirm={handleBookingConfirm} onCancel={() => clearBookingData()} isSubmitting={bookingSubmitting} />
+                  </div>
                 )}
-                <div style={{
-                  borderRadius: '12px', padding: '8px 12px', maxWidth: '80%',
-                  ...(msg.role === 'user'
-                    ? { borderTopRightRadius: '4px', background: p, color: '#fff' }
-                    : { borderTopLeftRadius: '4px', background: cardBg, color: textColor }),
-                  boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
-                }}>
-                  <p style={{ fontSize: '12px', lineHeight: '1.5', whiteSpace: 'pre-wrap', margin: 0 }}>{formatMessage(msg.parts)}</p>
+
+                {bookingSuccess && (
+                  <div style={{ borderRadius: '12px', borderTopLeftRadius: '4px', padding: '10px 14px', maxWidth: '80%', background: '#f0fdf4', border: '1px solid #bbf7d0' }}>
+                    <p style={{ fontSize: '12px', fontWeight: 500, color: '#166534', margin: 0 }}>Appointment booked! A confirmation email has been sent.</p>
+                  </div>
+                )}
+
+                {bookingError && (
+                  <div style={{ borderRadius: '12px', borderTopLeftRadius: '4px', padding: '10px 14px', maxWidth: '80%', background: '#fef2f2', border: '1px solid #fecaca' }}>
+                    <p style={{ fontSize: '12px', fontWeight: 500, color: '#991b1b', margin: 0 }}>{bookingError}</p>
+                  </div>
+                )}
+
+                {isLoading && (
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: p, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <MessageCircle size={12} color="#fff" />
+                    </div>
+                    <div style={{ borderRadius: '12px', borderTopLeftRadius: '4px', padding: '10px 12px', background: cardBg, boxShadow: '0 1px 3px rgba(0,0,0,0.06)', display: 'flex', gap: '6px' }}>
+                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: p, animation: 'bounce 1s infinite 0ms' }} />
+                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: p, animation: 'bounce 1s infinite 150ms' }} />
+                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: p, animation: 'bounce 1s infinite 300ms' }} />
+                    </div>
+                  </div>
+                )}
+
+                {error && <div style={{ padding: '8px 12px', borderRadius: '8px', fontSize: '11px', background: '#fef2f2', color: '#dc2626' }}>{error}</div>}
+                <div ref={messagesEndRef} />
+              </div>
+
+              <div style={{ padding: '12px', borderTop: `1px solid ${fullPage ? '#e5e5e5' : (isPulse ? '#333' : '#e5e5e5')}`, background: cardBg }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <input
+                    style={{ flex: 1, fontSize: '12px', padding: '8px 12px', borderRadius: '8px', border: `1px solid ${fullPage ? '#ddd' : (isPulse ? '#333' : '#ddd')}`, outline: 'none', color: textColor, background: fullPage ? '#fff' : (isPulse ? '#111' : '#fff') }}
+                    placeholder="Type a message..."
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && handleSend()}
+                    disabled={isLoading}
+                  />
+                  <button
+                    onClick={handleSend}
+                    disabled={isLoading || !input.trim()}
+                    style={{ width: '36px', height: '36px', borderRadius: '8px', border: 'none', background: p, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: isLoading || !input.trim() ? 0.4 : 1, flexShrink: 0 }}
+                  >
+                    <Send size={14} color="#fff" />
+                  </button>
                 </div>
               </div>
-            ))}
-
-            {bookingData && (
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: p, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <MessageCircle size={12} color="#fff" />
-                </div>
-                <BookingForm data={bookingData} onConfirm={handleBookingConfirm} onCancel={() => clearBookingData()} isSubmitting={bookingSubmitting} />
-              </div>
-            )}
-
-            {bookingSuccess && (
-              <div style={{ borderRadius: '12px', borderTopLeftRadius: '4px', padding: '10px 14px', maxWidth: '80%', background: '#f0fdf4', border: '1px solid #bbf7d0' }}>
-                <p style={{ fontSize: '12px', fontWeight: 500, color: '#166534', margin: 0 }}>Appointment booked! A confirmation email has been sent.</p>
-              </div>
-            )}
-
-            {bookingError && (
-              <div style={{ borderRadius: '12px', borderTopLeftRadius: '4px', padding: '10px 14px', maxWidth: '80%', background: '#fef2f2', border: '1px solid #fecaca' }}>
-                <p style={{ fontSize: '12px', fontWeight: 500, color: '#991b1b', margin: 0 }}>{bookingError}</p>
-              </div>
-            )}
-
-            {isLoading && (
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: p, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <MessageCircle size={12} color="#fff" />
-                </div>
-                <div style={{ borderRadius: '12px', borderTopLeftRadius: '4px', padding: '10px 12px', background: cardBg, boxShadow: '0 1px 3px rgba(0,0,0,0.06)', display: 'flex', gap: '6px' }}>
-                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: p, animation: 'bounce 1s infinite 0ms' }} />
-                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: p, animation: 'bounce 1s infinite 150ms' }} />
-                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: p, animation: 'bounce 1s infinite 300ms' }} />
-                </div>
-              </div>
-            )}
-
-            {error && <div style={{ padding: '8px 12px', borderRadius: '8px', fontSize: '11px', background: '#fef2f2', color: '#dc2626' }}>{error}</div>}
-            <div ref={messagesEndRef} />
-          </div>
-
-          <div style={{ padding: '12px', borderTop: `1px solid ${fullPage ? '#e5e5e5' : (isPulse ? '#333' : '#e5e5e5')}`, background: cardBg }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <input
-                style={{ flex: 1, fontSize: '12px', padding: '8px 12px', borderRadius: '8px', border: `1px solid ${fullPage ? '#ddd' : (isPulse ? '#333' : '#ddd')}`, outline: 'none', color: textColor, background: fullPage ? '#fff' : (isPulse ? '#111' : '#fff') }}
-                placeholder="Type a message..."
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-                disabled={isLoading}
-              />
-              <button
-                onClick={handleSend}
-                disabled={isLoading || !input.trim()}
-                style={{ width: '36px', height: '36px', borderRadius: '8px', border: 'none', background: p, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: isLoading || !input.trim() ? 0.4 : 1, flexShrink: 0 }}
-              >
-                <Send size={14} color="#fff" />
-              </button>
-            </div>
-          </div>
+            </>
+          )}
         </div>
       )}
     </div>

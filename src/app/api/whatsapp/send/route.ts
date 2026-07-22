@@ -105,6 +105,7 @@ export async function POST(request: Request) {
     const { data: message, error: msgError } = await supabase
       .from('whatsapp_messages')
       .insert({
+        conversation_id: conversationId,
         business_id: conv.business_id,
         customer_phone: conv.customer_phone,
         direction: 'outgoing',

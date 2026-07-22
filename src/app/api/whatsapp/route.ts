@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getGeminiModel } from '@/lib/gemini'
-import { functionDeclarations, getSystemPrompt } from '@/ai/tools'
+import { functionDeclarations, getWhatsAppSystemPrompt } from '@/ai/tools'
 import { createClient } from '@/lib/supabase/server'
 
 interface WhatsAppTextMessage {
@@ -93,7 +93,6 @@ export async function GET(request: NextRequest) {
       .from('whatsapp_config')
       .select('id')
       .eq('verify_token', verifyToken)
-      .eq('is_active', true)
       .single()
 
     if (config && challenge) {
@@ -142,6 +141,8 @@ export async function POST(request: NextRequest) {
           const customerName = contact?.profile?.name || null
           const text = message.text.body
 
+          let conversationId: string
+
           const { data: existingConversation } = await supabase
             .from('whatsapp_conversations')
             .select('id')
@@ -150,23 +151,30 @@ export async function POST(request: NextRequest) {
             .single()
 
           if (existingConversation) {
+            conversationId = existingConversation.id
             await supabase
               .from('whatsapp_conversations')
               .update({
                 last_message_at: new Date().toISOString(),
                 customer_name: customerName || undefined,
               })
-              .eq('id', existingConversation.id)
+              .eq('id', conversationId)
           } else {
-            await supabase.from('whatsapp_conversations').insert({
-              business_id: config.business_id,
-              customer_phone: customerPhone,
-              customer_name: customerName,
-              last_message_at: new Date().toISOString(),
-            })
+            const { data: newConversation } = await supabase
+              .from('whatsapp_conversations')
+              .insert({
+                business_id: config.business_id,
+                customer_phone: customerPhone,
+                customer_name: customerName,
+                last_message_at: new Date().toISOString(),
+              })
+              .select('id')
+              .single()
+            conversationId = newConversation!.id
           }
 
           await supabase.from('whatsapp_messages').insert({
+            conversation_id: conversationId,
             business_id: config.business_id,
             customer_phone: customerPhone,
             direction: 'incoming',
@@ -184,6 +192,25 @@ export async function POST(request: NextRequest) {
 
             const businessName = business?.name || 'EstateCall AI'
             const resolvedBusinessId = config.business_id
+
+            const { data: existingLead } = await supabase
+              .from('leads')
+              .select('id')
+              .eq('business_id', resolvedBusinessId)
+              .eq('phone', customerPhone)
+              .single()
+
+            if (!existingLead) {
+              await supabase.from('leads').insert({
+                business_id: resolvedBusinessId,
+                name: customerName || 'Unknown',
+                phone: customerPhone,
+                source: 'whatsapp',
+                notes: null,
+              })
+            } else if (customerName) {
+              await supabase.from('leads').update({ name: customerName }).eq('id', existingLead.id)
+            }
 
             let listingsContext = ''
             const { data: listings } = await supabase
@@ -219,7 +246,7 @@ export async function POST(request: NextRequest) {
             const chat = model.startChat({
               systemInstruction: {
                 role: 'system',
-                parts: [{ text: getSystemPrompt(businessName, listingsContext || undefined) }],
+                parts: [{ text: getWhatsAppSystemPrompt(businessName, listingsContext || undefined) }],
               },
               tools: [{ functionDeclarations }],
               history: history.slice(0, -1),
@@ -362,6 +389,7 @@ export async function POST(request: NextRequest) {
             }
 
             await supabase.from('whatsapp_messages').insert({
+              conversation_id: conversationId,
               business_id: resolvedBusinessId,
               customer_phone: customerPhone,
               direction: 'outgoing',

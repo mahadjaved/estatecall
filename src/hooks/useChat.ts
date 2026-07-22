@@ -84,7 +84,7 @@ function getSessionId(slug?: string) {
   return id
 }
 
-function logConversation(slug: string, messages: ChatMessage[]) {
+function logConversation(slug: string, messages: ChatMessage[], visitorEmail?: string) {
   if (typeof window === 'undefined' || !slug || messages.length === 0) return
   const sessionId = getSessionId(slug)
   fetch('/api/chat', {
@@ -94,11 +94,12 @@ function logConversation(slug: string, messages: ChatMessage[]) {
       sessionId,
       businessSlug: slug,
       messages: messages.map(m => ({ role: m.role, parts: m.parts })),
+      visitorEmail: visitorEmail || null,
     }),
   }).catch(() => {})
 }
 
-export function useChat(businessName?: string, businessSlug?: string) {
+export function useChat(businessName?: string, businessSlug?: string, visitorEmail?: string) {
   const [state, setState] = useState<ChatState>(() => {
     const saved = loadMessages(businessSlug)
     return {
@@ -124,9 +125,9 @@ export function useChat(businessName?: string, businessSlug?: string) {
   useEffect(() => {
     if (businessSlug && state.messages.length > 0) {
       saveMessages(businessSlug, state.messages)
-      logConversation(businessSlug, state.messages)
+      logConversation(businessSlug, state.messages, visitorEmail)
     }
-  }, [state.messages, businessSlug])
+  }, [state.messages, businessSlug, visitorEmail])
 
   const sendMessage = useCallback(async (text: string) => {
     const userMsg: ChatMessage = { role: 'user', parts: text }
@@ -147,6 +148,7 @@ export function useChat(businessName?: string, businessSlug?: string) {
           messages: messagesRef.current,
           businessName,
           businessSlug,
+          visitorEmail,
         }),
       })
 
@@ -174,7 +176,7 @@ export function useChat(businessName?: string, businessSlug?: string) {
         error: err instanceof Error ? err.message : 'Something went wrong',
       }))
     }
-  }, [businessName, businessSlug])
+  }, [businessName, businessSlug, visitorEmail])
 
   const clearBookingData = useCallback(() => {
     setState((prev: ChatState) => ({ ...prev, bookingData: null }))
