@@ -149,7 +149,7 @@ export async function POST(request: NextRequest) {
   return new NextResponse('OK', { status: 200 })
 }
 
-async function processWebhookPayload(supabase: ReturnType<typeof createClient>, payload: WhatsAppPayload) {
+async function processWebhookPayload(supabase: SupabaseClient<any, any, any, any, any>, payload: WhatsAppPayload) {
   for (const entry of payload.entry || []) {
     for (const change of entry.changes || []) {
       if (change.field !== 'messages') continue
@@ -246,7 +246,7 @@ async function processWebhookPayload(supabase: ReturnType<typeof createClient>, 
 }
 
 async function handleAiReply(
-  supabase: SupabaseClient,
+  supabase: SupabaseClient<any, any, any, any, any>,
   config: WhatsAppConfig,
   phoneNumberId: string,
   contactId: string,
