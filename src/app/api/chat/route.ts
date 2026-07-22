@@ -9,10 +9,11 @@ interface ChatMessage {
   parts: string
 }
 
-function getAppointmentEmailHTML(leadName: string, dateTime: string, businessName: string) {
+function getAppointmentEmailHTML(leadName: string, dateTime: string, businessName: string, timezone?: string) {
+  const tz = timezone || 'UTC'
   const date = new Date(dateTime)
-  const formattedDate = date.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
-  const formattedTime = date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+  const formattedDate = date.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: tz })
+  const formattedTime = date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', timeZone: tz })
 
   return `
 <!DOCTYPE html>
@@ -69,7 +70,7 @@ function getAppointmentEmailHTML(leadName: string, dateTime: string, businessNam
 
 export async function POST(request: Request) {
   try {
-    const { messages, businessName, businessSlug, visitorEmail } = await request.json()
+    const { messages, businessName, businessSlug, timezone, visitorEmail } = await request.json()
 
     if (!messages || !Array.isArray(messages)) {
       return NextResponse.json({ error: 'messages array is required' }, { status: 400 })
@@ -154,7 +155,7 @@ export async function POST(request: Request) {
     const chat = model.startChat({
       systemInstruction: {
         role: 'system',
-        parts: [{ text: getSystemPrompt(resolvedBusinessName, listingsContext || undefined) }],
+        parts: [{ text: getSystemPrompt(resolvedBusinessName, listingsContext || undefined, timezone || undefined) }],
       },
       tools: [{ functionDeclarations }],
       history: messages.slice(0, -1).map((m: ChatMessage) => ({
@@ -211,10 +212,12 @@ export async function POST(request: Request) {
               lead_email: args.lead_email || null,
               lead_phone: args.lead_phone || null,
               scheduled_at: args.preferred_time || new Date().toISOString(),
+              timezone: args.timezone || timezone || null,
               notes: args.notes || null,
             }).select().single()
 
             if (appointment && args.lead_email && process.env.RESEND_API_KEY) {
+              const appointmentTimezone = args.timezone || timezone || undefined
               try {
                 await new Resend(process.env.RESEND_API_KEY).emails.send({
                   from: 'EstateCall AI <onboarding@resend.dev>',
@@ -223,7 +226,8 @@ export async function POST(request: Request) {
                   html: getAppointmentEmailHTML(
                     args.lead_name || 'Guest',
                     args.preferred_time || new Date().toISOString(),
-                    resolvedBusinessName
+                    resolvedBusinessName,
+                    appointmentTimezone
                   ),
                 })
               } catch {

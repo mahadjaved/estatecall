@@ -86,20 +86,27 @@ export async function GET(request: NextRequest) {
   const verifyToken = searchParams.get('hub.verify_token')
   const challenge = searchParams.get('hub.challenge')
 
-  if (mode === 'subscribe' && verifyToken) {
-    const supabase = await createClient()
-    if (!supabase) return new NextResponse('Forbidden', { status: 403 })
-    const { data: config } = await supabase
-      .from('whatsapp_config')
-      .select('id')
-      .eq('verify_token', verifyToken)
-      .single()
-
-    if (config && challenge) {
+  if (mode === 'subscribe' && verifyToken && challenge) {
+    const expectedToken = process.env.WHATSAPP_VERIFY_TOKEN || 'estatecall_verify'
+    if (verifyToken === expectedToken) {
       return new NextResponse(challenge, {
         status: 200,
         headers: { 'Content-Type': 'text/plain' },
       })
+    }
+    const supabase = await createClient()
+    if (supabase) {
+      const { data: config } = await supabase
+        .from('whatsapp_config')
+        .select('id')
+        .eq('verify_token', verifyToken)
+        .single()
+      if (config) {
+        return new NextResponse(challenge, {
+          status: 200,
+          headers: { 'Content-Type': 'text/plain' },
+        })
+      }
     }
   }
 

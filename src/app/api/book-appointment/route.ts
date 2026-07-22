@@ -2,10 +2,11 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { Resend } from 'resend'
 
-function getAppointmentEmailHTML(leadName: string, dateTime: string, businessName: string) {
+function getAppointmentEmailHTML(leadName: string, dateTime: string, businessName: string, timezone?: string) {
+  const tz = timezone || 'UTC'
   const date = new Date(dateTime)
-  const formattedDate = date.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
-  const formattedTime = date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+  const formattedDate = date.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: tz })
+  const formattedTime = date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', timeZone: tz })
 
   return `
 <!DOCTYPE html>
@@ -62,7 +63,7 @@ function getAppointmentEmailHTML(leadName: string, dateTime: string, businessNam
 
 export async function POST(request: Request) {
   try {
-    const { lead_name, lead_email, lead_phone, preferred_time, notes } = await request.json()
+    const { lead_name, lead_email, lead_phone, preferred_time, timezone, notes } = await request.json()
 
     if (!lead_name || !lead_email || !lead_phone || !preferred_time) {
       return NextResponse.json({ error: 'lead_name, lead_email, lead_phone, and preferred_time are required' }, { status: 400 })
@@ -110,6 +111,7 @@ export async function POST(request: Request) {
         lead_email,
         lead_phone,
         scheduled_at: preferred_time,
+        timezone: timezone || null,
         notes: notes || null,
         status: 'scheduled',
       })
@@ -133,7 +135,7 @@ export async function POST(request: Request) {
           from: 'EstateCall AI <onboarding@resend.dev>',
           to: lead_email,
           subject: `Appointment Confirmed - ${business.name}`,
-          html: getAppointmentEmailHTML(lead_name, preferred_time, business.name),
+          html: getAppointmentEmailHTML(lead_name, preferred_time, business.name, timezone || undefined),
         })
       } catch {
         // Email failed but appointment is still created
