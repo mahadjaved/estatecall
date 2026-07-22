@@ -104,6 +104,10 @@ export default function WhatsAppPage() {
   const [showMenu, setShowMenu] = useState(false)
   const [copiedWebhook, setCopiedWebhook] = useState(false)
   const [businessId, setBusinessId] = useState<string | null>(null)
+  const [phoneNumberIdInput, setPhoneNumberIdInput] = useState('')
+  const [accessTokenInput, setAccessTokenInput] = useState('')
+  const [savingCredentials, setSavingCredentials] = useState(false)
+  const [credentialsSaved, setCredentialsSaved] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -170,6 +174,13 @@ export default function WhatsAppPage() {
   useEffect(() => {
     fetchConfig()
   }, [fetchConfig])
+
+  useEffect(() => {
+    if (config) {
+      setPhoneNumberIdInput(config.phone_number_id ?? '')
+      setAccessTokenInput(config.access_token ?? '')
+    }
+  }, [config])
 
   useEffect(() => {
     if (businessId) {
@@ -334,15 +345,34 @@ export default function WhatsAppPage() {
 
   const updateConfig = async (updates: Partial<WhatsAppConfig>) => {
     const supabase = createClient()
-    if (!supabase || !config) return
+    if (!supabase || !config) return false
     if (!config.webhook_url) {
       updates.webhook_url = `${window.location.origin}/api/whatsapp/`
     }
-    await supabase
+    const { error } = await supabase
       .from('whatsapp_config')
       .update(updates)
       .eq('id', config.id)
+    if (error) {
+      console.error('Failed to update WhatsApp config:', error)
+      return false
+    }
     setConfig((prev) => (prev ? { ...prev, ...updates } : prev))
+    return true
+  }
+
+  const saveCredentials = async () => {
+    setSavingCredentials(true)
+    setCredentialsSaved(false)
+    const success = await updateConfig({
+      phone_number_id: phoneNumberIdInput || null,
+      access_token: accessTokenInput || null,
+    })
+    if (success) {
+      setCredentialsSaved(true)
+      setTimeout(() => setCredentialsSaved(false), 3000)
+    }
+    setSavingCredentials(false)
   }
 
   const copyWebhook = () => {
@@ -400,7 +430,13 @@ export default function WhatsAppPage() {
                 <div className="text-[12px]" style={{ color: 'var(--text-3)' }}>Enable or disable WhatsApp messaging</div>
               </div>
               <button
-                onClick={() => updateConfig({ is_active: !config?.is_active })}
+                onClick={async () => {
+                  const newActive = !config?.is_active
+                  const success = await updateConfig({ is_active: newActive })
+                  if (!success) {
+                    console.error('Failed to toggle WhatsApp connection')
+                  }
+                }}
                 style={{
                   width: '44px', height: '24px', borderRadius: '12px', border: 'none',
                   background: config?.is_active ? '#25D366' : '#d1d5db',
@@ -430,7 +466,13 @@ export default function WhatsAppPage() {
                 <div className="text-[12px]" style={{ color: 'var(--text-3)' }}>Automatically respond to incoming messages with AI</div>
               </div>
               <button
-                onClick={() => updateConfig({ auto_reply: !config?.auto_reply })}
+                onClick={async () => {
+                  const newAutoReply = !config?.auto_reply
+                  const success = await updateConfig({ auto_reply: newAutoReply })
+                  if (!success) {
+                    console.error('Failed to toggle auto-reply')
+                  }
+                }}
                 style={{
                   width: '44px', height: '24px', borderRadius: '12px', border: 'none',
                   background: config?.auto_reply ? '#25D366' : '#d1d5db',
@@ -494,8 +536,8 @@ export default function WhatsAppPage() {
                 <input
                   type="text"
                   placeholder="e.g. 1234567890"
-                  defaultValue={config?.phone_number_id ?? ''}
-                  onBlur={(e) => updateConfig({ phone_number_id: e.target.value || null })}
+                  value={phoneNumberIdInput}
+                  onChange={(e) => setPhoneNumberIdInput(e.target.value)}
                   style={{
                     width: '100%', padding: '10px 12px', borderRadius: '8px',
                     border: '1px solid var(--border)', background: 'var(--bg-raised)',
@@ -511,8 +553,8 @@ export default function WhatsAppPage() {
                 <input
                   type="password"
                   placeholder="Enter your permanent access token"
-                  defaultValue={config?.access_token ?? ''}
-                  onBlur={(e) => updateConfig({ access_token: e.target.value || null })}
+                  value={accessTokenInput}
+                  onChange={(e) => setAccessTokenInput(e.target.value)}
                   style={{
                     width: '100%', padding: '10px 12px', borderRadius: '8px',
                     border: '1px solid var(--border)', background: 'var(--bg-raised)',
@@ -521,6 +563,26 @@ export default function WhatsAppPage() {
                   }}
                 />
               </div>
+              <button
+                onClick={saveCredentials}
+                disabled={savingCredentials}
+                style={{
+                  padding: '10px 20px', borderRadius: '8px', border: 'none',
+                  background: credentialsSaved ? '#16a34a' : '#25D366',
+                  color: 'white', fontSize: '13px', fontWeight: 600,
+                  cursor: savingCredentials ? 'not-allowed' : 'pointer',
+                  opacity: savingCredentials ? 0.7 : 1,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
+                  transition: 'background 0.2s',
+                }}
+              >
+                {savingCredentials ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : credentialsSaved ? (
+                  <Check className="w-4 h-4" />
+                ) : null}
+                {savingCredentials ? 'Saving...' : credentialsSaved ? 'Saved!' : 'Save Credentials'}
+              </button>
             </div>
           </div>
 
