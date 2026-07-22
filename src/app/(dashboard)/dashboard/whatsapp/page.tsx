@@ -348,23 +348,30 @@ export default function WhatsAppPage() {
   }
 
   const updateConfig = async (updates: Partial<WhatsAppConfig>) => {
-    const supabase = createClient()
-    if (!supabase || !config) return false
+    if (!config) return false
     if (!config.webhook_url) {
       updates.webhook_url = `${window.location.origin}/api/whatsapp/`
     }
-    const { data, error } = await supabase
-      .from('whatsapp_config')
-      .update(updates)
-      .eq('id', config.id)
-      .select('*')
-      .single()
-    if (error || !data) {
-      console.error('Failed to update WhatsApp config:', error || 'No data returned - row may not exist or RLS denied the update')
+    try {
+      const res = await fetch('/api/whatsapp/config', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ configId: config.id, updates }),
+      })
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}))
+        console.error('Failed to update WhatsApp config:', errData.error || res.statusText)
+        return false
+      }
+      const { config: updatedConfig } = await res.json()
+      if (updatedConfig) {
+        setConfig(updatedConfig as WhatsAppConfig)
+      }
+      return true
+    } catch (err) {
+      console.error('Failed to update WhatsApp config:', err)
       return false
     }
-    setConfig(data as WhatsAppConfig)
-    return true
   }
 
   const saveCredentials = async () => {
