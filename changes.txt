@@ -153,3 +153,40 @@ Changes:
   e) .env.local (created):
      - WHATSAPP_VERIFY_TOKEN=estatecall_verify
      - NEXT_PUBLIC_WHATSAPP_VERIFY_TOKEN=estatecall_verify
+
+
+[2026-07-22 01:15] 6. Fix WhatsApp Bot Not Replying + Dashboard Not Working
+------------------------------------------------------------------------
+Root Cause:
+  The original whatsapp_messages migration was missing two columns that the
+  code inserts: customer_phone and whatsapp_message_id. Every insert failed
+  silently, killing the entire request before auto-reply could run.
+  Also whatsapp_config was missing the webhook_url column.
+
+Files Modified:
+  - src/app/api/whatsapp/route.ts
+  - src/app/api/whatsapp/send/route.ts
+  - src/app/(dashboard)/dashboard/whatsapp/page.tsx
+  - supabase/migrations/fix_whatsapp_missing_columns.sql (updated)
+
+Changes:
+  a) api/whatsapp/route.ts:
+     - Fixed column name: whatsapp_message_id → wa_message_id (matches original migration)
+     - Added sent_by: 'bot' to outgoing auto-reply insert
+     - Added console.error logging to catch block for debugging
+
+  b) api/whatsapp/send/route.ts:
+     - Fixed column name: whatsapp_message_id → wa_message_id (matches original migration)
+     - Added conversation_id to MessageRow interface
+
+  c) whatsapp/page.tsx:
+     - Webhook URL now uses trailing slash: /api/whatsapp/ (Meta requires it)
+
+  d) supabase/migrations/fix_whatsapp_missing_columns.sql:
+     - Adds customer_phone column to whatsapp_messages
+     - Adds webhook_url column to whatsapp_config
+     - Adds auto-update trigger for whatsapp_config.updated_at
+
+  IMPORTANT: You must run this SQL migration in Supabase SQL Editor:
+     Go to Supabase Dashboard → SQL Editor → paste contents of
+     supabase/migrations/fix_whatsapp_missing_columns.sql → Run

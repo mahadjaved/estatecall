@@ -128,13 +128,13 @@ export default function WhatsAppPage() {
     if (data) {
       const cfg = data as WhatsAppConfig
       if (!cfg.webhook_url) {
-        const webhookUrl = `${window.location.origin}/api/whatsapp`
+        const webhookUrl = `${window.location.origin}/api/whatsapp/`
         await supabase.from('whatsapp_config').update({ webhook_url: webhookUrl }).eq('id', cfg.id)
         cfg.webhook_url = webhookUrl
       }
       setConfig(cfg)
     } else {
-      const webhookUrl = `${window.location.origin}/api/whatsapp`
+      const webhookUrl = `${window.location.origin}/api/whatsapp/`
       const verifyToken = process.env.NEXT_PUBLIC_WHATSAPP_VERIFY_TOKEN || 'estatecall_verify'
       const { data: newConfig } = await supabase
         .from('whatsapp_config')
@@ -315,7 +315,7 @@ export default function WhatsAppPage() {
     const supabase = createClient()
     if (!supabase || !config) return
     if (!config.webhook_url) {
-      updates.webhook_url = `${window.location.origin}/api/whatsapp`
+      updates.webhook_url = `${window.location.origin}/api/whatsapp/`
     }
     await supabase
       .from('whatsapp_config')

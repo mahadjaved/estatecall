@@ -187,7 +187,7 @@ export async function POST(request: NextRequest) {
             direction: 'incoming',
             content: text,
             message_type: 'text',
-            whatsapp_message_id: message.id,
+            wa_message_id: message.id,
           })
 
           if (config.auto_reply) {
@@ -402,6 +402,7 @@ export async function POST(request: NextRequest) {
               direction: 'outgoing',
               content: replyText,
               message_type: 'text',
+              sent_by: 'bot',
             })
           }
         }
@@ -409,7 +410,8 @@ export async function POST(request: NextRequest) {
     }
 
     return new NextResponse('OK', { status: 200 })
-  } catch {
+  } catch (err) {
+    console.error('WhatsApp webhook error:', err)
     return new NextResponse('OK', { status: 200 })
   }
 }

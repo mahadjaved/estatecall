@@ -21,6 +21,7 @@ interface ConversationRow {
 
 interface MessageRow {
   id: string
+  conversation_id: string
   business_id: string
   customer_phone: string
   direction: string
@@ -112,7 +113,7 @@ export async function POST(request: Request) {
         content,
         message_type: 'text',
         sent_by: 'admin',
-        whatsapp_message_id: whatsappMessageId,
+        wa_message_id: whatsappMessageId,
       })
       .select()
       .single()
