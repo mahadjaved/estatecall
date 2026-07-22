@@ -6,5 +6,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!api|_next/static|_next/image|favicon.ico|widget.js).*)'],
+  matcher: ['/((?!api/whatsapp|_next/static|_next/image|favicon.ico|widget.js).*)'],
 }
