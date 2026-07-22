@@ -108,8 +108,7 @@ export async function GET(request: NextRequest) {
 
   if (mode === 'subscribe' && challenge) {
     const expectedToken = process.env.WHATSAPP_VERIFY_TOKEN || 'estatecall_verify'
-    const actualToken = verifyToken || expectedToken
-    if (actualToken === expectedToken) {
+    if (verifyToken === expectedToken) {
       console.log('Webhook verified successfully')
       return new NextResponse(challenge, {
         status: 200,
