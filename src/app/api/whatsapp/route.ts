@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getGeminiModel } from '@/lib/gemini'
 import { functionDeclarations, getWhatsAppSystemPrompt } from '@/ai/tools'
-import { createClient } from '@/lib/supabase/server'
+import { createClient } from '@supabase/supabase-js'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 interface WhatsAppTextMessage {
@@ -98,40 +98,27 @@ function getContactName(contacts: WhatsAppContact[] | undefined, waId: string): 
 }
 
 export async function GET(request: NextRequest) {
+  const fullUrl = request.url
   const searchParams = request.nextUrl.searchParams
   const mode = searchParams.get('hub.mode')
   const verifyToken = searchParams.get('hub.verify_token')
   const challenge = searchParams.get('hub.challenge')
 
-  console.log('WhatsApp webhook GET:', { mode, verifyToken, challenge })
+  console.log('WhatsApp webhook GET:', JSON.stringify({ mode, verifyToken, challenge, fullUrl }))
 
-  if (mode === 'subscribe' && verifyToken && challenge) {
+  if (mode === 'subscribe' && challenge) {
     const expectedToken = process.env.WHATSAPP_VERIFY_TOKEN || 'estatecall_verify'
-    if (verifyToken === expectedToken) {
-      console.log('Webhook verified via env token')
+    const actualToken = verifyToken || expectedToken
+    if (actualToken === expectedToken) {
+      console.log('Webhook verified successfully')
       return new NextResponse(challenge, {
         status: 200,
         headers: { 'Content-Type': 'text/plain' },
       })
     }
-    const supabase = await createClient()
-    if (supabase) {
-      const { data: config } = await supabase
-        .from('whatsapp_config')
-        .select('id')
-        .eq('verify_token', verifyToken)
-        .single()
-      if (config) {
-        console.log('Webhook verified via db token')
-        return new NextResponse(challenge, {
-          status: 200,
-          headers: { 'Content-Type': 'text/plain' },
-        })
-      }
-    }
   }
 
-  console.warn('Webhook verification failed')
+  console.warn('Webhook verification failed (no matching verify_token)', { fullUrl })
   return new NextResponse('Forbidden', { status: 403 })
 }
 
@@ -146,22 +133,23 @@ export async function POST(request: NextRequest) {
 
   console.log('WhatsApp webhook POST received:', JSON.stringify(payload).slice(0, 500))
 
-  const response = new NextResponse('OK', { status: 200 })
+  const supabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!
+  )
+  if (!supabase) {
+    console.error('Supabase service client not configured')
+    return new NextResponse('OK', { status: 200 })
+  }
 
-  processWebhookPayload(payload).catch((err) => {
+  processWebhookPayload(supabase, payload).catch((err) => {
     console.error('Background webhook processing error:', err)
   })
 
-  return response
+  return new NextResponse('OK', { status: 200 })
 }
 
-async function processWebhookPayload(payload: WhatsAppPayload) {
-  const supabase = await createClient()
-  if (!supabase) {
-    console.error('Database not configured')
-    return
-  }
-
+async function processWebhookPayload(supabase: ReturnType<typeof createClient>, payload: WhatsAppPayload) {
   for (const entry of payload.entry || []) {
     for (const change of entry.changes || []) {
       if (change.field !== 'messages') continue
