@@ -83,6 +83,7 @@ export interface Database {
           scheduled_at: string
           status: string
           notes: string | null
+          timezone: string | null
           created_at: string
         }
         Insert: {
@@ -95,6 +96,7 @@ export interface Database {
           scheduled_at: string
           status?: string
           notes?: string | null
+          timezone?: string | null
           created_at?: string
         }
         Update: {
@@ -107,6 +109,7 @@ export interface Database {
           scheduled_at?: string
           status?: string
           notes?: string | null
+          timezone?: string | null
           created_at?: string
         }
         Relationships: []

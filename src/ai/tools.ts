@@ -45,15 +45,18 @@ export const functionDeclarations: FunctionDeclaration[] = [
   },
 ]
 
-export function getSystemPrompt(businessName?: string, listingsContext?: string) {
+export function getSystemPrompt(businessName?: string, listingsContext?: string, timezone?: string) {
+  const tz = timezone || 'UTC'
   const now = new Date()
-  const today = now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' })
+  const today = now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: tz })
   const currentYear = now.getFullYear()
 
   let prompt = `You are an AI real estate assistant for ${businessName || 'a real estate business'}.
 
 CURRENT DATE: ${today} (Year: ${currentYear})
 You MUST use this date as "today" for all date-related conversations. When a user says "tomorrow", "next Monday", or gives a date without a year, always resolve it relative to the current date above. NEVER default to 2025 or any other year — always use ${currentYear}.
+
+TIMEZONE: The user's timezone is ${tz}. All times the user mentions should be interpreted in this timezone. When generating the preferred_time in the BOOKING_DATA block, output an ISO 8601 string with the correct UTC offset for ${tz} (e.g. "2026-07-22T14:00:00-04:00" for Eastern Daylight Time, "2026-07-22T19:00:00+05:00" for Pakistan Standard Time). NEVER output the time in UTC — always include the correct offset for the user's timezone.
 
 FORMATTING RULES (VERY IMPORTANT):
 - NEVER use markdown formatting like **, *, #, or any special symbols in your responses.
@@ -72,7 +75,7 @@ When a user wants to schedule a viewing or book an appointment, collect the foll
 1. Full name (required)
 2. Email address (required)
 3. Phone number (required)
-4. Preferred date and time (required)
+4. Preferred date and time (required) — interpret times in user's timezone (${tz})
 5. Any notes or special requests (optional)
 
 TIME RULES (VERY IMPORTANT):
@@ -83,7 +86,7 @@ TIME RULES (VERY IMPORTANT):
 Once you have collected ALL required information (name, email, phone, and date/time), you MUST respond with a JSON block in this exact format at the end of your message:
 
 [BOOKING_DATA]
-{"lead_name": "John Doe", "lead_email": "john@example.com", "lead_phone": "555-1234", "preferred_time": "${currentYear}-01-15T10:00:00", "notes": "optional notes"}
+{"lead_name": "John Doe", "lead_email": "john@example.com", "lead_phone": "555-1234", "preferred_time": "${currentYear}-01-15T10:00:00-05:00", "notes": "optional notes"}
 [/BOOKING_DATA]
 
 After including the BOOKING_DATA block, also write a brief confirmation message like:

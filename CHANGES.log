@@ -1,0 +1,14 @@
+[2026-07-21 18:25:29] Created CHANGES.log file in project root. All subsequent changes will be logged here with timestamps.
+[2026-07-21 18:33:06] No code changes. Provided setup instructions: Node.js (v18+ LTS), npm install, npm run dev.
+[2026-07-21 18:52:38] No code changes. Provided architectural analysis and recommendation for timezone handling in appointment booking via AI chatbot. Proposed multi-layered solution: client-side timezone detection (Intl API), AI prompt injection with user timezone context, timezone field in booking data/database, and correct UTC conversion for storage.
+[2026-07-21 18:55:00] Implemented timezone solution:
+  - Created supabase\migrations\add_appointments_timezone.sql (adds timezone column)
+  - Updated src\types\database.ts (timezone field in appointments type)
+  - Updated src\ai\tools.ts (getSystemPrompt accepts timezone param, prompts AI with user's timezone)
+  - Updated src\hooks\useChat.ts (getTimezone(), passes to API, enriches BookingData with timezone)
+  - Updated src\app\api\chat\route.ts (accepts timezone, passes to prompt builder, emails formatted with tz)
+  - Updated src\app\api\book-appointment\route.ts (accepts timezone, stores it, formats email with tz)
+[2026-07-21 19:05:00] Provided step-by-step WhatsApp API integration guide for connecting Meta Developer account.
+[2026-07-21 19:15:00] Fixed GOOGLE_AI_MODEL from invalid 'gemini-3.1-flash-lite' to 'gemini-2.0-flash' (valid model, supports image input). Also fixed fallback default in src\lib\gemini.ts.
+[2026-07-21 19:18:00] Created supabase/migrations/fix_whatsapp_webhook_verification.sql - adds public SELECT policy on whatsapp_config (was blocked by RLS, causing Meta webhook verification to fail with 403), and seeds default config rows.
+[2026-07-21 19:22:00] Replaced GET /api/whatsapp handler - removed DB lookup for webhook verification, now compares verify token directly against env var WHATSAPP_VERIFY_TOKEN (defaults to 'estatecall_verify'). Eliminates RLS/auth dependency for Meta's verification request.

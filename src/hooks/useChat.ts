@@ -12,6 +12,7 @@ export interface BookingData {
   lead_email: string
   lead_phone: string
   preferred_time: string
+  timezone?: string
   notes?: string
 }
 
@@ -71,6 +72,15 @@ function parseBookingData(text: string): { cleanText: string; bookingData: Booki
     }
   }
   return { cleanText: text, bookingData: null }
+}
+
+function getTimezone(): string | undefined {
+  if (typeof window === 'undefined') return undefined
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone
+  } catch {
+    return undefined
+  }
 }
 
 function getSessionId(slug?: string) {
@@ -147,6 +157,7 @@ export function useChat(businessName?: string, businessSlug?: string) {
           messages: messagesRef.current,
           businessName,
           businessSlug,
+          timezone: getTimezone(),
         }),
       })
 
@@ -157,7 +168,8 @@ export function useChat(businessName?: string, businessSlug?: string) {
 
       const data = await res.json()
       const rawReply = data.text || 'I could not process that request.'
-      const { cleanText, bookingData } = parseBookingData(rawReply)
+      const { cleanText, bookingData: rawBookingData } = parseBookingData(rawReply)
+      const bookingData = rawBookingData ? { ...rawBookingData, timezone: getTimezone() } : null
       const modelMsg: ChatMessage = { role: 'model', parts: cleanText }
 
       messagesRef.current = [...messagesRef.current, modelMsg]
