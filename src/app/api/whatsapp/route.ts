@@ -65,7 +65,7 @@ interface ListingRow {
 }
 
 async function sendWhatsAppMessage(phoneNumberId: string, accessToken: string, to: string, text: string) {
-  await fetch(`https://graph.facebook.com/v18.0/${phoneNumberId}/messages`, {
+  const res = await fetch(`https://graph.facebook.com/v18.0/${phoneNumberId}/messages`, {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${accessToken}`,
@@ -78,6 +78,11 @@ async function sendWhatsAppMessage(phoneNumberId: string, accessToken: string, t
       text: { body: text },
     }),
   })
+  const body = await res.json()
+  if (!res.ok) {
+    console.error('WhatsApp send failed:', res.status, JSON.stringify(body))
+  }
+  return body
 }
 
 export async function GET(request: NextRequest) {

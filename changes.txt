@@ -187,6 +187,31 @@ Changes:
      - Adds webhook_url column to whatsapp_config
      - Adds auto-update trigger for whatsapp_config.updated_at
 
-  IMPORTANT: You must run this SQL migration in Supabase SQL Editor:
-     Go to Supabase Dashboard → SQL Editor → paste contents of
-     supabase/migrations/fix_whatsapp_missing_columns.sql → Run
+   IMPORTANT: You must run this SQL migration in Supabase SQL Editor:
+      Go to Supabase Dashboard → SQL Editor → paste contents of
+      supabase/migrations/fix_whatsapp_missing_columns.sql → Run
+
+
+[2026-07-22 01:56] 7. Fix Gemini Model Name (Root Cause of Bot Not Replying)
+------------------------------------------------------------------------
+Root Cause:
+  .env.local had GOOGLE_AI_MODEL=gemini-3.1-flash which doesn't exist
+  in the Gemini API. Every AI call returned 404, causing the entire
+  WhatsApp webhook POST to fail silently (error caught, reply never sent).
+
+Files Modified:
+  - .env.local: gemini-3.1-flash → gemini-3.1-flash-lite
+  - src/app/api/whatsapp/route.ts: Added error logging to sendWhatsAppMessage()
+  - src/app/api/whatsapp/diagnose/route.ts (new): Diagnostic endpoint for DB state
+  - src/app/api/whatsapp/setup/route.ts (new): Attempted auto-migration endpoint
+
+Verified:
+  - Webhook POST now processes messages (5.8s with AI response)
+  - Conversation created in DB successfully
+  - WhatsApp send attempted (fails with 401 — see below)
+
+Remaining Issue:
+  Meta access token is expired (OAuthException code 190).
+  Must regenerate in Meta Developer Console and update DB:
+    UPDATE whatsapp_config SET access_token = 'NEW_TOKEN'
+    WHERE phone_number_id = '1176302812240885';
