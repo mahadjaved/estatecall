@@ -3,6 +3,73 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 export interface Database {
   public: {
     Tables: {
+      contacts: {
+        Row: {
+          id: string
+          business_id: string
+          phone_number: string
+          name: string | null
+          bot_status: 'active' | 'paused'
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          business_id: string
+          phone_number: string
+          name?: string | null
+          bot_status?: 'active' | 'paused'
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          business_id?: string
+          phone_number?: string
+          name?: string | null
+          bot_status?: 'active' | 'paused'
+          created_at?: string
+        }
+        Relationships: []
+      }
+      messages: {
+        Row: {
+          id: string
+          contact_id: string
+          business_id: string
+          sender: 'user' | 'bot' | 'agent'
+          content: string
+          wa_message_id: string | null
+          status: 'sent' | 'delivered' | 'read'
+          timestamp: string
+        }
+        Insert: {
+          id?: string
+          contact_id: string
+          business_id: string
+          sender: 'user' | 'bot' | 'agent'
+          content: string
+          wa_message_id?: string | null
+          status?: 'sent' | 'delivered' | 'read'
+          timestamp?: string
+        }
+        Update: {
+          id?: string
+          contact_id?: string
+          business_id?: string
+          sender?: 'user' | 'bot' | 'agent'
+          content?: string
+          wa_message_id?: string | null
+          status?: 'sent' | 'delivered' | 'read'
+          timestamp?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'messages_contact_id_fkey'
+            columns: ['contact_id']
+            referencedRelation: 'contacts'
+            referencedColumns: ['id']
+          }
+        ]
+      }
       businesses: {
         Row: {
           id: string
