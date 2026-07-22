@@ -108,22 +108,32 @@ export default function WhatsAppPage() {
   const [accessTokenInput, setAccessTokenInput] = useState('')
   const [savingCredentials, setSavingCredentials] = useState(false)
   const [credentialsSaved, setCredentialsSaved] = useState(false)
+  const [configLoaded, setConfigLoaded] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
   const fetchConfig = useCallback(async () => {
     const supabase = createClient()
-    if (!supabase) return
+    if (!supabase) {
+      setConfigLoaded(true)
+      return
+    }
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return
+    if (!user) {
+      setConfigLoaded(true)
+      return
+    }
     const { data: business } = await supabase
       .from('businesses')
       .select('id, slug')
       .eq('user_id', user.id)
       .limit(1)
       .single()
-    if (!business) return
+    if (!business) {
+      setConfigLoaded(true)
+      return
+    }
     setBusinessId(business.id)
     const { data } = await supabase
       .from('whatsapp_config')
@@ -156,6 +166,7 @@ export default function WhatsAppPage() {
         .single()
       if (newConfig) setConfig(newConfig as WhatsAppConfig)
     }
+    setConfigLoaded(true)
   }, [])
 
   const fetchContacts = useCallback(async () => {
@@ -174,13 +185,6 @@ export default function WhatsAppPage() {
   useEffect(() => {
     fetchConfig()
   }, [fetchConfig])
-
-  useEffect(() => {
-    if (config) {
-      setPhoneNumberIdInput(config.phone_number_id ?? '')
-      setAccessTokenInput(config.access_token ?? '')
-    }
-  }, [config])
 
   useEffect(() => {
     if (businessId) {
@@ -349,15 +353,17 @@ export default function WhatsAppPage() {
     if (!config.webhook_url) {
       updates.webhook_url = `${window.location.origin}/api/whatsapp/`
     }
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('whatsapp_config')
       .update(updates)
       .eq('id', config.id)
-    if (error) {
-      console.error('Failed to update WhatsApp config:', error)
+      .select('*')
+      .single()
+    if (error || !data) {
+      console.error('Failed to update WhatsApp config:', error || 'No data returned - row may not exist or RLS denied the update')
       return false
     }
-    setConfig((prev) => (prev ? { ...prev, ...updates } : prev))
+    setConfig(data as WhatsAppConfig)
     return true
   }
 
@@ -393,7 +399,7 @@ export default function WhatsAppPage() {
   const activeContact = contacts.find((c) => c.id === activeContactId) ?? null
   const messageGroups = groupMessagesByDate(messages)
 
-  if (loading) {
+  if (loading || !configLoaded) {
     return (
       <div style={{ height: 'calc(100vh - 8rem)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <Loader2 className="w-6 h-6 animate-spin" style={{ color: '#25D366' }} />
