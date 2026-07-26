@@ -16,10 +16,27 @@ export interface UpsertContactInput {
   name?: string | null
 }
 
+export interface UpsertContactResult {
+  contact: StoredContact | null
+  /** True only when this call inserted the row — drives the
+   *  `new_contact_created` automation trigger. */
+  created: boolean
+}
+
 /** Find-or-create the contact, keeping the WhatsApp profile name fresh. */
-export async function upsertContact({ businessId, phoneNumber, name }: UpsertContactInput): Promise<StoredContact | null> {
+export async function upsertContact(input: UpsertContactInput): Promise<StoredContact | null> {
+  const { contact } = await upsertContactDetailed(input)
+  return contact
+}
+
+/** As `upsertContact`, but also reports whether the row was just created. */
+export async function upsertContactDetailed({
+  businessId,
+  phoneNumber,
+  name,
+}: UpsertContactInput): Promise<UpsertContactResult> {
   const supabase = createServiceClient()
-  if (!supabase) return null
+  if (!supabase) return { contact: null, created: false }
 
   const phone = normalizePhone(phoneNumber)
 
@@ -40,9 +57,9 @@ export async function upsertContact({ businessId, phoneNumber, name }: UpsertCon
         .eq('id', contact.id)
         .select('*')
         .single()
-      return (updated as StoredContact) || contact
+      return { contact: (updated as StoredContact) || contact, created: false }
     }
-    return contact
+    return { contact, created: false }
   }
 
   const { data: created, error } = await supabase
@@ -60,12 +77,12 @@ export async function upsertContact({ businessId, phoneNumber, name }: UpsertCon
       .eq('phone_number', phone)
       .limit(1)
       .maybeSingle()
-    if (raced) return raced as StoredContact
+    if (raced) return { contact: raced as StoredContact, created: false }
     console.error('[whatsapp] failed to upsert contact:', error.message)
-    return null
+    return { contact: null, created: false }
   }
 
-  return created as StoredContact
+  return { contact: created as StoredContact, created: true }
 }
 
 export interface RecordMessageInput {
@@ -271,4 +288,20 @@ export async function enableAutoReply(contactId: string): Promise<void> {
     .from('contacts')
     .update({ ai_autoreply_disabled: false, ai_reply_count: 0 })
     .eq('id', contactId)
+}
+
+/**
+ * How many customer-sent messages this contact has. Used by the automation
+ * dispatcher to decide whether an inbound is the contact's first ever —
+ * counted before the new row is inserted.
+ */
+export async function countInboundMessages(contactId: string): Promise<number> {
+  const supabase = createServiceClient()
+  if (!supabase) return 0
+  const { count } = await supabase
+    .from('messages')
+    .select('id', { count: 'exact', head: true })
+    .eq('contact_id', contactId)
+    .eq('sender', 'user')
+  return count ?? 0
 }

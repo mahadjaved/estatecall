@@ -3,6 +3,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getAuthedBusiness } from '@/lib/whatsapp/auth'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
+import { runAutomationsForTrigger } from '@/lib/automations/engine'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -44,11 +45,30 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     .maybeSingle()
   if (!tag) return NextResponse.json({ error: 'Tag not found' }, { status: 404 })
 
+  // Only dispatch when the link is genuinely new — re-applying an existing
+  // tag from the sidebar must not re-run the automation.
+  const { data: alreadyTagged } = await supabase
+    .from('contact_tags')
+    .select('tag_id')
+    .eq('contact_id', id)
+    .eq('tag_id', body.tag_id)
+    .maybeSingle()
+
   const { error } = await supabase
     .from('contact_tags')
     .upsert({ contact_id: id, tag_id: body.tag_id }, { onConflict: 'contact_id,tag_id' })
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+
+  if (!alreadyTagged) {
+    await runAutomationsForTrigger({
+      businessId: auth.businessId,
+      triggerType: 'tag_added',
+      contactId: id,
+      context: { tag_id: body.tag_id },
+    })
+  }
+
   return NextResponse.json({ success: true })
 }
 

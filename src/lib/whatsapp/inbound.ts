@@ -17,6 +17,7 @@ import { sendAndRecordText } from './outbound'
 import { createServiceClient } from './supabase'
 import {
   applyDeliveryStatus,
+  countInboundMessages,
   disableAutoReply,
   ensureLead,
   incrementAiReplyCount,
@@ -25,8 +26,11 @@ import {
   recordMessage,
   reopenConversation,
   setBotStatus,
-  upsertContact,
+  upsertContactDetailed,
 } from './store'
+import { runAutomationsForTrigger } from '@/lib/automations/engine'
+import { drainDuePendingExecutions } from '@/lib/automations/queue'
+import type { AutomationTriggerType } from '@/lib/automations/types'
 import { loadAiConfig } from '@/lib/ai/config'
 import type {
   MessageStatus,
@@ -43,6 +47,8 @@ export interface ProcessSummary {
   duplicates: number
   replies: number
   statuses: number
+  /** Automation runs fired by this payload. */
+  automations: number
   errors: string[]
 }
 
@@ -131,7 +137,7 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
   const customerPhone = normalizePhone(message.from)
   const profileName = value.contacts?.find((c) => c.wa_id === message.from)?.profile?.name || null
 
-  const contact = await upsertContact({
+  const { contact, created: contactWasCreated } = await upsertContactDetailed({
     businessId: config.business_id,
     phoneNumber: customerPhone,
     name: profileName,
@@ -152,6 +158,9 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
     )
     mediaUrl = media.data?.url || null
   }
+
+  // Counted before the insert below so "first message ever" is accurate.
+  const priorInboundCount = await countInboundMessages(contact.id)
 
   await recordMessage({
     contactId: contact.id,
@@ -179,6 +188,36 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
     // Best effort: blue ticks + typing indicator while the AI thinks.
     void markMessageAsRead({ phoneNumberId: config.phone_number_id, accessToken: config.access_token }, message.id)
   }
+
+  // ------------------------------------------------------------------
+  // Automations.
+  //
+  // Dispatched here — after the contact, the lead and the transcript row
+  // all exist — so a send_message step has a real conversation to reply
+  // into. Awaited (not fire-and-forget) for two reasons: serverless
+  // functions freeze once the response is returned, and a rule that
+  // answers the customer must be able to suppress the AI auto-reply so
+  // the contact never receives two replies to one message.
+  // ------------------------------------------------------------------
+  const triggers: AutomationTriggerType[] = []
+  if (contactWasCreated) triggers.push('new_contact_created')
+  if (priorInboundCount === 0) triggers.push('first_inbound_message')
+  triggers.push('new_message_received', 'keyword_match')
+
+  let automationHandled = false
+  for (const triggerType of triggers) {
+    const outcome = await runAutomationsForTrigger({
+      businessId: config.business_id,
+      triggerType,
+      contactId: contact.id,
+      context: { message_text: text },
+    })
+    summary.automations += outcome.executed
+    if (outcome.suppressAiReply) automationHandled = true
+  }
+
+  // An automation already answered this message — stand the AI down.
+  if (automationHandled) return
 
   if (!config.is_active) return
   if (!config.auto_reply) return
@@ -224,12 +263,28 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
     await setBotStatus(contact.id, 'paused')
     await markConversationPending(contact.id)
     await disableAutoReply(contact.id)
+
+    const handoff = await runAutomationsForTrigger({
+      businessId: config.business_id,
+      triggerType: 'ai_handoff',
+      contactId: contact.id,
+      context: { message_text: text },
+    })
+    summary.automations += handoff.executed
   }
 }
 
 /** Process a full webhook payload. Safe to call in the background. */
 export async function processWebhookPayload(payload: WebhookPayload): Promise<ProcessSummary> {
-  const summary: ProcessSummary = { received: 0, processed: 0, duplicates: 0, replies: 0, statuses: 0, errors: [] }
+  const summary: ProcessSummary = {
+    received: 0,
+    processed: 0,
+    duplicates: 0,
+    replies: 0,
+    statuses: 0,
+    automations: 0,
+    errors: [],
+  }
 
   for (const entry of payload.entry || []) {
     for (const change of entry.changes || []) {
@@ -265,6 +320,15 @@ export async function processWebhookPayload(payload: WebhookPayload): Promise<Pr
           console.error('[whatsapp] message processing failed:', msg)
           summary.errors.push(msg)
         }
+      }
+
+      // Opportunistic queue drain: keeps `wait` steps moving on deployments
+      // that have no cron configured. Capped small so the webhook stays fast;
+      // /api/automations/cron is still the reliable path.
+      try {
+        await drainDuePendingExecutions(5, config.business_id)
+      } catch (err) {
+        console.error('[automations] opportunistic drain failed:', err)
       }
     }
   }
