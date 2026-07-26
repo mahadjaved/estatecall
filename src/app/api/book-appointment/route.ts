@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { Resend } from 'resend'
+import { runAutomationsForTrigger } from '@/lib/automations/engine'
 
 function getAppointmentEmailHTML(leadName: string, dateTime: string, businessName: string, timezone?: string) {
   const tz = timezone || 'UTC'
@@ -128,6 +129,37 @@ export async function POST(request: Request) {
       title: 'New Appointment',
       description: `${lead_name} booked an appointment`,
     })
+
+    // Fire `appointment_booked` automations when we can match the booking
+    // to a WhatsApp contact (same business, same number). Fire-and-forget
+    // shape but awaited, since serverless freezes after the response.
+    try {
+      const phone = String(lead_phone || '').replace(/\D/g, '')
+      if (phone) {
+        const { data: contact } = await supabase
+          .from('contacts')
+          .select('id')
+          .eq('business_id', business.id)
+          .eq('phone_number', phone)
+          .maybeSingle()
+        if (contact) {
+          await runAutomationsForTrigger({
+            businessId: business.id,
+            triggerType: 'appointment_booked',
+            contactId: (contact as { id: string }).id,
+            context: {
+              vars: {
+                lead_name,
+                lead_email,
+                scheduled_at: preferred_time,
+              },
+            },
+          })
+        }
+      }
+    } catch (err) {
+      console.error('[automations] appointment_booked dispatch failed:', err)
+    }
 
     if (process.env.RESEND_API_KEY) {
       try {

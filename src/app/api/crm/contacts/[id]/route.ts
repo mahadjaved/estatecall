@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getAuthedBusiness } from '@/lib/whatsapp/auth'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
+import { runAutomationsForTrigger } from '@/lib/automations/engine'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -124,6 +125,16 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (Object.keys(leadUpdate).length) {
       await supabase.from('leads').update(leadUpdate).eq('id', leadId)
     }
+  }
+
+  // Assigning from the inbox is one of the automation triggers.
+  if (updates.assigned_to) {
+    await runAutomationsForTrigger({
+      businessId: auth.businessId,
+      triggerType: 'conversation_assigned',
+      contactId: id,
+      context: { agent_id: String(updates.assigned_to) },
+    })
   }
 
   return NextResponse.json({ contact: data })

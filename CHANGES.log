@@ -12,6 +12,15 @@
 [2026-07-21 19:15:00] Fixed GOOGLE_AI_MODEL from invalid 'gemini-3.1-flash-lite' to 'gemini-2.0-flash' (valid model, supports image input). Also fixed fallback default in src\lib\gemini.ts.
 [2026-07-21 19:18:00] Created supabase/migrations/fix_whatsapp_webhook_verification.sql - adds public SELECT policy on whatsapp_config (was blocked by RLS, causing Meta webhook verification to fail with 403), and seeds default config rows.
 [2026-07-21 19:22:00] Replaced GET /api/whatsapp handler - removed DB lookup for webhook verification, now compares verify token directly against env var WHATSAPP_VERIFY_TOKEN (defaults to 'estatecall_verify'). Eliminates RLS/auth dependency for Meta's verification request.
+[2026-07-26] Added the Automations suite (adapted from wacrm, rewired onto business_id tenancy and the existing Meta Cloud API integration):
+  - supabase/migrations/add_automations.sql (automations, automation_steps, automation_logs, automation_pending_executions + RLS, atomic counter RPC, widened notifications.type)
+  - src/lib/automations/* (engine, queue drainer, validation, step tree, templates, trigger/step metadata, types)
+  - src/app/api/automations/** (CRUD, duplicate, logs, manual test run, cron drainer)
+  - src/app/(dashboard)/admin/automations/** (list, visual builder, step editor, run logs) + sidebar link
+  - src/app/api/crm/custom-fields (backs the update_contact_field step)
+  - Wired triggers into existing paths: inbound.ts (new_message_received, first_inbound_message, new_contact_created, keyword_match, ai_handoff), crm/contacts/[id] (conversation_assigned), crm/contacts/[id]/tags (tag_added), book-appointment (appointment_booked)
+  - Automations that reply suppress the AI auto-reply for that inbound, so customers never get two answers
+  - docs/automations.md
 [2026-07-26 15:30:00] Redesigned the custom website (public /sites/[slug] site) with the "Atelier" quiet-luxury design system:
   - New shared component library in src/components/site/ (theme tokens, SiteHeader, SiteFooter, primitives: SectionHeading/Eyebrow/ListingCard/Reveal/FaqItem, buttons)
   - Homepage rebuilt from scratch (src/components/site/SiteHome.tsx, used by /sites/[slug], the "/" SiteRenderer, and the builder live preview):
