@@ -73,10 +73,10 @@ export default function SiteRenderer({ slug }: { slug: string }) {
     return c ? `rgb(${Math.max(0, c.r - amt)},${Math.max(0, c.g - amt)},${Math.max(0, c.b - amt)})` : hex
   }
 
-  const bg = isPulse ? darkenLocal(p, 180) : isSerenity ? lightenLocal(p, 230) : lightenLocal(p, 235)
-  const textColor = isPulse ? '#ffffff' : darkenLocal(p, 160)
-  const cardBg = isPulse ? darkenLocal(p, 140) : isSerenity ? lightenLocal(p, 240) : '#ffffff'
-  const mutedColor = isPulse ? '#aaaaaa' : '#666666'
+  const bg = isPulse ? '#0f0f10' : '#FAFAF8'
+  const textColor = isPulse ? '#f5f2ee' : '#1a1a1a'
+  const cardBg = isPulse ? '#161615' : '#ffffff'
+  const mutedColor = isPulse ? '#b0aba5' : '#5e5a56'
   const testimonials = (w?.testimonials || []) as WebsiteTestimonial[]
   const services = (w?.services || []) as WebsiteSection[]
   const teamMembers = (w?.team || []) as WebsiteSection[]
@@ -85,16 +85,16 @@ export default function SiteRenderer({ slug }: { slug: string }) {
 
   return (
     <div className="min-h-screen" style={{ background: bg, fontFamily: font }}>
-      <header className="flex items-center justify-between px-8 py-4" style={{ background: 'transparent' }}>
-        <div className="flex items-center gap-2">
+      <header className="sticky top-0 z-50 flex items-center justify-between px-8 lg:px-12 py-5 backdrop-blur-md border-b border-white/10" style={{ background: 'rgba(250,250,248,0.85)' }}>
+        <div className="flex items-center gap-3">
           {w?.logo_url ? (
-            <img src={w.logo_url} alt="Logo" className="w-8 h-8 rounded-full object-cover" />
+            <img src={w.logo_url} alt="Logo" className="w-9 h-9 rounded-sm object-cover shadow-sm ring-1 ring-black/5" />
           ) : (
-            <div className="w-8 h-8 rounded-full flex items-center justify-center" style={{ background: p }}>
+            <div className="w-9 h-9 rounded-sm flex items-center justify-center shadow-sm ring-1 ring-black/5" style={{ background: p }}>
               <Star className="w-4 h-4 text-white" fill="white" />
             </div>
           )}
-          <span className="text-[17px] font-bold" style={{ color: textColor }}>{w?.site_title || business.name}</span>
+          <span className="text-[18px] font-semibold tracking-tight" style={{ color: textColor, fontFamily: "'Playfair Display', serif" }}>{w?.site_title || business.name}</span>
         </div>
         <nav className="hidden md:flex items-center gap-8">
           {['Services', 'About', 'Team', 'Reviews'].map((item) => (
@@ -116,7 +116,7 @@ export default function SiteRenderer({ slug }: { slug: string }) {
                 <Star className="w-3 h-3" fill={p} /> {w.hero_badge}
               </div>
             )}
-            <h1 className="text-4xl lg:text-5xl font-bold leading-tight mb-5" style={{ color: textColor }}>
+            <h1 className="text-4xl lg:text-6xl font-bold leading-[1.1] mb-6 tracking-tight" style={{ color: textColor, fontFamily: "'Playfair Display', serif" }}>
               {w?.hero_heading || 'Premium Real Estate, Exceptional Service'}
             </h1>
             <p className="text-[15px] leading-relaxed mb-8 max-w-md" style={{ color: mutedColor }}>
