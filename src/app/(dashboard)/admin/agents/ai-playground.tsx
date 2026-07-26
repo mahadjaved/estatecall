@@ -1,7 +1,7 @@
 'use client'
 
 import { useRef, useState, useEffect } from 'react'
-import { AlertTriangle, BookOpen, Loader2, RotateCcw, Send, Sparkles, UserCog, Settings2 } from 'lucide-react'
+import { AlertTriangle, BookOpen, Bot, Loader2, RotateCcw, Send, Sparkles, UserCog, Settings2 } from 'lucide-react'
 import type { PlaygroundTurn, PublicAiConfig } from './ai-types'
 import { cn } from '@/lib/utils'
 

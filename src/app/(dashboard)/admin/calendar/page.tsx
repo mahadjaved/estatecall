@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { createClient } from '@/lib/supabase/client'
-import { ChevronLeft, ChevronRight, Clock, CheckCircle, AlertCircle, CreditCard, CalendarDays, Filter, Plus } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Clock, CheckCircle, AlertCircle, CreditCard, CalendarDays, Filter, Loader2, Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 interface Appointment {

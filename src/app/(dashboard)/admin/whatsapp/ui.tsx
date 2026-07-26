@@ -139,6 +139,48 @@ export function Bubble({ message }: { message: Message }) {
   )
 }
 
+export function StatusPill({
+  status,
+}: {
+  status: 'disconnected' | 'connected' | 'error'
+}) {
+  const variants = {
+    connected: {
+      label: 'Connected',
+      dot: 'bg-emerald-500',
+      text: 'text-emerald-700 dark:text-emerald-400',
+      pill: 'bg-emerald-500/10 border-emerald-500/20',
+    },
+    error: {
+      label: 'Error',
+      dot: 'bg-destructive',
+      text: 'text-destructive',
+      pill: 'bg-destructive/10 border-destructive/20',
+    },
+    disconnected: {
+      label: 'Disconnected',
+      dot: 'bg-muted-foreground',
+      text: 'text-muted-foreground',
+      pill: 'bg-muted border-border',
+    },
+  } as const
+
+  const variant = variants[status] ?? variants.disconnected
+
+  return (
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold',
+        variant.pill,
+        variant.text
+      )}
+    >
+      <span className={cn('h-2 w-2 rounded-full', variant.dot)} />
+      {variant.label}
+    </span>
+  )
+}
+
 export function Switch({
   checked,
   onChange,
