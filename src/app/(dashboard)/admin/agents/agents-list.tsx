@@ -32,6 +32,7 @@ type AgentForm = z.infer<typeof agentSchema>
 interface KnowledgeDoc {
   id: string
   title: string
+  agent_id: string | null
 }
 
 interface Agent {
@@ -47,6 +48,7 @@ interface Agent {
 export default function AgentsList() {
   const [agents, setAgents] = useState<Agent[]>([])
   const [allDocs, setAllDocs] = useState<KnowledgeDoc[]>([])
+  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null)
@@ -93,7 +95,7 @@ export default function AgentsList() {
 
     const { data: docs } = await supabase
       .from('ai_knowledge_documents')
-      .select('id, title')
+      .select('id, title, agent_id')
       .eq('business_id', business.id)
       .order('title')
     setAllDocs((docs ?? []) as KnowledgeDoc[])
@@ -109,6 +111,9 @@ export default function AgentsList() {
     setEditingAgent(null)
     reset({ name: '', description: '', system_prompt: '' })
     setSelectedDocIds([])
+    setShowAddDocForAgent(false)
+    setNewDocTitle('')
+    setNewDocContent('')
     setDialogOpen(true)
   }
 
@@ -119,7 +124,7 @@ export default function AgentsList() {
       description: agent.description ?? '',
       system_prompt: agent.system_prompt ?? '',
     })
-    setSelectedDocIds([])
+    setSelectedDocIds(agent.knowledge_documents?.map((doc) => doc.id) ?? [])
     setShowAddDocForAgent(false)
     setNewDocTitle('')
     setNewDocContent('')
@@ -463,16 +468,46 @@ export default function AgentsList() {
                       Add documents that only this agent should use (in addition to business-wide knowledge from the Knowledge tab).
                     </p>
 
+                    <div className="space-y-2 mb-3 max-h-40 overflow-y-auto rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+                      {allDocs.filter((doc) => !doc.agent_id || doc.agent_id === editingAgent?.id).length > 0 ? (
+                        allDocs
+                          .filter((doc) => !doc.agent_id || doc.agent_id === editingAgent?.id)
+                          .map((doc) => (
+                            <label key={doc.id} className="flex items-center gap-2 text-[12px] cursor-pointer" style={{ color: 'var(--text-2)' }}>
+                              <input
+                                type="checkbox"
+                                checked={selectedDocIds.includes(doc.id)}
+                                onChange={() => toggleDoc(doc.id)}
+                                className="rounded border-gray-300"
+                              />
+                              <span>{doc.title}</span>
+                            </label>
+                          ))
+                      ) : (
+                        <p className="text-[11px]" style={{ color: 'var(--text-4)' }}>
+                          No available knowledge documents yet.
+                        </p>
+                      )}
+                    </div>
+
                     <button
                       type="button"
                       onClick={() => setShowAddDocForAgent(!showAddDocForAgent)}
-                      className="flex items-center gap-2 px-4 py-2 rounded-lg text-[12.5px] font-semibold text-white mb-3"
-                      style={{ background: 'var(--teal-600)', border: 'none', cursor: 'pointer' }}
+                      disabled={!editingAgent}
+                      className="flex items-center gap-2 px-4 py-2 rounded-lg text-[12.5px] font-semibold text-white mb-3 disabled:opacity-60 disabled:cursor-not-allowed"
+                      style={{ background: 'var(--teal-600)', border: 'none', cursor: editingAgent ? 'pointer' : 'not-allowed' }}
+                      title={!editingAgent ? 'Save the agent before adding a new knowledge document' : undefined}
                     >
                       <Plus className="w-4 h-4" /> Add document
                     </button>
 
-                    {showAddDocForAgent && (
+                    {!editingAgent && (
+                      <p className="text-[11px] mb-3" style={{ color: 'var(--text-4)' }}>
+                        Save the agent first to add a brand-new knowledge document.
+                      </p>
+                    )}
+
+                    {showAddDocForAgent && editingAgent && (
                       <div className="border rounded-lg p-4 mb-3 space-y-3" style={{ borderColor: 'var(--border)', background: 'var(--bg-raised)' }}>
                         <input
                           className="input-field"
@@ -510,6 +545,10 @@ export default function AgentsList() {
                                 if (res.error) {
                                   addToast({ title: res.error.message, type: 'error', variant: 'compact' })
                                 } else {
+                                  const createdDoc = res.data as KnowledgeDoc | null
+                                  if (createdDoc?.id) {
+                                    setSelectedDocIds((prev) => (prev.includes(createdDoc.id) ? prev : [...prev, createdDoc.id]))
+                                  }
                                   addToast({ title: 'Document added to agent', type: 'success', variant: 'compact' })
                                   setNewDocTitle('')
                                   setNewDocContent('')

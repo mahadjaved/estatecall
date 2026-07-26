@@ -105,7 +105,6 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
       const { data: { user: u }, error: authError } = await supabase.auth.getUser()
       if (authError || !u) {
         setBusinessName('My Business')
-        setPlanName('free')
         return
       }
       const { data: business } = await supabase
@@ -136,7 +135,6 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
       }
     } catch {
       setBusinessName('My Business')
-      setPlanName('free')
     }
   }, [])
 
