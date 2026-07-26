@@ -219,33 +219,37 @@ export default function WebsiteBuilderPage() {
           </div>
         </div>
 
-        <div className="p-4 border-b flex items-center gap-2" style={{ borderColor: 'var(--border)' }}>
-          <button onClick={handleSave} disabled={saving} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12px] font-semibold text-white disabled:opacity-50" style={{ background: 'var(--teal-600)' }}>
-            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : saved ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
-            {saved ? 'Saved!' : 'Save'}
-          </button>
-          <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12px] font-medium border" style={{ borderColor: 'var(--border)', color: 'var(--text-2)' }}>
-            <ExternalLink className="w-3.5 h-3.5" /> View Live
-          </a>
-          <label className="flex items-center gap-2 cursor-pointer ml-auto">
-            <input type="checkbox" checked={website.is_published} onChange={(e) => update('is_published', e.target.checked)} className="w-4 h-4 rounded accent-[var(--teal-600)]" />
-            <span className="text-[12px] font-medium" style={{ color: 'var(--text-2)' }}>Published</span>
-          </label>
-          <label
-            className="flex items-center gap-2 cursor-pointer"
-            title={website.is_published ? 'Serve this site at your root domain' : 'Publish the site first to use it as the homepage'}
-          >
-            <input
-              type="checkbox"
-              checked={website.is_primary}
-              disabled={!website.is_published}
-              onChange={(e) => update('is_primary', e.target.checked)}
-              className="w-4 h-4 rounded accent-[var(--teal-600)] disabled:opacity-40"
-            />
-            <span className="text-[12px] font-medium flex items-center gap-1" style={{ color: website.is_published ? 'var(--text-2)' : 'var(--text-4)' }}>
-              <Home className="w-3.5 h-3.5" /> Use as homepage
-            </span>
-          </label>
+        <div className="p-4 border-b space-y-2" style={{ borderColor: 'var(--border)' }}>
+          <div className="flex items-center gap-2">
+            <button onClick={handleSave} disabled={saving} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12px] font-semibold text-white disabled:opacity-50" style={{ background: 'var(--teal-600)' }}>
+              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : saved ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
+              {saved ? 'Saved!' : 'Save'}
+            </button>
+            <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12px] font-medium border" style={{ borderColor: 'var(--border)', color: 'var(--text-2)' }}>
+              <ExternalLink className="w-3.5 h-3.5" /> View Live
+            </a>
+          </div>
+          <div className="flex items-center gap-2">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={website.is_published} onChange={(e) => update('is_published', e.target.checked)} className="w-4 h-4 rounded accent-[var(--teal-600)]" />
+              <span className="text-[12px] font-medium" style={{ color: 'var(--text-2)' }}>Published</span>
+            </label>
+            <label
+              className="flex items-center gap-2 cursor-pointer"
+              title={website.is_published ? 'Serve this site at your root domain' : 'Publish the site first to use it as the homepage'}
+            >
+              <input
+                type="checkbox"
+                checked={website.is_primary}
+                disabled={!website.is_published}
+                onChange={(e) => update('is_primary', e.target.checked)}
+                className="w-4 h-4 rounded accent-[var(--teal-600)] disabled:opacity-40"
+              />
+              <span className="text-[12px] font-medium flex items-center gap-1" style={{ color: website.is_published ? 'var(--text-2)' : 'var(--text-4)' }}>
+                <Home className="w-3.5 h-3.5" /> Use as homepage
+              </span>
+            </label>
+          </div>
         </div>
 
         <Section title="Design" defaultOpen>

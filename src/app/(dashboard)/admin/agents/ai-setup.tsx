@@ -163,9 +163,6 @@ export default function AiSetup({ config, providers, onSaved }: Props) {
                   <div className="text-[12.5px] font-semibold" style={{ color: 'var(--text-1)' }}>
                     {p.label}
                   </div>
-                  <div className="text-[10.5px]" style={{ color: 'var(--text-3)', marginTop: '2px' }}>
-                    {p.defaultModel}
-                  </div>
                 </button>
               ))}
             </div>

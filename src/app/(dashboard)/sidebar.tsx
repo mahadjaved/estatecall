@@ -66,7 +66,6 @@ const getSections = (unreadCount: number): NavSection[] => [
   {
     label: 'ACCOUNT',
     links: [
-      { href: '/admin/billing', label: 'Plan', icon: CreditCard },
       { href: '/admin/notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
       { href: '/admin/settings', label: 'Settings', icon: Settings },
     ],
@@ -84,7 +83,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
   const [collapsed, setCollapsed] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
   const [businessName, setBusinessName] = useState('My Business')
-  const [planName, setPlanName] = useState('free')
+  const [apiConnected, setApiConnected] = useState(true)
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     OPERATIONS: true,
     TOOLS: true,
@@ -123,13 +122,18 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
           .eq('is_read', false)
         setUnreadCount(count || 0)
       }
-      const { data: sub } = await supabase
-        .from('subscriptions')
-        .select('plan_name')
-        .eq('user_id', u.id)
-        .limit(1)
-        .single()
-      if (sub) setPlanName(sub.plan_name || 'free')
+      // Check AI config for API key status (used by the sidebar indicator)
+      try {
+        const res = await fetch('/api/ai/config')
+        if (res.ok) {
+          const cfg = await res.json()
+          setApiConnected(!!cfg?.config?.has_api_key)
+        } else {
+          setApiConnected(false)
+        }
+      } catch {
+        setApiConnected(false)
+      }
     } catch {
       setBusinessName('My Business')
       setPlanName('free')
@@ -213,8 +217,8 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
             <div className="flex-1 min-w-0">
               <div className="text-[12px] font-semibold text-white truncate">{businessName}</div>
               <div className="flex items-center gap-1.5 mt-0.5">
-                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded uppercase" style={{ background: 'rgba(99,102,241,0.25)', color: '#a5b4fc' }}>{planName}</span>
-                <span className="w-1.5 h-1.5 rounded-full" style={{ background: '#22c55e' }}></span>
+                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded uppercase" style={{ background: 'rgba(99,102,241,0.25)', color: '#a5b4fc' }}>API</span>
+                <span className={`w-1.5 h-1.5 rounded-full ${apiConnected ? 'bg-[#22c55e]' : 'bg-red-500'}`}></span>
               </div>
             </div>
           )}
