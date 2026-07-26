@@ -5,33 +5,37 @@ import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import {
-  ArrowLeft, Bed, Bath, Square, MapPin, Star, Phone, Building2,
-  Car, Calendar, ChevronLeft, ChevronRight, ExternalLink, Loader2,
-  Mail, MessageCircle,
+  ArrowLeft, Bed, Bath, Square, MapPin, Building2, Car, Calendar,
+  ChevronLeft, ChevronRight, ExternalLink, Loader2, Mail, Phone, MessageCircle, Check, Expand,
 } from 'lucide-react'
 import type { Business, Listing, Website } from '@/types'
+import { type SiteTheme, getSiteTheme, useSiteFonts, formatPrice } from '@/components/site/theme'
+import { SiteStyles, Eyebrow, ListingCard, buttonStyle, buttonHoverHandlers } from '@/components/site/primitives'
+import SiteHeader from '@/components/site/SiteHeader'
+import SiteFooter from '@/components/site/SiteFooter'
 import ChatWidget from '../../chat-widget'
 import PhotoLightbox from '@/app/(dashboard)/admin/listings/photo-lightbox'
 
-function hexToRgbLocal(hex: string) {
-  const r = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex)
-  return r ? { r: parseInt(r[1], 16), g: parseInt(r[2], 16), b: parseInt(r[3], 16) } : null
-}
-function lightenLocal(hex: string, amt: number) {
-  const c = hexToRgbLocal(hex)
-  return c ? `rgb(${Math.min(255, c.r + amt)},${Math.min(255, c.g + amt)},${Math.min(255, c.b + amt)})` : hex
-}
-function darkenLocal(hex: string, amt: number) {
-  const c = hexToRgbLocal(hex)
-  return c ? `rgb(${Math.max(0, c.r - amt)},${Math.max(0, c.g - amt)},${Math.max(0, c.b - amt)})` : hex
+function Stat({ theme, icon: Icon, label, value }: { theme: SiteTheme; icon: typeof Bed; label: string; value: string }) {
+  return (
+    <div className="flex items-center gap-3.5 px-6 py-5">
+      <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.25} style={{ color: theme.accent }} />
+      <div>
+        <div className="text-[15px] font-medium leading-tight" style={{ color: theme.text, fontFamily: theme.serifStack }}>{value}</div>
+        <div className="mt-0.5 text-[10px] uppercase tracking-[0.18em]" style={{ color: theme.faint }}>{label}</div>
+      </div>
+    </div>
+  )
 }
 
-const gradients = [
-  'linear-gradient(135deg, #2d5a3d 0%, #1a3a2a 100%)',
-  'linear-gradient(135deg, #3b5998 0%, #1a3a5a 100%)',
-  'linear-gradient(135deg, #8b5e3c 0%, #5a3a1a 100%)',
-  'linear-gradient(135deg, #4a6741 0%, #2d4a2a 100%)',
-]
+function DetailRow({ theme, label, children }: { theme: SiteTheme; label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-6 py-3.5" style={{ borderBottom: `1px solid ${theme.hairline}` }}>
+      <span className="text-[12px] uppercase tracking-[0.14em]" style={{ color: theme.faint }}>{label}</span>
+      <span className="text-right text-[13.5px]" style={{ color: theme.text }}>{children}</span>
+    </div>
+  )
+}
 
 export default function ListingDetailPage() {
   const params = useParams()
@@ -74,438 +78,323 @@ export default function ListingDetailPage() {
   }, [slug, id])
 
   useEffect(() => {
-    if (website?.font) {
-      const fid = `font-${website.font}`
-      if (!document.getElementById(fid)) {
-        const link = document.createElement('link')
-        link.id = fid
-        link.rel = 'stylesheet'
-        link.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(website.font)}:wght@400;500;600;700&display=swap`
-        document.head.appendChild(link)
-      }
-    }
-  }, [website?.font])
+    // reset gallery when navigating between properties
+    setActivePhoto(0)
+  }, [id])
+
+  const theme = getSiteTheme(website)
+  useSiteFonts(theme)
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ background: '#faf9f7' }}>
-        <Loader2 className="w-6 h-6 animate-spin" style={{ color: '#1a3a2a' }} />
+      <div className="flex min-h-screen items-center justify-center" style={{ background: '#FAFAF8' }}>
+        <Loader2 className="h-6 w-6 animate-spin" style={{ color: '#9A7B4F' }} strokeWidth={1.5} />
       </div>
     )
   }
 
   if (!business || !listing) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ background: '#faf9f7' }}>
-        <div className="text-center">
-          <Building2 className="w-12 h-12 mx-auto mb-3" style={{ color: '#ccc' }} />
-          <p className="text-[15px] font-medium mb-3" style={{ color: '#333' }}>Listing not found</p>
-          <Link href={`/sites/${slug}/listings`} className="text-[13px] font-semibold" style={{ color: '#16a34a' }}>
-            Back to Listings
-          </Link>
-        </div>
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4" style={{ background: theme.bg }}>
+        <Building2 className="h-10 w-10" strokeWidth={1} style={{ color: theme.faint }} />
+        <p className="text-[22px] font-medium" style={{ fontFamily: theme.serifStack, color: theme.text }}>Listing not found</p>
+        <Link href={`/sites/${slug}/listings`} className="site-link text-[11px] font-medium uppercase tracking-[0.22em]" style={{ color: theme.accent }}>
+          Back to properties
+        </Link>
       </div>
     )
   }
 
-  const w = website
-  const p = w?.primary_color || '#1a3a2a'
-  const s = w?.secondary_color || '#16a34a'
-  const font = w?.font || 'Inter'
-  const template = w?.template || 'clarity'
-  const isPulse = template === 'pulse'
-  const isSerenity = template === 'serenity'
-  const bg = isPulse ? darkenLocal(p, 180) : isSerenity ? lightenLocal(p, 230) : lightenLocal(p, 235)
-  const textColor = isPulse ? '#ffffff' : darkenLocal(p, 160)
-  const cardBg = isPulse ? darkenLocal(p, 140) : isSerenity ? lightenLocal(p, 240) : '#ffffff'
-  const mutedColor = isPulse ? '#aaaaaa' : '#666666'
-  const borderColor = isPulse ? '#333' : '#e5e5e5'
-
   const photos = listing.photos && listing.photos.length > 0 ? listing.photos : []
   const hasPhotos = photos.length > 0
-
   const propertyTypeLabel = listing.property_type.charAt(0).toUpperCase() + listing.property_type.slice(1)
   const listingTypeLabel = listing.listing_type === 'for_sale' ? 'For Sale' : 'For Rent'
   const statusLabel = listing.status.charAt(0).toUpperCase() + listing.status.slice(1)
+  const fullAddress = [listing.street_address, listing.city, listing.state, listing.zip].filter(Boolean).join(', ')
+  const price = formatPrice(listing.price, listing.listing_type)
 
-  const addressParts = [listing.street_address, listing.city, listing.state, listing.zip].filter(Boolean)
-  const fullAddress = addressParts.join(', ')
-
-  const scrollToChat = () => {
-    chatWidgetRef.current?.scrollIntoView({ behavior: 'smooth' })
+  const openConcierge = () => {
+    window.dispatchEvent(new Event('estatecall-open-chat'))
+    chatWidgetRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }
 
+  const isEmbeddable = (url: string) => /youtube\.com|youtu\.be|vimeo\.com|kuula\.co|matterport\.com/i.test(url)
+
   return (
-    <div className="min-h-screen" style={{ background: bg, fontFamily: font }}>
-      {lightboxIndex !== null && photos.length > 0 && (
+    <div className="site-page min-h-screen" style={{ background: theme.bg, fontFamily: theme.bodyStack, ['--site-accent' as string]: theme.accent, ['--site-accent-soft' as string]: theme.accentSoft, ['--site-faint' as string]: theme.faint } as React.CSSProperties}>
+      <SiteStyles />
+      {lightboxIndex !== null && hasPhotos && (
         <PhotoLightbox photos={photos} initialIndex={lightboxIndex} onClose={() => setLightboxIndex(null)} />
       )}
-      <header className="flex items-center justify-between px-8 py-4" style={{ background: 'transparent' }}>
-        <div className="flex items-center gap-2">
-          {w?.logo_url ? (
-            <img src={w.logo_url} alt="Logo" className="w-8 h-8 rounded-full object-cover" />
-          ) : (
-            <div className="w-8 h-8 rounded-full flex items-center justify-center" style={{ background: s }}>
-              <Star className="w-4 h-4 text-white" fill="white" />
-            </div>
-          )}
-          <span className="text-[17px] font-bold" style={{ color: textColor }}>{w?.site_title || business.name}</span>
-        </div>
-        <nav className="hidden md:flex items-center gap-8">
-          <Link href={`/sites/${slug}`} className="text-[13px] font-medium hover:opacity-70 transition-opacity" style={{ color: textColor }}>Home</Link>
-          {['Services', 'About', 'Team', 'Reviews'].map((item) => (
-            <Link key={item} href={`/sites/${slug}#${item.toLowerCase()}`} className="text-[13px] font-medium hover:opacity-70 transition-opacity" style={{ color: textColor }}>{item}</Link>
-          ))}
-          <Link href={`/sites/${slug}/listings`} className="text-[13px] font-medium hover:opacity-70 transition-opacity" style={{ color: textColor }}>Listings</Link>
-          <Link href={`/sites/${slug}/portal`} className="text-[13px] font-medium hover:opacity-70 transition-opacity" style={{ color: textColor }}>My Appointments</Link>
-        </nav>
-        <a href={`tel:${business.phone || ''}`} className="hidden sm:flex items-center gap-2 text-[13px] font-semibold px-4 py-2 rounded-full transition-colors hover:shadow-md" style={{ background: p, color: '#fff' }}>
-          <Phone className="w-3.5 h-3.5" /> {business.phone || 'Contact'}
-        </a>
-      </header>
+      <SiteHeader theme={theme} business={business} website={website} slug={slug} solid />
 
-      <div className="max-w-6xl mx-auto px-4 pb-16">
-        <Link href={`/sites/${slug}/listings`} className="inline-flex items-center gap-1.5 text-[13px] font-medium mb-6 hover:opacity-70 transition-opacity" style={{ color: s }}>
-          <ArrowLeft className="w-4 h-4" /> Back to Listings
+      <div className="mx-auto max-w-7xl px-6 pb-24 pt-[116px] lg:px-10">
+        <Link href={`/sites/${slug}/listings`} className="site-link inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.2em]" style={{ color: theme.muted }}>
+          <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.5} /> All properties
         </Link>
 
-        <div className="rounded-2xl overflow-hidden mb-8" style={{ background: cardBg, border: `1px solid ${borderColor}` }}>
-          {hasPhotos ? (
-            <div>
-              <div className="relative w-full cursor-pointer" style={{ height: '480px' }} onClick={() => setLightboxIndex(activePhoto)}>
-                <img
-                  src={photos[activePhoto]}
-                  alt={listing.title}
-                  className="w-full h-full object-cover hover:opacity-95 transition-opacity"
-                />
-                <div className="absolute top-4 left-4 flex gap-2">
-                  {listing.is_featured && (
-                    <span className="px-3 py-1 rounded-full text-[11px] font-bold text-white flex items-center gap-1" style={{ background: 'rgba(245,158,11,0.9)' }}>
-                      <Star className="w-3 h-3" fill="white" /> Featured
-                    </span>
-                  )}
-                  <span className="px-3 py-1 rounded-full text-[11px] font-bold text-white" style={{ background: listing.listing_type === 'for_sale' ? 'rgba(5,150,105,0.9)' : 'rgba(79,70,229,0.9)' }}>
-                    {listingTypeLabel}
-                  </span>
-                </div>
-                <div className="absolute top-4 right-4">
-                  <span className="px-3 py-1 rounded-full text-[11px] font-semibold" style={{ background: 'rgba(255,255,255,0.92)', color: '#333' }}>
-                    {statusLabel}
-                  </span>
-                </div>
-                {photos.length > 1 && (
-                  <>
-                    <button
-                      onClick={() => setActivePhoto((prev) => (prev === 0 ? photos.length - 1 : prev - 1))}
-                      className="absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center transition-all hover:scale-110"
-                      style={{ background: 'rgba(255,255,255,0.9)', boxShadow: '0 2px 10px rgba(0,0,0,0.15)' }}
-                    >
-                      <ChevronLeft className="w-5 h-5" style={{ color: '#333' }} />
-                    </button>
-                    <button
-                      onClick={() => setActivePhoto((prev) => (prev === photos.length - 1 ? 0 : prev + 1))}
-                      className="absolute right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center transition-all hover:scale-110"
-                      style={{ background: 'rgba(255,255,255,0.9)', boxShadow: '0 2px 10px rgba(0,0,0,0.15)' }}
-                    >
-                      <ChevronRight className="w-5 h-5" style={{ color: '#333' }} />
-                    </button>
-                    <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-1.5">
-                      {photos.map((_, i) => (
-                        <button
-                          key={i}
-                          onClick={() => setActivePhoto(i)}
-                          className="w-2 h-2 rounded-full transition-all"
-                          style={{
-                            background: i === activePhoto ? '#fff' : 'rgba(255,255,255,0.5)',
-                            transform: i === activePhoto ? 'scale(1.3)' : 'scale(1)',
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-              {photos.length > 1 && (
-                <div className="flex gap-2 p-3 overflow-x-auto">
-                  {photos.map((photo, i) => (
-                    <button
-                      key={i}
-                      onClick={(e) => { e.stopPropagation(); setLightboxIndex(i) }}
-                      className="shrink-0 w-20 h-16 rounded-lg overflow-hidden transition-all hover:opacity-100"
-                      style={{
-                        border: i === activePhoto ? `2px solid ${p}` : '2px solid transparent',
-                        opacity: i === activePhoto ? 1 : 0.7,
-                      }}
-                    >
-                      <img src={photo} alt="" className="w-full h-full object-cover" />
-                    </button>
-                  ))}
-                </div>
-              )}
+        {/* Title row */}
+        <div className="mt-8 flex flex-wrap items-end justify-between gap-6" style={{ borderBottom: `1px solid ${theme.hairline}`, paddingBottom: '28px' }}>
+          <div>
+            <div className="flex items-center gap-3">
+              <Eyebrow theme={theme}>{listingTypeLabel}</Eyebrow>
+              {listing.is_featured && <span className="text-[10px] uppercase tracking-[0.2em]" style={{ color: theme.accent }}>· Featured</span>}
             </div>
-          ) : (
-            <div className="relative w-full flex items-center justify-center" style={{ height: '420px', background: gradients[0] }}>
-              <Building2 className="w-24 h-24 text-white/10" />
-              <div className="absolute top-4 left-4 flex gap-2">
-                {listing.is_featured && (
-                  <span className="px-3 py-1 rounded-full text-[11px] font-bold text-white flex items-center gap-1" style={{ background: 'rgba(245,158,11,0.9)' }}>
-                    <Star className="w-3 h-3" fill="white" /> Featured
-                  </span>
-                )}
-                <span className="px-3 py-1 rounded-full text-[11px] font-bold text-white" style={{ background: listing.listing_type === 'for_sale' ? 'rgba(5,150,105,0.9)' : 'rgba(79,70,229,0.9)' }}>
-                  {listingTypeLabel}
-                </span>
+            <h1 className="mt-4 text-[36px] font-medium leading-[1.1] sm:text-[48px]" style={{ fontFamily: theme.serifStack, color: theme.text }}>
+              {listing.title}
+            </h1>
+            {fullAddress && (
+              <p className="mt-3 flex items-center gap-2 text-[13px]" style={{ color: theme.muted }}>
+                <MapPin className="h-3.5 w-3.5" strokeWidth={1.5} style={{ color: theme.accent }} />
+                {fullAddress}
+              </p>
+            )}
+          </div>
+          <div className="text-right">
+            <div className="text-[34px] font-medium leading-none sm:text-[40px]" style={{ fontFamily: theme.serifStack, color: theme.text }}>
+              {price}
+            </div>
+            <div className="mt-2 inline-block px-3 py-1 text-[10px] uppercase tracking-[0.2em]" style={{ border: `1px solid ${theme.hairline}`, color: theme.muted, borderRadius: '2px' }}>
+              {statusLabel}
+            </div>
+          </div>
+        </div>
+
+        {/* Gallery */}
+        <div className="mt-10">
+          <div
+            className="site-img-zoom group relative cursor-pointer overflow-hidden"
+            style={{ borderRadius: '2px', background: theme.raised, aspectRatio: '16/8.5' }}
+            onClick={() => hasPhotos && setLightboxIndex(activePhoto)}
+          >
+            {hasPhotos ? (
+              <img src={photos[activePhoto]} alt={`${listing.title} — photograph ${activePhoto + 1}`} className="h-full w-full object-cover" />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center">
+                <Building2 className="h-16 w-16" strokeWidth={1} style={{ color: theme.faint }} />
               </div>
-              <div className="absolute top-4 right-4">
-                <span className="px-3 py-1 rounded-full text-[11px] font-semibold" style={{ background: 'rgba(255,255,255,0.92)', color: '#333' }}>
-                  {statusLabel}
+            )}
+            {hasPhotos && (
+              <>
+                <button
+                  onClick={(e) => { e.stopPropagation(); setActivePhoto((p) => (p === 0 ? photos.length - 1 : p - 1)) }}
+                  aria-label="Previous photo"
+                  className="absolute left-4 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+                  style={{ background: 'rgba(250,250,248,0.92)', borderRadius: '2px' }}
+                >
+                  <ChevronLeft className="h-5 w-5" strokeWidth={1.5} style={{ color: '#1C1B19' }} />
+                </button>
+                <button
+                  onClick={(e) => { e.stopPropagation(); setActivePhoto((p) => (p === photos.length - 1 ? 0 : p + 1)) }}
+                  aria-label="Next photo"
+                  className="absolute right-4 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+                  style={{ background: 'rgba(250,250,248,0.92)', borderRadius: '2px' }}
+                >
+                  <ChevronRight className="h-5 w-5" strokeWidth={1.5} style={{ color: '#1C1B19' }} />
+                </button>
+                <span className="absolute bottom-4 right-4 flex items-center gap-2 px-3 py-1.5 text-[10px] uppercase tracking-[0.16em]" style={{ background: 'rgba(20,19,16,0.75)', color: '#FAFAF8', borderRadius: '2px' }}>
+                  <Expand className="h-3 w-3" strokeWidth={1.5} /> {activePhoto + 1} / {photos.length}
                 </span>
-              </div>
+              </>
+            )}
+          </div>
+          {hasPhotos && photos.length > 1 && (
+            <div className="site-scroll-x mt-3 flex gap-3 overflow-x-auto pb-1">
+              {photos.map((photo, i) => (
+                <button
+                  key={i}
+                  onClick={() => setActivePhoto(i)}
+                  aria-label={`View photo ${i + 1}`}
+                  className="h-[76px] w-[110px] shrink-0 overflow-hidden transition-opacity duration-300"
+                  style={{ borderRadius: '2px', opacity: i === activePhoto ? 1 : 0.45, outline: i === activePhoto ? `1px solid ${theme.accent}` : 'none', outlineOffset: '2px' }}
+                >
+                  <img src={photo} alt="" loading="lazy" className="h-full w-full object-cover" />
+                </button>
+              ))}
             </div>
           )}
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          <div className="lg:col-span-2 space-y-8">
-            <div>
-              <div className="flex flex-wrap items-start justify-between gap-4 mb-3">
-                <h1 className="text-3xl md:text-4xl font-bold leading-tight" style={{ color: textColor }}>{listing.title}</h1>
-                <div className="text-right shrink-0">
-                  <p className="text-3xl md:text-4xl font-bold" style={{ color: p }}>
-                    {listing.price ? `$${listing.price.toLocaleString()}` : 'TBD'}
-                    {listing.listing_type === 'for_rent' && <span className="text-lg font-normal">/mo</span>}
-                  </p>
-                </div>
-              </div>
-              {fullAddress && (
-                <div className="flex items-center gap-1.5 mb-4">
-                  <MapPin className="w-4 h-4 shrink-0" style={{ color: s }} />
-                  <span className="text-[14px]" style={{ color: mutedColor }}>{fullAddress}</span>
-                </div>
-              )}
-              <div className="flex flex-wrap gap-2">
-                <span className="px-3 py-1 rounded-full text-[11px] font-semibold" style={{ background: `${s}18`, color: s }}>
-                  {statusLabel}
-                </span>
-                <span className="px-3 py-1 rounded-full text-[11px] font-semibold" style={{ background: listing.listing_type === 'for_sale' ? 'rgba(5,150,105,0.12)' : 'rgba(79,70,229,0.12)', color: listing.listing_type === 'for_sale' ? '#059669' : '#4f46e5' }}>
-                  {listingTypeLabel}
-                </span>
-                {listing.is_featured && (
-                  <span className="px-3 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1" style={{ background: 'rgba(245,158,11,0.12)', color: '#d97706' }}>
-                    <Star className="w-3 h-3" fill="currentColor" /> Featured
-                  </span>
-                )}
-              </div>
-            </div>
+        {/* Key stats bar */}
+        <div className="mt-10 grid grid-cols-2 divide-x sm:grid-cols-3 lg:grid-cols-5" style={{ border: `1px solid ${theme.hairline}`, borderRadius: '2px', background: theme.surface, borderColor: theme.hairline }}>
+          {listing.bedrooms != null && <Stat theme={theme} icon={Bed} label="Bedrooms" value={String(listing.bedrooms)} />}
+          {listing.bathrooms != null && <Stat theme={theme} icon={Bath} label="Bathrooms" value={String(listing.bathrooms)} />}
+          {listing.area_sqft != null && <Stat theme={theme} icon={Square} label="Interior" value={`${listing.area_sqft.toLocaleString()} sqft`} />}
+          {listing.parking != null && <Stat theme={theme} icon={Car} label="Parking" value={String(listing.parking)} />}
+          {listing.year_built != null && <Stat theme={theme} icon={Calendar} label="Built" value={String(listing.year_built)} />}
+        </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-              {listing.bedrooms != null && (
-                <div className="rounded-xl p-4 text-center" style={{ background: cardBg, border: `1px solid ${borderColor}` }}>
-                  <Bed className="w-5 h-5 mx-auto mb-1.5" style={{ color: s }} />
-                  <p className="text-xl font-bold" style={{ color: textColor }}>{listing.bedrooms}</p>
-                  <p className="text-[11px]" style={{ color: mutedColor }}>{listing.bedrooms === 1 ? 'Bedroom' : 'Bedrooms'}</p>
-                </div>
-              )}
-              {listing.bathrooms != null && (
-                <div className="rounded-xl p-4 text-center" style={{ background: cardBg, border: `1px solid ${borderColor}` }}>
-                  <Bath className="w-5 h-5 mx-auto mb-1.5" style={{ color: s }} />
-                  <p className="text-xl font-bold" style={{ color: textColor }}>{listing.bathrooms}</p>
-                  <p className="text-[11px]" style={{ color: mutedColor }}>{listing.bathrooms === 1 ? 'Bathroom' : 'Bathrooms'}</p>
-                </div>
-              )}
-              {listing.area_sqft != null && (
-                <div className="rounded-xl p-4 text-center" style={{ background: cardBg, border: `1px solid ${borderColor}` }}>
-                  <Square className="w-5 h-5 mx-auto mb-1.5" style={{ color: s }} />
-                  <p className="text-xl font-bold" style={{ color: textColor }}>{listing.area_sqft.toLocaleString()}</p>
-                  <p className="text-[11px]" style={{ color: mutedColor }}>Sq Ft</p>
-                </div>
-              )}
-              {listing.parking != null && (
-                <div className="rounded-xl p-4 text-center" style={{ background: cardBg, border: `1px solid ${borderColor}` }}>
-                  <Car className="w-5 h-5 mx-auto mb-1.5" style={{ color: s }} />
-                  <p className="text-xl font-bold" style={{ color: textColor }}>{listing.parking}</p>
-                  <p className="text-[11px]" style={{ color: mutedColor }}>{listing.parking === 1 ? 'Parking' : 'Parking'}</p>
-                </div>
-              )}
-              {listing.year_built != null && (
-                <div className="rounded-xl p-4 text-center" style={{ background: cardBg, border: `1px solid ${borderColor}` }}>
-                  <Calendar className="w-5 h-5 mx-auto mb-1.5" style={{ color: s }} />
-                  <p className="text-xl font-bold" style={{ color: textColor }}>{listing.year_built}</p>
-                  <p className="text-[11px]" style={{ color: mutedColor }}>Year Built</p>
-                </div>
-              )}
-            </div>
-
+        {/* Body */}
+        <div className="mt-14 grid gap-14 lg:grid-cols-[1.7fr_1fr] lg:gap-20">
+          <div className="min-w-0 space-y-14">
             {listing.description && (
-              <div className="rounded-xl p-6" style={{ background: cardBg, border: `1px solid ${borderColor}` }}>
-                <h2 className="text-[15px] font-bold mb-3" style={{ color: textColor }}>Description</h2>
-                <p className="text-[14px] leading-relaxed whitespace-pre-line" style={{ color: mutedColor }}>{listing.description}</p>
-              </div>
+              <section>
+                <Eyebrow theme={theme}>The Residence</Eyebrow>
+                <h2 className="mt-4 text-[28px] font-medium" style={{ fontFamily: theme.serifStack, color: theme.text }}>Overview</h2>
+                <p className="mt-5 whitespace-pre-line text-[15px] leading-[1.95]" style={{ color: theme.muted }}>
+                  {listing.description}
+                </p>
+              </section>
             )}
 
             {listing.features && listing.features.length > 0 && (
-              <div className="rounded-xl p-6" style={{ background: cardBg, border: `1px solid ${borderColor}` }}>
-                <h2 className="text-[15px] font-bold mb-4" style={{ color: textColor }}>Features & Amenities</h2>
-                <div className="flex flex-wrap gap-2">
+              <section>
+                <Eyebrow theme={theme}>Amenities</Eyebrow>
+                <h2 className="mt-4 text-[28px] font-medium" style={{ fontFamily: theme.serifStack, color: theme.text }}>Features</h2>
+                <ul className="mt-6 grid grid-cols-1 gap-x-10 gap-y-3 sm:grid-cols-2">
                   {listing.features.map((f) => (
-                    <span key={f} className="px-3 py-1.5 rounded-full text-[12px] font-medium" style={{ background: `${s}12`, color: s }}>
+                    <li key={f} className="flex items-center gap-3 text-[14px]" style={{ color: theme.muted }}>
+                      <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} style={{ color: theme.accent }} />
                       {f}
-                    </span>
+                    </li>
                   ))}
-                </div>
-              </div>
+                </ul>
+              </section>
             )}
 
-            <div className="rounded-xl p-6" style={{ background: cardBg, border: `1px solid ${borderColor}` }}>
-              <h2 className="text-[15px] font-bold mb-4" style={{ color: textColor }}>Property Details</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="flex items-center justify-between py-2 border-b" style={{ borderColor }}>
-                  <span className="text-[13px]" style={{ color: mutedColor }}>Property Type</span>
-                  <span className="text-[13px] font-semibold" style={{ color: textColor }}>{propertyTypeLabel}</span>
+            <section>
+              <Eyebrow theme={theme}>Particulars</Eyebrow>
+              <h2 className="mt-4 text-[28px] font-medium" style={{ fontFamily: theme.serifStack, color: theme.text }}>Property details</h2>
+              <div className="mt-6 grid gap-x-14 sm:grid-cols-2">
+                <div>
+                  <DetailRow theme={theme} label="Property type">{propertyTypeLabel}</DetailRow>
+                  <DetailRow theme={theme} label="Offering">{listingTypeLabel}</DetailRow>
+                  <DetailRow theme={theme} label="Status">{statusLabel}</DetailRow>
                 </div>
-                <div className="flex items-center justify-between py-2 border-b" style={{ borderColor }}>
-                  <span className="text-[13px]" style={{ color: mutedColor }}>Listing Type</span>
-                  <span className="text-[13px] font-semibold" style={{ color: textColor }}>{listingTypeLabel}</span>
+                <div>
+                  {listing.year_built != null && <DetailRow theme={theme} label="Year built">{listing.year_built}</DetailRow>}
+                  {listing.parking != null && <DetailRow theme={theme} label="Parking">{listing.parking} {listing.parking === 1 ? 'space' : 'spaces'}</DetailRow>}
+                  {listing.area_sqft != null && <DetailRow theme={theme} label="Interior">{listing.area_sqft.toLocaleString()} sqft</DetailRow>}
+                  {listing.virtual_tour_url && (
+                    <DetailRow theme={theme} label="Virtual tour">
+                      <a href={listing.virtual_tour_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 transition-opacity hover:opacity-70" style={{ color: theme.accent }}>
+                        View tour <ExternalLink className="h-3 w-3" strokeWidth={1.5} />
+                      </a>
+                    </DetailRow>
+                  )}
                 </div>
-                <div className="flex items-center justify-between py-2 border-b" style={{ borderColor }}>
-                  <span className="text-[13px]" style={{ color: mutedColor }}>Status</span>
-                  <span className="text-[13px] font-semibold" style={{ color: textColor }}>{statusLabel}</span>
-                </div>
-                {listing.year_built != null && (
-                  <div className="flex items-center justify-between py-2 border-b" style={{ borderColor }}>
-                    <span className="text-[13px]" style={{ color: mutedColor }}>Year Built</span>
-                    <span className="text-[13px] font-semibold" style={{ color: textColor }}>{listing.year_built}</span>
-                  </div>
-                )}
-                {listing.parking != null && (
-                  <div className="flex items-center justify-between py-2 border-b" style={{ borderColor }}>
-                    <span className="text-[13px]" style={{ color: mutedColor }}>Parking</span>
-                    <span className="text-[13px] font-semibold" style={{ color: textColor }}>{listing.parking} {listing.parking === 1 ? 'space' : 'spaces'}</span>
-                  </div>
-                )}
-                {listing.virtual_tour_url && (
-                  <div className="flex items-center justify-between py-2 border-b" style={{ borderColor }}>
-                    <span className="text-[13px]" style={{ color: mutedColor }}>Virtual Tour</span>
+              </div>
+            </section>
+
+            {listing.virtual_tour_url && (
+              <section>
+                <Eyebrow theme={theme}>Immersive</Eyebrow>
+                <h2 className="mt-4 text-[28px] font-medium" style={{ fontFamily: theme.serifStack, color: theme.text }}>Virtual tour</h2>
+                <div className="mt-6 overflow-hidden" style={{ borderRadius: '2px', border: `1px solid ${theme.hairline}` }}>
+                  {isEmbeddable(listing.virtual_tour_url) ? (
+                    <iframe
+                      title="Virtual tour"
+                      src={listing.virtual_tour_url.replace('watch?v=', 'embed/')}
+                      className="aspect-video w-full"
+                      style={{ border: 0 }}
+                      allowFullScreen
+                      loading="lazy"
+                    />
+                  ) : (
                     <a
                       href={listing.virtual_tour_url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-[13px] font-semibold flex items-center gap-1 hover:underline"
-                      style={{ color: s }}
+                      className="flex items-center justify-center gap-3 py-16 text-[12px] font-medium uppercase tracking-[0.2em] transition-colors duration-300"
+                      style={{ color: theme.accent, background: theme.surface }}
                     >
-                      View Tour <ExternalLink className="w-3.5 h-3.5" />
+                      Open virtual tour <ExternalLink className="h-4 w-4" strokeWidth={1.5} />
                     </a>
-                  </div>
-                )}
-              </div>
-            </div>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {fullAddress && (
+              <section>
+                <Eyebrow theme={theme}>Setting</Eyebrow>
+                <h2 className="mt-4 text-[28px] font-medium" style={{ fontFamily: theme.serifStack, color: theme.text }}>Location</h2>
+                <div className="mt-6 overflow-hidden" style={{ borderRadius: '2px', border: `1px solid ${theme.hairline}` }}>
+                  <iframe
+                    title={`Map — ${fullAddress}`}
+                    src={`https://maps.google.com/maps?q=${encodeURIComponent(fullAddress)}&z=15&output=embed`}
+                    className="h-[360px] w-full"
+                    style={{ border: 0, filter: theme.dark ? 'grayscale(0.4) invert(0.9) hue-rotate(180deg)' : 'grayscale(0.7) contrast(1.02)' }}
+                    loading="lazy"
+                    referrerPolicy="no-referrer-when-downgrade"
+                  />
+                </div>
+              </section>
+            )}
           </div>
 
-          <div className="space-y-6">
-            <div className="rounded-xl p-6 sticky top-8" style={{ background: cardBg, border: `1px solid ${borderColor}` }}>
-              <h2 className="text-[15px] font-bold mb-4" style={{ color: textColor }}>Contact Agent</h2>
-              <div className="space-y-3 mb-5">
+          {/* Agent / contact card */}
+          <div>
+            <div className="p-8 lg:sticky lg:top-28" style={{ background: theme.surface, border: `1px solid ${theme.hairline}`, borderRadius: '2px' }}>
+              <p className="text-[10px] font-medium uppercase tracking-[0.26em]" style={{ color: theme.accent }}>Private Enquiry</p>
+              <h2 className="mt-3 text-[24px] font-medium leading-snug" style={{ fontFamily: theme.serifStack, color: theme.text }}>
+                Arrange a viewing
+              </h2>
+              <p className="mt-3 text-[13px] leading-[1.75]" style={{ color: theme.muted }}>
+                Our concierge is available around the clock to schedule a private showing at your convenience.
+              </p>
+
+              <div className="mt-7 space-y-px" style={{ borderTop: `1px solid ${theme.hairline}` }}>
                 {business.phone && (
-                  <a href={`tel:${business.phone}`} className="flex items-center gap-3 p-3 rounded-lg transition-colors hover:opacity-80" style={{ background: `${p}08` }}>
-                    <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: `${p}15` }}>
-                      <Phone className="w-4 h-4" style={{ color: p }} />
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-medium" style={{ color: mutedColor }}>Phone</p>
-                      <p className="text-[13px] font-semibold" style={{ color: textColor }}>{business.phone}</p>
-                    </div>
+                  <a href={`tel:${business.phone}`} className="flex items-center gap-4 py-4 transition-opacity duration-300 hover:opacity-70" style={{ borderBottom: `1px solid ${theme.hairline}` }}>
+                    <Phone className="h-4 w-4 shrink-0" strokeWidth={1.5} style={{ color: theme.accent }} />
+                    <span>
+                      <span className="block text-[10px] uppercase tracking-[0.18em]" style={{ color: theme.faint }}>Telephone</span>
+                      <span className="text-[14px]" style={{ color: theme.text }}>{business.phone}</span>
+                    </span>
                   </a>
                 )}
                 {business.email && (
-                  <a href={`mailto:${business.email}`} className="flex items-center gap-3 p-3 rounded-lg transition-colors hover:opacity-80" style={{ background: `${p}08` }}>
-                    <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: `${p}15` }}>
-                      <Mail className="w-4 h-4" style={{ color: p }} />
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-medium" style={{ color: mutedColor }}>Email</p>
-                      <p className="text-[13px] font-semibold" style={{ color: textColor }}>{business.email}</p>
-                    </div>
+                  <a href={`mailto:${business.email}`} className="flex items-center gap-4 py-4 transition-opacity duration-300 hover:opacity-70" style={{ borderBottom: `1px solid ${theme.hairline}` }}>
+                    <Mail className="h-4 w-4 shrink-0" strokeWidth={1.5} style={{ color: theme.accent }} />
+                    <span className="min-w-0">
+                      <span className="block text-[10px] uppercase tracking-[0.18em]" style={{ color: theme.faint }}>Email</span>
+                      <span className="truncate text-[14px]" style={{ color: theme.text }}>{business.email}</span>
+                    </span>
                   </a>
                 )}
               </div>
-              <button
-                onClick={scrollToChat}
-                className="w-full flex items-center justify-center gap-2 py-3 rounded-xl text-[14px] font-semibold text-white transition-all hover:shadow-lg hover:opacity-90"
-                style={{ background: p }}
-              >
-                <MessageCircle className="w-4 h-4" /> Schedule a Viewing
+
+              <button onClick={openConcierge} className="mt-7 w-full" style={buttonStyle(theme, 'solid')} {...buttonHoverHandlers('solid', theme)}>
+                <MessageCircle className="h-4 w-4" strokeWidth={1.5} /> Schedule with concierge
               </button>
+              <Link href={`/sites/${slug}/chat`} className="mt-3 block w-full text-center" style={{ ...buttonStyle(theme, 'outline'), textDecoration: 'none' }} {...buttonHoverHandlers('outline', theme)}>
+                Open full chat
+              </Link>
             </div>
           </div>
         </div>
 
+        {/* Similar listings */}
         {similarListings.length > 0 && (
-          <div className="mt-16">
-            <h2 className="text-[17px] font-bold mb-6" style={{ color: textColor }}>Similar Listings</h2>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {similarListings.map((sl, i) => {
-                const slAddress = [sl.street_address, sl.city, sl.state].filter(Boolean).join(', ')
-                return (
-                  <Link
-                    key={sl.id}
-                    href={`/sites/${slug}/listings/${sl.id}`}
-                    className="rounded-xl overflow-hidden transition-all hover:shadow-xl group"
-                    style={{ background: cardBg, border: `1px solid ${borderColor}` }}
-                  >
-                    <div className="relative h-44 w-full overflow-hidden" style={{ background: gradients[(i + 1) % gradients.length] }}>
-                      {sl.photos && sl.photos.length > 0 ? (
-                        <img src={sl.photos[0]} alt={sl.title} className="w-full h-full object-cover transition-transform group-hover:scale-105" />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center transition-transform group-hover:scale-105">
-                          <Building2 className="w-14 h-14 text-white/15" />
-                        </div>
-                      )}
-                      <div className="absolute top-3 left-3 flex gap-1.5">
-                        {sl.is_featured && (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold text-white" style={{ background: 'rgba(245,158,11,0.9)' }}>Featured</span>
-                        )}
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold text-white" style={{ background: sl.listing_type === 'for_sale' ? 'rgba(5,150,105,0.9)' : 'rgba(79,70,229,0.9)' }}>
-                          {sl.listing_type === 'for_sale' ? 'For Sale' : 'For Rent'}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="p-4">
-                      <div className="flex items-start justify-between mb-1.5">
-                        <h3 className="text-[14px] font-bold leading-tight" style={{ color: textColor }}>{sl.title}</h3>
-                        <span className="text-[15px] font-bold shrink-0 ml-2" style={{ color: p }}>
-                          {sl.price ? `$${sl.price.toLocaleString()}` : 'TBD'}
-                          {sl.listing_type === 'for_rent' && <span className="text-[11px] font-normal">/mo</span>}
-                        </span>
-                      </div>
-                      {slAddress && (
-                        <div className="flex items-center gap-1 mb-2.5">
-                          <MapPin className="w-3 h-3 shrink-0" style={{ color: s }} />
-                          <span className="text-[12px] truncate" style={{ color: mutedColor }}>{slAddress}</span>
-                        </div>
-                      )}
-                      <div className="flex items-center gap-3">
-                        {sl.bedrooms != null && <span className="flex items-center gap-1 text-[12px]" style={{ color: textColor }}><Bed className="w-3.5 h-3.5" style={{ color: s }} />{sl.bedrooms}</span>}
-                        {sl.bathrooms != null && <span className="flex items-center gap-1 text-[12px]" style={{ color: textColor }}><Bath className="w-3.5 h-3.5" style={{ color: s }} />{sl.bathrooms}</span>}
-                        {sl.area_sqft != null && <span className="flex items-center gap-1 text-[12px]" style={{ color: textColor }}><Square className="w-3.5 h-3.5" style={{ color: s }} />{sl.area_sqft.toLocaleString()} sqft</span>}
-                      </div>
-                    </div>
-                  </Link>
-                )
-              })}
+          <div className="mt-24">
+            <div className="mb-10 flex items-end justify-between gap-6" style={{ borderBottom: `1px solid ${theme.hairline}`, paddingBottom: '24px' }}>
+              <h2 className="text-[30px] font-medium" style={{ fontFamily: theme.serifStack, color: theme.text }}>You may also consider</h2>
+              <Link href={`/sites/${slug}/listings`} className="site-link pb-1 text-[11px] font-medium uppercase tracking-[0.22em]" style={{ color: theme.accent }}>
+                View all
+              </Link>
+            </div>
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+              {similarListings.map((sl) => (
+                <ListingCard key={sl.id} theme={theme} listing={sl} slug={slug} />
+              ))}
             </div>
           </div>
         )}
       </div>
 
-      <footer className="py-8 px-8 border-t" style={{ borderColor, background: 'transparent' }}>
-        <div className="max-w-6xl mx-auto flex items-center justify-between">
-          <span className="text-[12px]" style={{ color: mutedColor }}>Powered by EstateCall AI</span>
-          <span className="text-[12px]" style={{ color: mutedColor }}>&copy; {new Date().getFullYear()} {w?.footer_text || 'All rights reserved'}</span>
-        </div>
-      </footer>
-
+      <SiteFooter theme={theme} business={business} website={website} slug={slug} />
       <div ref={chatWidgetRef}>
-        <ChatWidget businessName={business.name} businessSlug={slug} primaryColor={p} secondaryColor={s} isPulse={isPulse} cardBg={cardBg} textColor={textColor} font={font} />
+        <ChatWidget
+          businessName={business.name}
+          businessSlug={slug}
+          primaryColor={theme.accent}
+          secondaryColor={website?.secondary_color || '#6E5638'}
+          isPulse={theme.dark}
+          cardBg={theme.surface}
+          textColor={theme.text}
+          font={theme.bodyFont}
+        />
       </div>
     </div>
   )
