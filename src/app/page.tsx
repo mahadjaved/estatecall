@@ -16,16 +16,25 @@ export default async function Home() {
 
   if (!supabase) return <PlatformLanding signedIn={false} />
 
-  const { data: primary } = await supabase
+  const { data: primary, error } = await supabase
     .from('websites')
     .select('business_id, is_published, businesses(slug)')
     .eq('is_primary', true)
     .limit(1)
     .maybeSingle()
 
-  const slug = (primary as { businesses?: { slug?: string } } | null)?.businesses?.slug
+  if (error) {
+    // Never blank the homepage on a database error — fall through to the
+    // landing page and leave a breadcrumb for the operator.
+    console.error('[homepage] could not resolve the primary website:', error.message)
+  }
 
-  if (slug && (primary as { is_published?: boolean }).is_published) {
+  // PostgREST returns the embedded relation as an object or a single-element
+  // array depending on how it infers the relationship — handle both.
+  const embedded = (primary as { businesses?: { slug?: string } | { slug?: string }[] } | null)?.businesses
+  const slug = Array.isArray(embedded) ? embedded[0]?.slug : embedded?.slug
+
+  if (slug && (primary as { is_published?: boolean } | null)?.is_published) {
     return <SiteRenderer slug={slug} />
   }
 
