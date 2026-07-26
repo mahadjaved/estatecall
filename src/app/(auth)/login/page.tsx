@@ -97,10 +97,7 @@ export default function LoginPage() {
       </form>
 
       <p className="text-center text-[13px] mt-6" style={{ color: 'var(--text-3)' }}>
-        Don&apos;t have an account?{' '}
-        <Link href="/signup" className="font-medium" style={{ color: 'var(--teal-600)' }}>
-          Sign up
-        </Link>
+        Account access is invitation-only.
       </p>
     </div>
   )
