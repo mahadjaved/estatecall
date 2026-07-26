@@ -246,3 +246,29 @@ export async function reopenConversation(contactId: string): Promise<void> {
   const { error } = await supabase.from('contacts').update({ status: 'open' }).eq('id', contactId)
   if (error) console.error('[whatsapp] failed to reopen conversation:', error.message)
 }
+
+/** Count one AI auto-reply against the per-conversation cap. */
+export async function incrementAiReplyCount(contactId: string): Promise<void> {
+  const supabase = createServiceClient()
+  if (!supabase) return
+  const { data } = await supabase.from('contacts').select('ai_reply_count').eq('id', contactId).maybeSingle()
+  const next = ((data as { ai_reply_count?: number } | null)?.ai_reply_count ?? 0) + 1
+  await supabase.from('contacts').update({ ai_reply_count: next }).eq('id', contactId)
+}
+
+/** Stop the bot answering this thread until a human re-enables it. */
+export async function disableAutoReply(contactId: string): Promise<void> {
+  const supabase = createServiceClient()
+  if (!supabase) return
+  await supabase.from('contacts').update({ ai_autoreply_disabled: true }).eq('id', contactId)
+}
+
+/** Re-arm the bot on a thread (resets the cap counter). */
+export async function enableAutoReply(contactId: string): Promise<void> {
+  const supabase = createServiceClient()
+  if (!supabase) return
+  await supabase
+    .from('contacts')
+    .update({ ai_autoreply_disabled: false, ai_reply_count: 0 })
+    .eq('id', contactId)
+}

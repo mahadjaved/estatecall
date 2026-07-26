@@ -96,6 +96,8 @@ export interface StoredContact {
   status: ConversationStatus
   assigned_to: string | null
   bot_status: 'active' | 'paused'
+  ai_reply_count: number
+  ai_autoreply_disabled: boolean
   unread_count: number
   last_message_at: string | null
   last_inbound_at: string | null

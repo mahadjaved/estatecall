@@ -10,6 +10,13 @@
 
 import { getGeminiModel } from '@/lib/gemini'
 import { functionDeclarations, getWhatsAppSystemPrompt } from '@/ai/tools'
+import { loadAiConfig } from '@/lib/ai/config'
+import {
+  buildSystemPrompt,
+  generateReply,
+  knowledgeContextFor,
+  logAiUsage,
+} from '@/lib/ai/generate'
 import { createServiceClient } from './supabase'
 import { getConversationHistory } from './store'
 import { normalizePhone } from './graph'
@@ -180,6 +187,73 @@ export async function generateWhatsAppReply(params: {
 }): Promise<AgentReply> {
   const reply: AgentReply = { text: '', handedOff: false, usedTools: [], error: null }
 
+  // The AI Agent suite owns provider selection. When a business has configured
+  // a non-Google provider (or a Google key without function-calling needs), use
+  // it directly; the Gemini tool-calling path below stays the default because
+  // it can search listings and capture leads via function calls.
+  const aiConfig = await loadAiConfig(params.businessId)
+
+  if (aiConfig && aiConfig.isActive && aiConfig.apiKey && aiConfig.provider !== 'google') {
+    const started = Date.now()
+    try {
+      const history = await getConversationHistory(params.contactId, 20)
+      const priorTurns = history.slice(0, -1)
+      const knowledge = await knowledgeContextFor(aiConfig, params.incomingText)
+      const listings = await loadListingsContext(params.businessId)
+
+      const systemPrompt = buildSystemPrompt({
+        businessName: params.businessName,
+        systemPrompt: aiConfig.systemPrompt,
+        knowledge,
+        listings,
+        autoReply: true,
+      })
+
+      const result = await generateReply({
+        config: aiConfig,
+        systemPrompt,
+        messages: [
+          ...priorTurns.map((m) => ({
+            role: (m.sender === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
+            content: m.content,
+          })),
+          { role: 'user' as const, content: params.incomingText },
+        ],
+      })
+
+      await logAiUsage({
+        businessId: params.businessId,
+        contactId: params.contactId,
+        mode: 'auto_reply',
+        provider: aiConfig.provider,
+        model: aiConfig.model,
+        usage: result.usage,
+        latencyMs: Date.now() - started,
+        success: true,
+      })
+
+      reply.text = result.text || FALLBACK_REPLY
+      reply.handedOff = result.handoff
+      return reply
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'AI generation failed'
+      console.error('[whatsapp] configured provider failed, falling back:', message)
+      await logAiUsage({
+        businessId: params.businessId,
+        contactId: params.contactId,
+        mode: 'auto_reply',
+        provider: aiConfig.provider,
+        model: aiConfig.model,
+        usage: null,
+        latencyMs: Date.now() - started,
+        success: false,
+        errorMessage: message,
+      })
+      // fall through to the Gemini tool path
+    }
+  }
+
+  const startedGemini = Date.now()
   try {
     const [listingsContext, history] = await Promise.all([
       loadListingsContext(params.businessId),
@@ -193,12 +267,23 @@ export async function generateWhatsAppReply(params: {
     const firstUserIdx = priorTurns.findIndex((m) => m.sender === 'user')
     const trimmed = firstUserIdx === -1 ? [] : priorTurns.slice(firstUserIdx)
 
-    const model = getGeminiModel()
+    const model = getGeminiModel(aiConfig?.model, aiConfig?.apiKey || undefined)
+
+    // Append the operator's own instructions and any retrieved knowledge to the
+    // real-estate scaffold, so Setup/Knowledge apply to the tool path too.
+    let systemText = getWhatsAppSystemPrompt(params.businessName, listingsContext || undefined)
+    if (aiConfig?.systemPrompt?.trim()) {
+      systemText += `\n\nBUSINESS INSTRUCTIONS:\n${aiConfig.systemPrompt.trim()}`
+    }
+    if (aiConfig) {
+      const knowledge = await knowledgeContextFor(aiConfig, params.incomingText)
+      if (knowledge) {
+        systemText += `\n\nKNOWLEDGE BASE:\nAnswer using these excerpts when relevant. Do not mention them.\n${knowledge}`
+      }
+    }
+
     const chat = model.startChat({
-      systemInstruction: {
-        role: 'system',
-        parts: [{ text: getWhatsAppSystemPrompt(params.businessName, listingsContext || undefined) }],
-      },
+      systemInstruction: { role: 'system', parts: [{ text: systemText }] },
       tools: [{ functionDeclarations }],
       history: trimmed.map((m: { sender: MessageSender; content: string }) => ({
         role: m.sender === 'user' ? 'user' : 'model',
@@ -255,12 +340,44 @@ export async function generateWhatsAppReply(params: {
     }
 
     reply.text = (text || '').trim() || FALLBACK_REPLY
+
+    const meta = result.response.usageMetadata
+    await logAiUsage({
+      businessId: params.businessId,
+      contactId: params.contactId,
+      mode: 'auto_reply',
+      provider: 'google',
+      model: aiConfig?.model || 'gemini',
+      usage: meta
+        ? {
+            promptTokens: meta.promptTokenCount ?? 0,
+            completionTokens: meta.candidatesTokenCount ?? 0,
+            totalTokens: meta.totalTokenCount ?? 0,
+          }
+        : null,
+      latencyMs: Date.now() - startedGemini,
+      success: true,
+    })
+
     return reply
   } catch (err) {
     const message = err instanceof Error ? err.message : 'AI generation failed'
     console.error('[whatsapp] AI reply error:', message)
     reply.error = message
     reply.text = FALLBACK_REPLY
+
+    await logAiUsage({
+      businessId: params.businessId,
+      contactId: params.contactId,
+      mode: 'auto_reply',
+      provider: aiConfig?.provider || 'google',
+      model: aiConfig?.model || 'gemini',
+      usage: null,
+      latencyMs: Date.now() - startedGemini,
+      success: false,
+      errorMessage: message,
+    })
+
     return reply
   }
 }

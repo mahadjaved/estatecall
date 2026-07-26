@@ -1,0 +1,94 @@
+/**
+ * Knowledge base ingest + retrieval.
+ *
+ * Documents are split into overlapping chunks on paragraph boundaries and
+ * indexed with Postgres full-text search, so retrieval works on any Supabase
+ * project with no pgvector extension and no embeddings key.
+ */
+
+import { createServiceClient } from '@/lib/whatsapp/supabase'
+import type { KnowledgeHit } from './types'
+
+const CHUNK_TARGET = 900
+const CHUNK_OVERLAP = 120
+
+/** Split text into chunks, preferring paragraph then sentence boundaries. */
+export function chunkText(input: string, target = CHUNK_TARGET, overlap = CHUNK_OVERLAP): string[] {
+  const text = (input || '').replace(/\r\n/g, '\n').trim()
+  if (!text) return []
+  if (text.length <= target) return [text]
+
+  const chunks: string[] = []
+  let cursor = 0
+
+  while (cursor < text.length) {
+    let end = Math.min(cursor + target, text.length)
+
+    if (end < text.length) {
+      const slice = text.slice(cursor, end)
+      const para = slice.lastIndexOf('\n\n')
+      const sentence = Math.max(slice.lastIndexOf('. '), slice.lastIndexOf('! '), slice.lastIndexOf('? '))
+      const space = slice.lastIndexOf(' ')
+      const cut = para > target * 0.4 ? para : sentence > target * 0.4 ? sentence + 1 : space > 0 ? space : -1
+      if (cut > 0) end = cursor + cut
+    }
+
+    const piece = text.slice(cursor, end).trim()
+    if (piece) chunks.push(piece)
+
+    if (end >= text.length) break
+    cursor = Math.max(end - overlap, cursor + 1)
+  }
+
+  return chunks
+}
+
+/** Replace a document's chunks (called on create and on edit). */
+export async function reindexDocument(documentId: string, businessId: string, content: string): Promise<number> {
+  const supabase = createServiceClient()
+  if (!supabase) return 0
+
+  await supabase.from('ai_knowledge_chunks').delete().eq('document_id', documentId)
+
+  const chunks = chunkText(content)
+  if (chunks.length === 0) return 0
+
+  const { error } = await supabase.from('ai_knowledge_chunks').insert(
+    chunks.map((chunk, index) => ({
+      document_id: documentId,
+      business_id: businessId,
+      chunk_index: index,
+      content: chunk,
+    }))
+  )
+
+  if (error) {
+    console.error('[ai] failed to index knowledge chunks:', error.message)
+    return 0
+  }
+  return chunks.length
+}
+
+/** Retrieve the most relevant chunks for a question. Never throws. */
+export async function searchKnowledge(businessId: string, query: string, limit = 4): Promise<KnowledgeHit[]> {
+  const supabase = createServiceClient()
+  if (!supabase || !query.trim()) return []
+
+  const { data, error } = await supabase.rpc('search_ai_knowledge', {
+    target_business_id: businessId,
+    query_text: query,
+    match_limit: limit,
+  })
+
+  if (error) {
+    console.error('[ai] knowledge search failed:', error.message)
+    return []
+  }
+  return (data || []) as KnowledgeHit[]
+}
+
+/** Render retrieved chunks as a prompt block. */
+export function formatKnowledgeContext(hits: KnowledgeHit[]): string {
+  if (hits.length === 0) return ''
+  return hits.map((h, i) => `[${i + 1}] ${h.title}\n${h.content}`).join('\n\n')
+}

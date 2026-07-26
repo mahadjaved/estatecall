@@ -17,7 +17,9 @@ import { sendAndRecordText } from './outbound'
 import { createServiceClient } from './supabase'
 import {
   applyDeliveryStatus,
+  disableAutoReply,
   ensureLead,
+  incrementAiReplyCount,
   isDuplicateInbound,
   markConversationPending,
   recordMessage,
@@ -25,6 +27,7 @@ import {
   setBotStatus,
   upsertContact,
 } from './store'
+import { loadAiConfig } from '@/lib/ai/config'
 import type {
   MessageStatus,
   WebhookMessage,
@@ -180,6 +183,19 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
   if (!config.is_active) return
   if (!config.auto_reply) return
   if (contact.bot_status === 'paused') return
+  if (contact.ai_autoreply_disabled) return
+
+  // The AI Agent suite's master switch and per-conversation reply cap.
+  const aiConfig = await loadAiConfig(config.business_id)
+  if (aiConfig) {
+    if (!aiConfig.isActive || !aiConfig.autoReplyEnabled) return
+    if ((contact.ai_reply_count ?? 0) >= aiConfig.autoReplyMaxPerConversation) {
+      // Cap reached: stop answering and queue the thread for a human once.
+      await markConversationPending(contact.id)
+      await disableAutoReply(contact.id)
+      return
+    }
+  }
 
   const businessName = await resolveBusinessName(config.business_id)
   const reply = await generateWhatsAppReply({
@@ -198,13 +214,16 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
     replyToMessageId: message.id,
   })
 
-  if (sent.ok) summary.replies += 1
-  else if (sent.error) summary.errors.push(sent.error)
+  if (sent.ok) {
+    summary.replies += 1
+    await incrementAiReplyCount(contact.id)
+  } else if (sent.error) summary.errors.push(sent.error)
 
   // The AI asked for a human — stop auto-replying and queue it for an agent.
   if (reply.handedOff) {
     await setBotStatus(contact.id, 'paused')
     await markConversationPending(contact.id)
+    await disableAutoReply(contact.id)
   }
 }
 

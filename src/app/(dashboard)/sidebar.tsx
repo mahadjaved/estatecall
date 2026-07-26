@@ -56,7 +56,7 @@ const getSections = (unreadCount: number): NavSection[] => [
   {
     label: 'TOOLS',
     links: [
-      { href: '/admin/agents', label: 'AI Agents', icon: Bot },
+      { href: '/admin/agents', label: 'AI Agent', icon: Bot },
       { href: '/admin/whatsapp', label: 'WhatsApp', icon: MessageCircle },
       { href: '/admin/widget', label: 'Widget', icon: Code },
       { href: '/admin/website', label: 'Website', icon: Globe },
