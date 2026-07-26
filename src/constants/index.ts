@@ -76,57 +76,57 @@ export interface NavLink {
 export const NAV_LINKS: NavLink[] = [
   {
     label: 'Dashboard',
-    href: '/dashboard',
+    href: '/admin',
     icon: LayoutDashboard,
   },
   {
     label: 'Calendar',
-    href: '/dashboard/calendar',
+    href: '/admin/calendar',
     icon: Calendar,
   },
   {
     label: 'Listings',
-    href: '/dashboard/listings',
+    href: '/admin/listings',
     icon: Building2,
   },
   {
     label: 'Appointments',
-    href: '/dashboard/appointments',
+    href: '/admin/appointments',
     icon: Calendar,
   },
   {
     label: 'Leads',
-    href: '/dashboard/leads',
+    href: '/admin/leads',
     icon: Users,
   },
   {
     label: 'Agents',
-    href: '/dashboard/agents',
+    href: '/admin/agents',
     icon: Bot,
   },
   {
     label: 'Website',
-    href: '/dashboard/website',
+    href: '/admin/website',
     icon: Globe,
   },
   {
     label: 'Tickets',
-    href: '/dashboard/tickets',
+    href: '/admin/tickets',
     icon: MessageSquare,
   },
   {
     label: 'Notifications',
-    href: '/dashboard/notifications',
+    href: '/admin/notifications',
     icon: Bell,
   },
   {
     label: 'Billing',
-    href: '/dashboard/billing',
+    href: '/admin/billing',
     icon: CreditCard,
   },
   {
     label: 'Settings',
-    href: '/dashboard/settings',
+    href: '/admin/settings',
     icon: Settings,
   },
 ]

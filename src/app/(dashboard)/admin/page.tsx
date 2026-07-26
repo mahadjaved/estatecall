@@ -465,7 +465,7 @@ export default function DashboardPage() {
               </h2>
             </div>
             <Link
-              href="/dashboard/listings"
+              href="/admin/listings"
               className="text-[12px] font-medium hover:underline"
               style={{ color: 'var(--teal-600)' }}
             >
@@ -602,7 +602,7 @@ export default function DashboardPage() {
               </h2>
             </div>
             <Link
-              href="/dashboard/leads"
+              href="/admin/leads"
               className="text-[12px] font-medium hover:underline"
               style={{ color: 'var(--teal-600)' }}
             >
@@ -724,7 +724,7 @@ export default function DashboardPage() {
               </h2>
             </div>
             <Link
-              href="/dashboard/chat"
+              href="/admin/chat"
               className="text-[12px] font-medium hover:underline"
               style={{ color: 'var(--teal-600)' }}
             >

@@ -349,7 +349,7 @@ export default function ListingsPage() {
                 </div>
 
                 <div className="flex items-center gap-1 flex-shrink-0">
-                  <button onClick={() => router.push(`/dashboard/listings/${listing.id}`)} className="p-1.5 rounded-lg hover:bg-[var(--bg-raised)] transition-colors" title="View details">
+                  <button onClick={() => router.push(`/admin/listings/${listing.id}`)} className="p-1.5 rounded-lg hover:bg-[var(--bg-raised)] transition-colors" title="View details">
                     <Eye className="w-4 h-4" style={{ color: 'var(--teal-600)' }} />
                   </button>
                   <button onClick={() => toggleFeatured(listing)} className="p-1.5 rounded-lg hover:bg-[var(--bg-raised)] transition-colors" title="Toggle featured">

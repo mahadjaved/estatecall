@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  Globe, Save, ExternalLink, Loader2, Check, ChevronDown, ChevronRight,
+  Globe, Save, ExternalLink, Loader2, Check, ChevronDown, ChevronRight, Home,
   Plus, Trash2, Upload, X,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
@@ -172,7 +172,14 @@ export default function WebsiteBuilderPage() {
           <div className="flex-1">
             <div className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>Website Builder</div>
             <div className="text-[11px]" style={{ color: 'var(--text-3)' }}>
-              Live at <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="font-medium underline" style={{ color: 'var(--teal-600)' }}>{previewUrl}</a>
+              Live at{' '}
+              <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="font-medium underline" style={{ color: 'var(--teal-600)' }}>{previewUrl}</a>
+              {website.is_primary && website.is_published && (
+                <>
+                  {' '}and at{' '}
+                  <a href="/" target="_blank" rel="noopener noreferrer" className="font-medium underline" style={{ color: 'var(--teal-600)' }}>/</a>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -188,6 +195,21 @@ export default function WebsiteBuilderPage() {
           <label className="flex items-center gap-2 cursor-pointer ml-auto">
             <input type="checkbox" checked={website.is_published} onChange={(e) => update('is_published', e.target.checked)} className="w-4 h-4 rounded accent-[var(--teal-600)]" />
             <span className="text-[12px] font-medium" style={{ color: 'var(--text-2)' }}>Published</span>
+          </label>
+          <label
+            className="flex items-center gap-2 cursor-pointer"
+            title={website.is_published ? 'Serve this site at your root domain' : 'Publish the site first to use it as the homepage'}
+          >
+            <input
+              type="checkbox"
+              checked={website.is_primary}
+              disabled={!website.is_published}
+              onChange={(e) => update('is_primary', e.target.checked)}
+              className="w-4 h-4 rounded accent-[var(--teal-600)] disabled:opacity-40"
+            />
+            <span className="text-[12px] font-medium flex items-center gap-1" style={{ color: website.is_published ? 'var(--text-2)' : 'var(--text-4)' }}>
+              <Home className="w-3.5 h-3.5" /> Use as homepage
+            </span>
           </label>
         </div>
 

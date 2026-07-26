@@ -55,7 +55,7 @@ export async function updateSession(request: NextRequest) {
     !request.nextUrl.pathname.startsWith('/properties') &&
     !request.nextUrl.pathname.startsWith('/book') &&
     !request.nextUrl.pathname.startsWith('/widget-demo') &&
-    request.nextUrl.pathname.startsWith('/dashboard')
+    request.nextUrl.pathname.startsWith('/admin')
   ) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'
@@ -68,7 +68,7 @@ export async function updateSession(request: NextRequest) {
       request.nextUrl.pathname.startsWith('/signup'))
   ) {
     const url = request.nextUrl.clone()
-    url.pathname = '/dashboard'
+    url.pathname = '/admin'
     return NextResponse.redirect(url)
   }
 

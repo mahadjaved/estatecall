@@ -115,7 +115,7 @@ export default function ListingDetailPage() {
     const supabase = createClient()
     await supabase.from('listings').delete().eq('id', listing.id)
     addToast({ title: 'Listing deleted', type: 'success', variant: 'full' })
-    router.push('/dashboard/listings')
+    router.push('/admin/listings')
   }
 
   const copyId = () => {
@@ -138,7 +138,7 @@ export default function ListingDetailPage() {
       <div className="text-center py-12">
         <Building2 className="w-12 h-12 mx-auto mb-3" style={{ color: 'var(--text-4)' }} />
         <p className="text-[14px] font-medium" style={{ color: 'var(--text-3)' }}>Listing not found</p>
-        <button onClick={() => router.push('/dashboard/listings')} className="btn-primary mt-4">
+        <button onClick={() => router.push('/admin/listings')} className="btn-primary mt-4">
           Back to Listings
         </button>
       </div>
@@ -158,7 +158,7 @@ export default function ListingDetailPage() {
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-4">
           <button
-            onClick={() => router.push('/dashboard/listings')}
+            onClick={() => router.push('/admin/listings')}
             className="flex items-center gap-2 text-[13px] font-medium hover:underline"
             style={{ color: 'var(--text-3)' }}
           >
@@ -174,7 +174,7 @@ export default function ListingDetailPage() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={() => router.push('/dashboard/listings')} className="btn-secondary">
+          <button onClick={() => router.push('/admin/listings')} className="btn-secondary">
             <Pencil className="w-3.5 h-3.5" />
             Edit
           </button>

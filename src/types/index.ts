@@ -140,6 +140,7 @@ export interface Website {
   secondary_color: string
   font: string
   is_published: boolean
+  is_primary: boolean
   agent_id: string | null
   site_title: string | null
   site_description: string | null

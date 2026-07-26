@@ -8,6 +8,13 @@ const nextConfig = {
       },
     ],
   },
+  async redirects() {
+    return [
+      // The dashboard moved to /admin; keep old links and bookmarks working.
+      { source: '/dashboard', destination: '/admin', permanent: false },
+      { source: '/dashboard/:path*', destination: '/admin/:path*', permanent: false },
+    ];
+  },
   async rewrites() {
     return [
       // Backwards compatibility: the previous webhook path (and its trailing
