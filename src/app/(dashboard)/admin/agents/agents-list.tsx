@@ -53,7 +53,10 @@ export default function AgentsList() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [actionMenuId, setActionMenuId] = useState<string | null>(null)
-  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([])
+  const [showAddDocForAgent, setShowAddDocForAgent] = useState(false)
+  const [newDocTitle, setNewDocTitle] = useState('')
+  const [newDocContent, setNewDocContent] = useState('')
+  const [addingDoc, setAddingDoc] = useState(false)
 
   const {
     register,
@@ -116,7 +119,10 @@ export default function AgentsList() {
       description: agent.description ?? '',
       system_prompt: agent.system_prompt ?? '',
     })
-    setSelectedDocIds((agent.knowledge_documents || []).map((d) => d.id))
+    setSelectedDocIds([])
+    setShowAddDocForAgent(false)
+    setNewDocTitle('')
+    setNewDocContent('')
     setDialogOpen(true)
     setActionMenuId(null)
   }
@@ -451,32 +457,77 @@ export default function AgentsList() {
                   </div>
                   <div>
                     <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
-                      Knowledge documents
+                      Bot-specific knowledge
                     </label>
                     <p className="text-[11px] mb-2" style={{ color: 'var(--text-3)' }}>
-                      Attach documents from your knowledge base that this agent should use in addition to business-wide knowledge.
+                      Add documents that only this agent should use (in addition to business-wide knowledge from the Knowledge tab).
                     </p>
-                    {allDocs.length === 0 ? (
-                      <p className="text-[12px] p-3 rounded-lg border" style={{ borderColor: 'var(--border)', color: 'var(--text-3)' }}>
-                        No knowledge documents yet — add one on the Knowledge tab first.
-                      </p>
-                    ) : (
-                      <div className="flex flex-col gap-2 max-h-48 overflow-y-auto p-2 rounded-lg border" style={{ borderColor: 'var(--border)' }}>
-                        {allDocs.map((doc) => {
-                          const checked = selectedDocIds.includes(doc.id)
-                          return (
-                            <label key={doc.id} className="flex items-center gap-2 text-[12px] cursor-pointer p-1.5 rounded hover:bg-[var(--bg-raised)]" style={{ color: 'var(--text-2)' }}>
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => toggleDoc(doc.id)}
-                                className="w-4 h-4 rounded accent-[var(--teal-600)]"
-                              />
-                              <BookOpen className="w-3.5 h-3.5" style={{ color: 'var(--teal-600)' }} />
-                              <span className="truncate">{doc.title}</span>
-                            </label>
-                          )
-                        })}
+
+                    <button
+                      type="button"
+                      onClick={() => setShowAddDocForAgent(!showAddDocForAgent)}
+                      className="flex items-center gap-2 px-4 py-2 rounded-lg text-[12.5px] font-semibold text-white mb-3"
+                      style={{ background: 'var(--teal-600)', border: 'none', cursor: 'pointer' }}
+                    >
+                      <Plus className="w-4 h-4" /> Add document
+                    </button>
+
+                    {showAddDocForAgent && (
+                      <div className="border rounded-lg p-4 mb-3 space-y-3" style={{ borderColor: 'var(--border)', background: 'var(--bg-raised)' }}>
+                        <input
+                          className="input-field"
+                          placeholder="Document title"
+                          value={newDocTitle}
+                          onChange={(e) => setNewDocTitle(e.target.value)}
+                        />
+                        <textarea
+                          className="input-field"
+                          rows={6}
+                          placeholder="Paste document content..."
+                          value={newDocContent}
+                          onChange={(e) => setNewDocContent(e.target.value)}
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!newDocTitle.trim() || !newDocContent.trim() || !editingAgent) return
+                              setAddingDoc(true)
+                              try {
+                                const supabase = createClient()
+                                const { data: { user } } = await supabase.auth.getUser()
+                                if (!user) return
+                                const { data: business } = await supabase.from('businesses').select('id').eq('user_id', user.id).single()
+                                if (!business) return
+
+                                const res = await supabase.from('ai_knowledge_documents').insert({
+                                  business_id: business.id,
+                                  agent_id: editingAgent.id,
+                                  title: newDocTitle.trim(),
+                                  content: newDocContent.trim(),
+                                }).select().single()
+
+                                if (res.error) {
+                                  addToast({ title: res.error.message, type: 'error', variant: 'compact' })
+                                } else {
+                                  addToast({ title: 'Document added to agent', type: 'success', variant: 'compact' })
+                                  setNewDocTitle('')
+                                  setNewDocContent('')
+                                  setShowAddDocForAgent(false)
+                                  fetchAgents()
+                                }
+                              } catch (e) {
+                                addToast({ title: 'Failed to add document', type: 'error', variant: 'compact' })
+                              }
+                              setAddingDoc(false)
+                            }}
+                            disabled={addingDoc || !newDocTitle.trim() || !newDocContent.trim()}
+                            className="btn-primary"
+                          >
+                            {addingDoc ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Save document'}
+                          </button>
+                          <button type="button" onClick={() => { setShowAddDocForAgent(false); setNewDocTitle(''); setNewDocContent('') }} className="btn-secondary">Cancel</button>
+                        </div>
                       </div>
                     )}
                   </div>
