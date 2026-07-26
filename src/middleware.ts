@@ -1,15 +1,12 @@
 import { updateSession } from '@/lib/supabase/middleware'
-import { type NextRequest, NextResponse } from 'next/server'
+import { type NextRequest } from 'next/server'
 
 export async function middleware(request: NextRequest) {
-  if (request.nextUrl.pathname === '/api/whatsapp/') {
-    const url = request.nextUrl.clone()
-    url.pathname = '/api/whatsapp'
-    return NextResponse.rewrite(url)
-  }
   return await updateSession(request)
 }
 
 export const config = {
-  matcher: ['/((?!api/whatsapp(?!/)|_next/static|_next/image|favicon.ico|widget.js).*)'],
+  // The WhatsApp webhook is called by Meta with no session — it must never be
+  // touched by the auth middleware.
+  matcher: ['/((?!api/whatsapp/webhook|_next/static|_next/image|favicon.ico|widget.js).*)'],
 }

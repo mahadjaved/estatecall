@@ -45,30 +45,30 @@ const getSections = (unreadCount: number): NavSection[] => [
   {
     label: 'OPERATIONS',
     links: [
-      { href: '/dashboard', label: 'Overview', icon: LayoutDashboard },
-      { href: '/dashboard/listings', label: 'Listings', icon: Building2 },
-      { href: '/dashboard/appointments', label: 'Viewings', icon: Eye },
-      { href: '/dashboard/calendar', label: 'Schedule', icon: Calendar },
-      { href: '/dashboard/leads', label: 'Clients', icon: Users },
-      { href: '/dashboard/logs', label: 'Logs', icon: ScrollText },
+      { href: '/admin', label: 'Overview', icon: LayoutDashboard },
+      { href: '/admin/listings', label: 'Listings', icon: Building2 },
+      { href: '/admin/appointments', label: 'Viewings', icon: Eye },
+      { href: '/admin/calendar', label: 'Schedule', icon: Calendar },
+      { href: '/admin/leads', label: 'Clients', icon: Users },
+      { href: '/admin/logs', label: 'Logs', icon: ScrollText },
     ],
   },
   {
     label: 'TOOLS',
     links: [
-      { href: '/dashboard/agents', label: 'AI Agents', icon: Bot },
-      { href: '/dashboard/whatsapp', label: 'WhatsApp', icon: MessageCircle },
-      { href: '/dashboard/widget', label: 'Widget', icon: Code },
-      { href: '/dashboard/website', label: 'Website', icon: Globe },
-      { href: '/dashboard/tickets', label: 'Tickets', icon: MessageSquare },
+      { href: '/admin/agents', label: 'AI Agent', icon: Bot },
+      { href: '/admin/whatsapp', label: 'WhatsApp', icon: MessageCircle },
+      { href: '/admin/widget', label: 'Widget', icon: Code },
+      { href: '/admin/website', label: 'Website', icon: Globe },
+      { href: '/admin/tickets', label: 'Tickets', icon: MessageSquare },
     ],
   },
   {
     label: 'ACCOUNT',
     links: [
-      { href: '/dashboard/billing', label: 'Plan', icon: CreditCard },
-      { href: '/dashboard/notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
-      { href: '/dashboard/settings', label: 'Settings', icon: Settings },
+      { href: '/admin/billing', label: 'Plan', icon: CreditCard },
+      { href: '/admin/notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
+      { href: '/admin/settings', label: 'Settings', icon: Settings },
     ],
   },
 ]
@@ -150,7 +150,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
   }
 
   const isActive = (href: string) => {
-    if (href === '/dashboard') return pathname === '/dashboard'
+    if (href === '/admin') return pathname === '/admin'
     return pathname.startsWith(href)
   }
 
@@ -201,7 +201,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
 
         {/* Business Selector */}
         <Link
-          href="/dashboard/settings"
+          href="/admin/settings"
           className={`flex items-center rounded-xl transition-all duration-150 hover:bg-white/10 ${collapsed ? 'px-2 py-2 justify-center' : 'gap-2.5 px-3 py-2.5'}`}
           style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.1)' }}
           title={collapsed ? businessName : undefined}

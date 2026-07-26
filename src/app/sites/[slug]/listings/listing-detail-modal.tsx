@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import type { Business, Listing, Website } from '@/types'
-import PhotoLightbox from '@/app/(dashboard)/dashboard/listings/photo-lightbox'
+import PhotoLightbox from '@/app/(dashboard)/admin/listings/photo-lightbox'
 
 function hexToRgbLocal(hex: string) {
   const r = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex)

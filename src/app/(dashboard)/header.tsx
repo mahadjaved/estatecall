@@ -9,8 +9,8 @@ export default function DashboardHeader() {
   const pathname = usePathname()
 
   const currentPage = NAV_LINKS.find((link) =>
-    link.href === '/dashboard'
-      ? pathname === '/dashboard'
+    link.href === '/admin'
+      ? pathname === '/admin'
       : pathname.startsWith(link.href)
   )
 

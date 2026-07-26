@@ -1,38 +1,129 @@
-import { NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
+/**
+ * GET   /api/whatsapp/config  → effective config for the signed-in business
+ * PATCH /api/whatsapp/config  → update credentials / toggles
+ *
+ * The access token is write-only: it is stored server-side and only ever
+ * returned to the browser as a masked preview.
+ */
 
-export async function PATCH(request: Request) {
+import { NextRequest, NextResponse } from 'next/server'
+import { getAuthedBusiness } from '@/lib/whatsapp/auth'
+import {
+  DEFAULT_VERIFY_TOKEN,
+  ensureConfigRow,
+  getConfigByBusinessId,
+  getWebhookUrl,
+  mergeWithEnv,
+  toPublicConfig,
+} from '@/lib/whatsapp/config'
+import { fetchPhoneNumber, subscribeAppToWaba } from '@/lib/whatsapp/graph'
+import { createServiceClient } from '@/lib/whatsapp/supabase'
+import type { WhatsAppConfig } from '@/lib/whatsapp/types'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+export async function GET(request: NextRequest) {
+  const auth = await getAuthedBusiness()
+  if (!auth) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+
+  const webhookUrl = getWebhookUrl(request.nextUrl.origin)
+  const config = (await ensureConfigRow(auth.businessId, webhookUrl)) || (await getConfigByBusinessId(auth.businessId))
+
+  if (!config) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
+
+  return NextResponse.json({ config: toPublicConfig(config, webhookUrl) })
+}
+
+interface PatchBody {
+  phone_number_id?: string | null
+  access_token?: string | null
+  waba_id?: string | null
+  app_secret?: string | null
+  verify_token?: string | null
+  is_active?: boolean
+  auto_reply?: boolean
+}
+
+export async function PATCH(request: NextRequest) {
+  const auth = await getAuthedBusiness()
+  if (!auth) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+
+  let body: PatchBody
   try {
-    const { configId, updates } = await request.json()
+    body = (await request.json()) as PatchBody
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+  }
 
-    if (!configId || !updates || typeof updates !== 'object') {
-      return NextResponse.json({ error: 'configId and updates are required' }, { status: 400 })
-    }
+  const supabase = createServiceClient()
+  if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
 
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+  const webhookUrl = getWebhookUrl(request.nextUrl.origin)
+  const current = await ensureConfigRow(auth.businessId, webhookUrl)
+  if (!current?.id) return NextResponse.json({ error: 'Could not load WhatsApp configuration' }, { status: 500 })
 
-    if (!supabaseUrl || !serviceRoleKey) {
-      return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
-    }
+  const updates: Record<string, unknown> = { webhook_url: webhookUrl }
 
-    const supabase = createClient(supabaseUrl, serviceRoleKey)
+  if (body.phone_number_id !== undefined) updates.phone_number_id = body.phone_number_id?.trim() || null
+  if (body.waba_id !== undefined) updates.waba_id = body.waba_id?.trim() || null
+  if (body.verify_token !== undefined) updates.verify_token = body.verify_token?.trim() || DEFAULT_VERIFY_TOKEN
+  if (body.app_secret !== undefined) updates.app_secret = body.app_secret?.trim() || null
+  if (body.is_active !== undefined) updates.is_active = Boolean(body.is_active)
+  if (body.auto_reply !== undefined) updates.auto_reply = Boolean(body.auto_reply)
 
-    const { data, error } = await supabase
+  // An empty string means "clear the token"; undefined means "leave unchanged".
+  if (body.access_token !== undefined) updates.access_token = body.access_token?.trim() || null
+
+  const { data: updated, error } = await supabase
+    .from('whatsapp_config')
+    .update(updates)
+    .eq('id', current.id)
+    .eq('business_id', auth.businessId)
+    .select('*')
+    .single()
+
+  if (error) {
+    console.error('[whatsapp] config update failed:', error.message)
+    return NextResponse.json({ error: error.message }, { status: 500 })
+  }
+
+  let config = mergeWithEnv(updated as Partial<WhatsAppConfig>, auth.businessId)
+
+  // Whenever credentials change, immediately validate them against Meta so the
+  // dashboard reflects the true connection state instead of an optimistic one.
+  const credentialsTouched = body.phone_number_id !== undefined || body.access_token !== undefined
+  if (credentialsTouched && config.phone_number_id && config.access_token) {
+    const probe = await fetchPhoneNumber({
+      phoneNumberId: config.phone_number_id,
+      accessToken: config.access_token,
+    })
+
+    const patch: Record<string, unknown> = probe.ok
+      ? {
+          connection_status: 'connected',
+          last_error: null,
+          last_verified_at: new Date().toISOString(),
+          display_phone_number: probe.data?.display_phone_number || null,
+          verified_name: probe.data?.verified_name || null,
+        }
+      : { connection_status: 'error', last_error: probe.error }
+
+    const { data: refreshed } = await supabase
       .from('whatsapp_config')
-      .update(updates)
-      .eq('id', configId)
+      .update(patch)
+      .eq('id', current.id)
       .select('*')
       .single()
 
-    if (error) {
-      console.error('Failed to update WhatsApp config (server):', error)
-      return NextResponse.json({ error: error.message }, { status: 500 })
-    }
+    if (refreshed) config = mergeWithEnv(refreshed as Partial<WhatsAppConfig>, auth.businessId)
 
-    return NextResponse.json({ config: data }, { status: 200 })
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Internal server error'
-    return NextResponse.json({ error: message }, { status: 500 })
+    // Make sure Meta actually delivers webhooks to this app for the WABA.
+    if (probe.ok && config.waba_id && config.access_token) {
+      const sub = await subscribeAppToWaba(config.waba_id, config.access_token)
+      if (!sub.ok) console.warn('[whatsapp] could not subscribe app to WABA:', sub.error)
+    }
   }
+
+  return NextResponse.json({ config: toPublicConfig(config, webhookUrl) })
 }

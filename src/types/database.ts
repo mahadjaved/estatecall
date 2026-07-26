@@ -10,6 +10,14 @@ export interface Database {
           phone_number: string
           name: string | null
           bot_status: 'active' | 'paused'
+          email: string | null
+          company: string | null
+          lead_id: string | null
+          status: 'open' | 'pending' | 'closed'
+          assigned_to: string | null
+          unread_count: number
+          last_message_at: string | null
+          last_inbound_at: string | null
           created_at: string
         }
         Insert: {
@@ -18,6 +26,14 @@ export interface Database {
           phone_number: string
           name?: string | null
           bot_status?: 'active' | 'paused'
+          email?: string | null
+          company?: string | null
+          lead_id?: string | null
+          status?: 'open' | 'pending' | 'closed'
+          assigned_to?: string | null
+          unread_count?: number
+          last_message_at?: string | null
+          last_inbound_at?: string | null
           created_at?: string
         }
         Update: {
@@ -26,6 +42,14 @@ export interface Database {
           phone_number?: string
           name?: string | null
           bot_status?: 'active' | 'paused'
+          email?: string | null
+          company?: string | null
+          lead_id?: string | null
+          status?: 'open' | 'pending' | 'closed'
+          assigned_to?: string | null
+          unread_count?: number
+          last_message_at?: string | null
+          last_inbound_at?: string | null
           created_at?: string
         }
         Relationships: []
@@ -37,8 +61,11 @@ export interface Database {
           business_id: string
           sender: 'user' | 'bot' | 'agent'
           content: string
+          message_type: string
+          media_url: string | null
           wa_message_id: string | null
-          status: 'sent' | 'delivered' | 'read'
+          status: 'pending' | 'sent' | 'delivered' | 'read' | 'failed'
+          error_message: string | null
           timestamp: string
         }
         Insert: {
@@ -47,8 +74,11 @@ export interface Database {
           business_id: string
           sender: 'user' | 'bot' | 'agent'
           content: string
+          message_type?: string
+          media_url?: string | null
           wa_message_id?: string | null
-          status?: 'sent' | 'delivered' | 'read'
+          status?: 'pending' | 'sent' | 'delivered' | 'read' | 'failed'
+          error_message?: string | null
           timestamp?: string
         }
         Update: {
@@ -57,8 +87,11 @@ export interface Database {
           business_id?: string
           sender?: 'user' | 'bot' | 'agent'
           content?: string
+          message_type?: string
+          media_url?: string | null
           wa_message_id?: string | null
-          status?: 'sent' | 'delivered' | 'read'
+          status?: 'pending' | 'sent' | 'delivered' | 'read' | 'failed'
+          error_message?: string | null
           timestamp?: string
         }
         Relationships: [
