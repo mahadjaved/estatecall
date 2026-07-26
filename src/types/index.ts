@@ -118,7 +118,7 @@ export const AVAILABLE_FEATURES = [
   'Solar Panels', 'Smart Home', 'Sea View', 'City View',
 ]
 
-export type WebsiteTemplate = 'clarity' | 'pulse' | 'serenity'
+export type WebsiteTemplate = 'atelier' | 'noir' | 'clarity' | 'pulse' | 'serenity'
 
 export interface WebsiteSection {
   title: string
@@ -130,6 +130,18 @@ export interface WebsiteTestimonial {
   name: string
   role: string
   text: string
+}
+
+export interface WebsiteStat {
+  value: string
+  label: string
+}
+
+export interface WebsiteSocial {
+  instagram?: string
+  facebook?: string
+  linkedin?: string
+  youtube?: string
 }
 
 export interface Website {
@@ -148,6 +160,9 @@ export interface Website {
   hero_heading: string | null
   hero_subheading: string | null
   hero_badge: string | null
+  hero_image_url: string | null
+  stats: WebsiteStat[] | null
+  social: WebsiteSocial | null
   about_heading: string | null
   about_text: string | null
   services_heading: string | null
@@ -163,17 +178,26 @@ export interface Website {
 }
 
 export const WEBSITE_TEMPLATES: { value: WebsiteTemplate; label: string; desc: string }[] = [
-  { value: 'clarity', label: 'Clarity', desc: 'Clean - Minimal - White' },
-  { value: 'pulse', label: 'Pulse', desc: 'Bold - Dark - Modern' },
-  { value: 'serenity', label: 'Serenity', desc: 'Warm - Soft - Elegant' },
+  { value: 'atelier', label: 'Atelier', desc: 'Gallery white - Warm - Quiet luxury' },
+  { value: 'noir', label: 'Noir', desc: 'Editorial dark - Matte - Refined' },
 ]
 
 export const WEBSITE_FONTS = [
   'Inter',
+  'Cormorant Garamond',
   'Playfair Display',
   'Poppins',
   'Raleway',
   'Montserrat',
   'Lato',
   'Roboto',
+]
+
+export const ACCENT_PRESETS: { value: string; label: string }[] = [
+  { value: '#9A7B4F', label: 'Champagne Bronze' },
+  { value: '#A9895B', label: 'Brushed Brass' },
+  { value: '#6E5638', label: 'Deep Bronze' },
+  { value: '#1C1B19', label: 'Matte Black' },
+  { value: '#1A3A2A', label: 'Estate Green' },
+  { value: '#33414E', label: 'Slate Blue' },
 ]

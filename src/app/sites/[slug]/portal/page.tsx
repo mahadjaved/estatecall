@@ -8,9 +8,12 @@ import { useClientAuth } from '@/lib/client-auth'
 import { format } from 'date-fns'
 import {
   Calendar, Clock, Loader2, CheckCircle2, MessageSquare,
-  LogOut, ChevronDown, RefreshCw, ArrowRight
+  LogOut, ChevronDown, RefreshCw, ArrowRight,
 } from 'lucide-react'
 import type { Business, Website } from '@/types'
+import PortalShell from '@/components/site/PortalShell'
+import { buttonStyle, buttonHoverHandlers } from '@/components/site/primitives'
+import type { SiteTheme } from '@/components/site/theme'
 
 interface Appointment {
   id: string
@@ -87,7 +90,7 @@ export default function PortalPage() {
     const res = await fetch(`/api/appointments/manage?id=${id}`, { method: 'DELETE' })
     if (res.ok) {
       setAppointments((prev) => prev.map((a) => a.id === id ? { ...a, status: 'cancelled' } : a))
-      setSuccessMsg('Appointment cancelled successfully.')
+      setSuccessMsg('Appointment cancelled.')
       setTimeout(() => setSuccessMsg(''), 4000)
     }
     setActionId(null)
@@ -110,7 +113,7 @@ export default function PortalPage() {
       setRescheduleId(null)
       setRescheduleDate('')
       setRescheduleTime('')
-      setSuccessMsg('Reschedule request sent. Waiting for admin approval.')
+      setSuccessMsg('Reschedule request sent — awaiting confirmation.')
       setTimeout(() => setSuccessMsg(''), 5000)
     }
     setActionId(null)
@@ -131,179 +134,190 @@ export default function PortalPage() {
 
   if (authLoading || !business) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ background: '#f5f3ef' }}>
-        <Loader2 className="w-6 h-6 animate-spin" style={{ color: '#1a3a2a' }} />
+      <div className="flex min-h-screen items-center justify-center" style={{ background: '#FAFAF8' }}>
+        <Loader2 className="h-6 w-6 animate-spin" style={{ color: '#9A7B4F' }} strokeWidth={1.5} />
       </div>
     )
   }
 
+  const chipBtn = (theme: SiteTheme, danger = false) => ({
+    padding: '9px 16px',
+    fontSize: '10.5px',
+    fontWeight: 500,
+    letterSpacing: '0.16em',
+    textTransform: 'uppercase' as const,
+    borderRadius: '2px',
+    border: `1px solid ${danger ? '#C98B8B' : theme.hairline}`,
+    color: danger ? '#B0655F' : theme.text,
+    background: 'transparent',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '7px',
+    cursor: 'pointer',
+    transition: 'border-color .3s ease, color .3s ease',
+  })
+
+  /* ------- signed-out state ------- */
   if (!user) {
     return (
-      <div className="min-h-screen" style={{ background: '#f5f3ef', fontFamily: 'Inter' }}>
-        <header className="border-b" style={{ borderColor: '#e5e5e5', background: '#fff' }}>
-          <div className="max-w-5xl mx-auto px-6 h-16 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <Link href={`/sites/${slug}`} className="text-[12px] font-medium hover:opacity-70 transition-opacity" style={{ color: '#888' }}>
-                ← Back to {business.name}
-              </Link>
-            </div>
-            <div className="flex items-center gap-3">
-              <Link href={`/sites/${slug}/portal/login`} className="px-4 py-2 rounded-xl text-[13px] font-semibold" style={{ color: '#1a3a2a' }}>
-                Sign In
-              </Link>
-              <Link href={`/sites/${slug}/portal/signup`} className="px-5 py-2 rounded-xl text-[13px] font-semibold text-white" style={{ background: '#1a3a2a' }}>
-                Get Started
-              </Link>
-            </div>
-          </div>
-        </header>
-
-        <main className="max-w-3xl mx-auto py-20 px-6 text-center">
-          <div className="w-20 h-20 rounded-2xl mx-auto mb-6 flex items-center justify-center" style={{ background: '#e8f5e9' }}>
-            <Calendar className="w-9 h-9" style={{ color: '#1a3a2a' }} />
-          </div>
-          <h1 className="text-[28px] font-bold mb-3" style={{ color: '#1a1a1a' }}>Access Your Appointments</h1>
-          <p className="text-[15px] mb-8 max-w-md mx-auto leading-relaxed" style={{ color: '#888' }}>
-            Sign in to view, manage, and reschedule your property viewings.
-          </p>
-          <div className="flex items-center justify-center gap-3">
-            <Link href={`/sites/${slug}/portal/login`} className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-[14px] font-semibold text-white" style={{ background: '#1a3a2a' }}>
-              Sign In <ArrowRight className="w-4 h-4" />
+      <PortalShell
+        slug={slug}
+        headerRight={({ theme }) => (
+          <div className="flex items-center gap-3">
+            <Link href={`/sites/${slug}/portal/login`} className="site-link text-[11px] font-medium uppercase tracking-[0.18em]" style={{ color: theme.text }}>
+              Sign in
             </Link>
-            <Link href={`/sites/${slug}/portal/signup`} className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-[14px] font-semibold border" style={{ borderColor: '#ddd', color: '#555' }}>
-              Create Account
+            <Link href={`/sites/${slug}/portal/signup`} style={{ ...buttonStyle(theme, 'solid'), padding: '10px 20px' }} {...buttonHoverHandlers('solid', theme)}>
+              Get started
             </Link>
           </div>
-
-          <div className="mt-16 grid grid-cols-3 gap-8 max-w-lg mx-auto">
-            {[
-              { icon: Calendar, title: 'View Appointments', desc: 'See all your upcoming and past viewings' },
-              { icon: Clock, title: 'Reschedule', desc: 'Change dates and times with ease' },
-              { icon: MessageSquare, title: 'Get Support', desc: 'Chat directly with our team' },
-            ].map((f) => (
-              <div key={f.title} className="text-center">
-                <div className="w-10 h-10 rounded-xl mx-auto mb-3 flex items-center justify-center" style={{ background: '#e8f5e9' }}>
-                  <f.icon className="w-5 h-5" style={{ color: '#1a3a2a' }} />
+        )}
+      >
+        {({ theme }) => (
+          <div className="py-16 text-center">
+            <span className="mx-auto mb-8 flex h-16 w-16 items-center justify-center" style={{ border: `1px solid ${theme.accent}`, borderRadius: '2px' }}>
+              <Calendar className="h-6 w-6" strokeWidth={1.25} style={{ color: theme.accent }} />
+            </span>
+            <h1 className="text-[34px] font-medium leading-tight" style={{ fontFamily: theme.serifStack, color: theme.text }}>
+              Your private calendar
+            </h1>
+            <p className="mx-auto mt-4 max-w-md text-[14px] leading-[1.8]" style={{ color: theme.muted }}>
+              Sign in to view, reschedule, or cancel your property viewings — all in one considered place.
+            </p>
+            <div className="mt-10 flex items-center justify-center gap-4">
+              <Link href={`/sites/${slug}/portal/login`} style={buttonStyle(theme, 'solid')} {...buttonHoverHandlers('solid', theme)}>
+                Sign in <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
+              </Link>
+              <Link href={`/sites/${slug}/portal/signup`} style={buttonStyle(theme, 'outline')} {...buttonHoverHandlers('outline', theme)}>
+                Create account
+              </Link>
+            </div>
+            <div className="mx-auto mt-20 grid max-w-xl grid-cols-1 gap-10 sm:grid-cols-3">
+              {[
+                { icon: Calendar, title: 'Viewings', desc: 'Every upcoming and past appointment' },
+                { icon: Clock, title: 'Reschedule', desc: 'Change dates with a single request' },
+                { icon: MessageSquare, title: 'Support', desc: 'Direct line to our concierge team' },
+              ].map((f) => (
+                <div key={f.title} className="text-center">
+                  <f.icon className="mx-auto mb-3 h-5 w-5" strokeWidth={1.25} style={{ color: theme.accent }} />
+                  <h3 className="text-[14px] font-medium" style={{ fontFamily: theme.serifStack, color: theme.text }}>{f.title}</h3>
+                  <p className="mt-1 text-[12px] leading-relaxed" style={{ color: theme.faint }}>{f.desc}</p>
                 </div>
-                <h3 className="text-[13px] font-bold mb-1" style={{ color: '#1a1a1a' }}>{f.title}</h3>
-                <p className="text-[11px] leading-relaxed" style={{ color: '#888' }}>{f.desc}</p>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </main>
-      </div>
+        )}
+      </PortalShell>
     )
   }
 
   const upcoming = appointments.filter((a) => a.status !== 'cancelled')
   const past = appointments.filter((a) => a.status === 'cancelled')
 
+  /* ------- signed-in state ------- */
   return (
-    <div className="min-h-screen" style={{ background: '#f5f3ef', fontFamily: 'Inter' }}>
-      <header className="border-b" style={{ borderColor: '#e5e5e5', background: '#fff' }}>
-        <div className="max-w-5xl mx-auto px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <Link href={`/sites/${slug}`} className="text-[12px] font-medium hover:opacity-70 transition-opacity" style={{ color: '#888' }}>
-              ← Back to {business.name}
+    <PortalShell
+      slug={slug}
+      headerRight={({ theme }) => (
+        <div className="flex items-center gap-2 sm:gap-4">
+          <nav className="hidden items-center gap-5 md:flex" aria-label="Portal">
+            <Link href={`/sites/${slug}/portal`} className="text-[11px] font-medium uppercase tracking-[0.16em]" style={{ color: theme.text, borderBottom: `1px solid ${theme.accent}`, paddingBottom: '2px' }}>
+              My viewings
             </Link>
-          </div>
-          <nav className="hidden md:flex items-center gap-1">
-            <Link href={`/sites/${slug}/portal`} className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-semibold" style={{ background: '#1a3a2a', color: '#fff' }}>
-              <Calendar className="w-3.5 h-3.5" /> My Viewings
-            </Link>
-            <Link href={`/sites/${slug}/portal/support`} className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-medium hover:bg-black/5 transition-colors" style={{ color: '#555' }}>
-              <MessageSquare className="w-3.5 h-3.5" /> Support
+            <Link href={`/sites/${slug}/portal/support`} className="site-link text-[11px] font-medium uppercase tracking-[0.16em]" style={{ color: theme.faint }}>
+              Support
             </Link>
           </nav>
-          <div className="flex items-center gap-3">
-            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg" style={{ background: '#f0f0f0' }}>
-              <div className="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold text-white" style={{ background: '#1a3a2a' }}>
-                {(user.user_metadata?.full_name || user.email || 'U').charAt(0).toUpperCase()}
-              </div>
-              <span className="text-[12px] font-medium" style={{ color: '#555' }}>{user.user_metadata?.full_name || user.email?.split('@')[0]}</span>
-            </div>
-            <button onClick={handleSignOut} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-medium border hover:bg-black/5 transition-colors" style={{ borderColor: '#ddd', color: '#555' }}>
-              <LogOut className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Sign Out</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="max-w-3xl mx-auto py-10 px-6">
-        <div className="flex items-center justify-between mb-8">
-          <div>
-            <h1 className="text-[26px] font-bold" style={{ color: '#1a1a1a' }}>My Appointments</h1>
-            <p className="text-[13px] mt-1" style={{ color: '#888' }}>{user.email}</p>
-          </div>
-          <button
-            onClick={handleRefresh}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[13px] font-medium border hover:bg-black/5 transition-colors"
-            style={{ borderColor: '#ddd', color: '#555' }}
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+          <span aria-hidden className="hidden h-4 w-px md:block" style={{ background: theme.hairline }} />
+          <span className="hidden items-center gap-2.5 sm:flex">
+            <span className="flex h-7 w-7 items-center justify-center text-[11px]" style={{ background: theme.accentSoft, color: theme.accent, borderRadius: '2px' }}>
+              {(user.user_metadata?.full_name || user.email || 'U').charAt(0).toUpperCase()}
+            </span>
+            <span className="max-w-[120px] truncate text-[12px]" style={{ color: theme.muted }}>
+              {user.user_metadata?.full_name || user.email?.split('@')[0]}
+            </span>
+          </span>
+          <button onClick={handleSignOut} aria-label="Sign out" className="flex h-9 w-9 items-center justify-center transition-colors duration-300" style={{ border: `1px solid ${theme.hairline}`, borderRadius: '2px', color: theme.muted }}>
+            <LogOut className="h-3.5 w-3.5" strokeWidth={1.5} />
           </button>
         </div>
-
-        {successMsg && (
-          <div className="mb-6 p-4 rounded-xl text-[13px] font-medium flex items-center gap-2.5" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534' }}>
-            <CheckCircle2 className="w-4 h-4" />{successMsg}
-          </div>
-        )}
-
-        {loading ? (
-          <div className="flex items-center justify-center py-24">
-            <Loader2 className="w-6 h-6 animate-spin" style={{ color: '#1a3a2a' }} />
-          </div>
-        ) : appointments.length === 0 ? (
-          <div className="text-center py-24 rounded-2xl" style={{ background: '#fff', border: '1px solid #eee' }}>
-            <div className="w-16 h-16 rounded-2xl mx-auto mb-4 flex items-center justify-center" style={{ background: '#f5f5f5' }}>
-              <Calendar className="w-7 h-7" style={{ color: '#ccc' }} />
+      )}
+    >
+      {({ theme }) => (
+        <div className="py-4">
+          <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="text-[11px] font-medium uppercase tracking-[0.28em]" style={{ color: theme.accent }}>Client Portal</p>
+              <h1 className="mt-3 text-[34px] font-medium leading-tight" style={{ fontFamily: theme.serifStack, color: theme.text }}>My appointments</h1>
+              <p className="mt-1 text-[12.5px]" style={{ color: theme.faint }}>{user.email}</p>
             </div>
-            <p className="text-[16px] font-bold mb-1.5" style={{ color: '#1a1a1a' }}>No appointments yet</p>
-            <p className="text-[13px]" style={{ color: '#888' }}>You don&apos;t have any appointments scheduled.</p>
+            <button onClick={handleRefresh} style={chipBtn(theme)}>
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.5} /> Refresh
+            </button>
           </div>
-        ) : (
-          <>
-            {upcoming.length > 0 && (
-              <div className="mb-10">
-                <div className="flex items-center gap-2 mb-4">
-                  <span className="text-[11px] font-bold uppercase tracking-widest" style={{ color: '#888' }}>Upcoming</span>
-                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold" style={{ background: '#e8f5e9', color: '#1a3a2a' }}>{upcoming.length}</span>
-                </div>
-                <div className="space-y-3">
-                  {upcoming.map((apt) => {
-                    const date = new Date(apt.scheduled_at)
-                    const dayNum = format(date, 'd')
-                    const month = format(date, 'MMM').toUpperCase()
-                    const type = getAppointmentType(apt.notes)
-                    const isExpanded = expandedId === apt.id
-                    const isRescheduling = rescheduleId === apt.id
 
-                    return (
-                      <div key={apt.id} className="rounded-2xl overflow-hidden" style={{ background: '#fff', border: '1px solid #eee', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
-                        <div className="p-5">
-                          <div className="flex items-start gap-5">
-                            <div className="text-center shrink-0" style={{ minWidth: '56px' }}>
-                              <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: '#888' }}>{month}</div>
-                              <div className="text-[36px] font-bold leading-tight" style={{ color: '#1a3a2a' }}>{dayNum}</div>
-                              <div className="text-[11px] font-medium" style={{ color: '#aaa' }}>{format(date, 'EEE')}</div>
+          {/* mobile nav */}
+          <div className="mb-8 flex gap-6 md:hidden" style={{ borderBottom: `1px solid ${theme.hairline}` }}>
+            <Link href={`/sites/${slug}/portal`} className="pb-3 text-[11px] font-medium uppercase tracking-[0.16em]" style={{ color: theme.text, borderBottom: `1px solid ${theme.accent}` }}>My viewings</Link>
+            <Link href={`/sites/${slug}/portal/support`} className="pb-3 text-[11px] font-medium uppercase tracking-[0.16em]" style={{ color: theme.faint }}>Support</Link>
+          </div>
+
+          {successMsg && (
+            <div className="mb-8 flex items-center gap-2.5 px-4 py-3.5 text-[13px]" style={{ border: `1px solid ${theme.accent}55`, color: theme.text, borderRadius: '2px' }}>
+              <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.5} style={{ color: theme.accent }} />
+              {successMsg}
+            </div>
+          )}
+
+          {loading ? (
+            <div className="flex items-center justify-center py-24">
+              <Loader2 className="h-6 w-6 animate-spin" style={{ color: theme.accent }} strokeWidth={1.5} />
+            </div>
+          ) : appointments.length === 0 ? (
+            <div className="py-24 text-center" style={{ border: `1px solid ${theme.hairline}`, borderRadius: '2px' }}>
+              <Calendar className="mx-auto mb-4 h-9 w-9" strokeWidth={1} style={{ color: theme.faint }} />
+              <p className="text-[20px] font-medium" style={{ fontFamily: theme.serifStack, color: theme.text }}>No appointments yet</p>
+              <p className="mt-2 text-[13px]" style={{ color: theme.muted }}>Your scheduled viewings will appear here.</p>
+              <Link href={`/sites/${slug}/listings`} className="mt-6 inline-block" style={{ ...buttonStyle(theme, 'outline'), textDecoration: 'none' }} {...buttonHoverHandlers('outline', theme)}>
+                Browse properties
+              </Link>
+            </div>
+          ) : (
+            <>
+              {upcoming.length > 0 && (
+                <div className="mb-12">
+                  <div className="mb-5 flex items-center gap-3">
+                    <span className="text-[10px] font-medium uppercase tracking-[0.26em]" style={{ color: theme.faint }}>Upcoming</span>
+                    <span aria-hidden className="h-px flex-1" style={{ background: theme.hairline }} />
+                    <span className="text-[11px]" style={{ color: theme.accent }}>{upcoming.length}</span>
+                  </div>
+                  <div className="space-y-4">
+                    {upcoming.map((apt) => {
+                      const date = new Date(apt.scheduled_at)
+                      const type = getAppointmentType(apt.notes)
+                      const isExpanded = expandedId === apt.id
+                      const isRescheduling = rescheduleId === apt.id
+
+                      return (
+                        <div key={apt.id} style={{ background: theme.surface, border: `1px solid ${theme.hairline}`, borderRadius: '2px' }}>
+                          <div className="flex items-start gap-6 p-6">
+                            <div className="shrink-0 text-center" style={{ minWidth: '58px' }}>
+                              <div className="text-[10px] font-medium uppercase tracking-[0.2em]" style={{ color: theme.faint }}>{format(date, 'MMM')}</div>
+                              <div className="text-[34px] font-medium leading-tight" style={{ fontFamily: theme.serifStack, color: theme.text }}>{format(date, 'd')}</div>
+                              <div className="text-[10px] uppercase tracking-[0.14em]" style={{ color: theme.faint }}>{format(date, 'EEE')}</div>
                             </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-2 mb-2">
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold" style={{ background: '#dcfce7', color: '#166534' }}>
-                                  <CheckCircle2 className="w-3 h-3" /> Confirmed
-                                </span>
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold" style={{ background: '#dcfce7', color: '#166534' }}>
-                                  <CheckCircle2 className="w-3 h-3" /> Paid
-                                </span>
-                              </div>
-                              <h3 className="text-[16px] font-bold mb-1.5" style={{ color: '#1a1a1a' }}>{type}</h3>
-                              <div className="flex flex-wrap items-center gap-3 text-[13px]" style={{ color: '#888' }}>
-                                <span className="flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" />{format(date, 'h:mm a')}</span>
-                                <span className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" />{format(date, 'EEEE, MMMM d, yyyy')}</span>
+                            <span aria-hidden className="w-px self-stretch" style={{ background: theme.hairline }} />
+                            <div className="min-w-0 flex-1">
+                              <span className="mb-2.5 inline-block px-2.5 py-1 text-[9.5px] font-medium uppercase tracking-[0.18em]" style={{ background: theme.accentSoft, color: theme.accent, borderRadius: '2px' }}>
+                                Confirmed
+                              </span>
+                              <h3 className="text-[17px] font-medium" style={{ fontFamily: theme.serifStack, color: theme.text }}>{type}</h3>
+                              <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[12.5px]" style={{ color: theme.muted }}>
+                                <span className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" strokeWidth={1.5} style={{ color: theme.accent }} />{format(date, 'h:mm a')}</span>
+                                <span className="flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5" strokeWidth={1.5} style={{ color: theme.accent }} />{format(date, 'EEEE, MMMM d, yyyy')}</span>
                               </div>
                               {(apt.lead_name || apt.lead_phone) && (
-                                <div className="flex items-center gap-3 mt-2 text-[12px]" style={{ color: '#aaa' }}>
+                                <div className="mt-2 flex items-center gap-3 text-[11.5px]" style={{ color: theme.faint }}>
                                   {apt.lead_name && <span>{apt.lead_name}</span>}
                                   {apt.lead_phone && <span>{apt.lead_phone}</span>}
                                 </div>
@@ -311,128 +325,88 @@ export default function PortalPage() {
                             </div>
                             <button
                               onClick={() => setExpandedId(isExpanded ? null : apt.id)}
-                              className="shrink-0 w-9 h-9 rounded-xl flex items-center justify-center hover:bg-gray-100 transition-colors"
+                              aria-expanded={isExpanded}
+                              aria-label={isExpanded ? 'Collapse actions' : 'Expand actions'}
+                              className="flex h-9 w-9 shrink-0 items-center justify-center transition-colors"
+                              style={{ border: `1px solid ${theme.hairline}`, borderRadius: '2px', color: theme.muted }}
                             >
-                              <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`} style={{ color: '#888' }} />
+                              <ChevronDown className={`h-4 w-4 transition-transform duration-300 ${isExpanded ? 'rotate-180' : ''}`} strokeWidth={1.5} />
                             </button>
                           </div>
+
+                          {isExpanded && (
+                            <div className="px-6 py-5" style={{ borderTop: `1px solid ${theme.hairline}`, background: theme.raised }}>
+                              {isRescheduling ? (
+                                <div>
+                                  <p className="mb-3 text-[11px] font-medium uppercase tracking-[0.2em]" style={{ color: theme.faint }}>Select a new date and time</p>
+                                  <div className="mb-4 flex flex-col gap-3 sm:flex-row">
+                                    <input type="date" value={rescheduleDate} onChange={(e) => setRescheduleDate(e.target.value)} className="flex-1 px-3 py-2.5 text-[13px] outline-none" style={{ border: `1px solid ${theme.hairline}`, background: theme.surface, color: theme.text, borderRadius: '2px' }} />
+                                    <input type="time" value={rescheduleTime} onChange={(e) => setRescheduleTime(e.target.value)} step="3600" className="flex-1 px-3 py-2.5 text-[13px] outline-none" style={{ border: `1px solid ${theme.hairline}`, background: theme.surface, color: theme.text, borderRadius: '2px' }} />
+                                  </div>
+                                  <div className="flex flex-wrap gap-3">
+                                    <button onClick={() => handleReschedule(apt.id)} disabled={!rescheduleDate || !rescheduleTime || actionId === apt.id} style={{ ...buttonStyle(theme, 'solid'), padding: '11px 22px', opacity: !rescheduleDate || !rescheduleTime ? 0.5 : 1 }} {...buttonHoverHandlers('solid', theme)}>
+                                      {actionId === apt.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} /> : 'Confirm reschedule'}
+                                    </button>
+                                    <button onClick={() => { setRescheduleId(null); setRescheduleDate(''); setRescheduleTime('') }} style={chipBtn(theme)}>
+                                      Cancel
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="flex flex-wrap items-center gap-3">
+                                  <button onClick={() => setRescheduleId(apt.id)} style={chipBtn(theme)}>
+                                    <Clock className="h-3.5 w-3.5" strokeWidth={1.5} /> Reschedule
+                                  </button>
+                                  <button onClick={() => handleCancel(apt.id)} disabled={actionId === apt.id} style={chipBtn(theme, true)}>
+                                    {actionId === apt.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} /> : 'Cancel appointment'}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
-
-                        {isExpanded && (
-                          <div className="border-t px-5 py-4" style={{ borderColor: '#f0f0f0', background: '#fafafa' }}>
-                            {isRescheduling ? (
-                              <div>
-                                <p className="text-[13px] font-bold mb-3" style={{ color: '#1a1a1a' }}>Select new date and time</p>
-                                <div className="flex items-center gap-3 mb-3">
-                                  <input
-                                    type="date"
-                                    value={rescheduleDate}
-                                    onChange={(e) => setRescheduleDate(e.target.value)}
-                                    className="flex-1 text-[13px] px-3 py-2.5 rounded-xl border outline-none"
-                                    style={{ borderColor: '#ddd', background: '#fff', color: '#1a1a1a' }}
-                                  />
-                                  <input
-                                    type="time"
-                                    value={rescheduleTime}
-                                    onChange={(e) => setRescheduleTime(e.target.value)}
-                                    step="3600"
-                                    className="flex-1 text-[13px] px-3 py-2.5 rounded-xl border outline-none"
-                                    style={{ borderColor: '#ddd', background: '#fff', color: '#1a1a1a' }}
-                                  />
-                                </div>
-                                <div className="flex gap-2">
-                                  <button
-                                    onClick={() => handleReschedule(apt.id)}
-                                    disabled={!rescheduleDate || !rescheduleTime || actionId === apt.id}
-                                    className="px-5 py-2.5 rounded-xl text-[13px] font-semibold text-white disabled:opacity-50"
-                                    style={{ background: '#1a3a2a' }}
-                                  >
-                                    {actionId === apt.id ? <Loader2 className="w-3.5 h-3.5 animate-spin inline" /> : 'Confirm Reschedule'}
-                                  </button>
-                                  <button
-                                    onClick={() => { setRescheduleId(null); setRescheduleDate(''); setRescheduleTime('') }}
-                                    className="px-5 py-2.5 rounded-xl text-[13px] font-medium border"
-                                    style={{ borderColor: '#ddd', color: '#666' }}
-                                  >
-                                    Cancel
-                                  </button>
-                                </div>
-                              </div>
-                            ) : (
-                              <div className="flex items-center gap-2">
-                                <button
-                                  onClick={() => setRescheduleId(apt.id)}
-                                  className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-[13px] font-medium border hover:bg-black/5 transition-colors"
-                                  style={{ borderColor: '#ddd', color: '#555' }}
-                                >
-                                  <Clock className="w-3.5 h-3.5" /> Reschedule
-                                </button>
-                                <button
-                                  onClick={() => handleCancel(apt.id)}
-                                  disabled={actionId === apt.id}
-                                  className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-[13px] font-medium border hover:bg-red-50 disabled:opacity-50 transition-colors"
-                                  style={{ borderColor: '#fecaca', color: '#dc2626' }}
-                                >
-                                  {actionId === apt.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Cancel Appointment'}
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })}
+                      )
+                    })}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {past.length > 0 && (
-              <div>
-                <div className="flex items-center gap-2 mb-4">
-                  <span className="text-[11px] font-bold uppercase tracking-widest" style={{ color: '#888' }}>Cancelled</span>
-                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold" style={{ background: '#f3f4f6', color: '#6b7280' }}>{past.length}</span>
-                </div>
-                <div className="space-y-3">
-                  {past.map((apt) => {
-                    const date = new Date(apt.scheduled_at)
-                    const dayNum = format(date, 'd')
-                    const month = format(date, 'MMM').toUpperCase()
-                    const type = getAppointmentType(apt.notes)
-
-                    return (
-                      <div key={apt.id} className="rounded-2xl p-5 opacity-50" style={{ background: '#fff', border: '1px solid #eee' }}>
-                        <div className="flex items-start gap-5">
-                          <div className="text-center shrink-0" style={{ minWidth: '56px' }}>
-                            <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: '#ccc' }}>{month}</div>
-                            <div className="text-[36px] font-bold leading-tight" style={{ color: '#ccc' }}>{dayNum}</div>
+              {past.length > 0 && (
+                <div>
+                  <div className="mb-5 flex items-center gap-3">
+                    <span className="text-[10px] font-medium uppercase tracking-[0.26em]" style={{ color: theme.faint }}>Cancelled</span>
+                    <span aria-hidden className="h-px flex-1" style={{ background: theme.hairline }} />
+                    <span className="text-[11px]" style={{ color: theme.faint }}>{past.length}</span>
+                  </div>
+                  <div className="space-y-4">
+                    {past.map((apt) => {
+                      const date = new Date(apt.scheduled_at)
+                      const type = getAppointmentType(apt.notes)
+                      return (
+                        <div key={apt.id} className="flex items-start gap-6 p-6 opacity-55" style={{ border: `1px solid ${theme.hairline}`, borderRadius: '2px' }}>
+                          <div className="shrink-0 text-center" style={{ minWidth: '58px' }}>
+                            <div className="text-[10px] uppercase tracking-[0.2em]" style={{ color: theme.faint }}>{format(date, 'MMM')}</div>
+                            <div className="text-[34px] font-medium leading-tight" style={{ fontFamily: theme.serifStack, color: theme.faint }}>{format(date, 'd')}</div>
                           </div>
+                          <span aria-hidden className="w-px self-stretch" style={{ background: theme.hairline }} />
                           <div className="flex-1">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold mb-2" style={{ background: '#fee2e2', color: '#991b1b' }}>
-                              Cancelled
-                            </span>
-                            <h3 className="text-[16px] font-bold" style={{ color: '#999' }}>{type}</h3>
-                            <div className="flex items-center gap-3 text-[13px] mt-1" style={{ color: '#bbb' }}>
+                            <span className="mb-2 inline-block px-2.5 py-1 text-[9.5px] font-medium uppercase tracking-[0.18em]" style={{ border: '1px solid #C98B8B', color: '#B0655F', borderRadius: '2px' }}>Cancelled</span>
+                            <h3 className="text-[16px] font-medium" style={{ fontFamily: theme.serifStack, color: theme.muted }}>{type}</h3>
+                            <div className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 text-[12.5px]" style={{ color: theme.faint }}>
                               <span>{format(date, 'h:mm a')}</span>
                               <span>{format(date, 'EEEE, MMMM d, yyyy')}</span>
                             </div>
                           </div>
                         </div>
-                      </div>
-                    )
-                  })}
+                      )
+                    })}
+                  </div>
                 </div>
-              </div>
-            )}
-          </>
-        )}
-      </main>
-
-      <footer className="py-6 px-6 border-t mt-12" style={{ borderColor: '#e5e5e5', background: '#fff' }}>
-        <div className="max-w-3xl mx-auto flex items-center justify-between">
-          <span className="text-[12px]" style={{ color: '#aaa' }}>Powered by EstateCall AI</span>
-          <span className="text-[12px]" style={{ color: '#aaa' }}>&copy; {new Date().getFullYear()}</span>
+              )}
+            </>
+          )}
         </div>
-      </footer>
-    </div>
+      )}
+    </PortalShell>
   )
 }
