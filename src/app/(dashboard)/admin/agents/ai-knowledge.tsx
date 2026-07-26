@@ -101,9 +101,11 @@ export default function AiKnowledge() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query: probe }),
       })
-      if (res.ok) setHits((await res.json()).hits || [])
+      const data = await res.json().catch(() => ({}))
+      if (res.ok) setHits(data.hits || [])
+      else addToast({ title: data.error || 'Retrieval test failed', type: 'error', variant: 'compact' })
     } catch {
-      /* ignore */
+      addToast({ title: 'Retrieval test failed', description: 'Could not reach the server.', type: 'error', variant: 'compact' })
     }
     setProbing(false)
   }
