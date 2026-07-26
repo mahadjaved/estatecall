@@ -10,9 +10,12 @@ import {
   RefreshCw,
   Sparkles,
   XCircle,
+  Save,
+  Zap,
 } from 'lucide-react'
 import { addToast } from '@/lib/toast-store'
 import type { AiProviderMeta, PublicAiConfig } from './ai-types'
+import { cn } from '@/lib/utils'
 
 interface Props {
   config: PublicAiConfig
@@ -39,7 +42,6 @@ export default function AiSetup({ config, providers, onSaved }: Props) {
 
   const meta = providers[provider]
 
-  // Switching provider resets the model to that provider's default.
   useEffect(() => {
     if (provider !== config.provider) setModel(providers[provider]?.defaultModel || '')
     else setModel(config.model)
@@ -57,7 +59,7 @@ export default function AiSetup({ config, providers, onSaved }: Props) {
       return null
     }
     onSaved(data.config as PublicAiConfig)
-    if (!quiet) addToast({ title: 'AI settings saved', type: 'success', variant: 'compact' })
+    if (!quiet) addToast({ title: 'Configuration updated', type: 'success', variant: 'compact' })
     return data.config as PublicAiConfig
   }
 
@@ -84,149 +86,144 @@ export default function AiSetup({ config, providers, onSaved }: Props) {
       const data = await res.json()
       setChecks(data.checks || [])
     } catch {
-      addToast({ title: 'Could not reach the server', type: 'error', variant: 'compact' })
+      addToast({ title: 'Network error', type: 'error', variant: 'compact' })
     }
     setTesting(false)
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '760px' }}>
-      {/* Master switch */}
-      <div className="card-surface p-5">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '20px' }}>
-          <div>
-            <div className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>
-              AI assistant
+    <div className="max-w-4xl space-y-6">
+      {/* Master Switches */}
+      <section className="bg-card border rounded-xl overflow-hidden shadow-sm">
+        <div className="p-6 border-b bg-muted/20">
+           <h2 className="font-semibold flex items-center gap-2"><Zap className="w-4 h-4 text-primary" /> Core Behavior</h2>
+        </div>
+        <div className="divide-y">
+          <div className="p-6 flex items-center justify-between">
+            <div>
+              <p className="text-sm font-semibold">Master AI Assistant</p>
+              <p className="text-xs text-muted-foreground">Global toggle for all AI interactions.</p>
             </div>
-            <div className="text-[12px]" style={{ color: 'var(--text-3)', marginTop: '2px' }}>
-              Master switch. When off, the assistant never replies anywhere.
-            </div>
+            <Toggle value={config.is_active} onChange={(v) => patch({ is_active: v }, true)} />
           </div>
-          <Toggle value={config.is_active} onChange={(v) => patch({ is_active: v }, true)} />
-        </div>
-
-        <div style={{ height: '1px', background: 'var(--border)', margin: '16px 0' }} />
-
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '20px' }}>
-          <div>
-            <div className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>
-              WhatsApp auto-reply
+          <div className="p-6 flex items-center justify-between">
+            <div>
+              <p className="text-sm font-semibold">WhatsApp Automation</p>
+              <p className="text-xs text-muted-foreground">Automatically reply to inbound customer messages.</p>
             </div>
-            <div className="text-[12px]" style={{ color: 'var(--text-3)', marginTop: '2px' }}>
-              Answer inbound WhatsApp messages automatically.
-            </div>
+            <Toggle value={config.auto_reply_enabled} onChange={(v) => patch({ auto_reply_enabled: v }, true)} />
           </div>
-          <Toggle value={config.auto_reply_enabled} onChange={(v) => patch({ auto_reply_enabled: v }, true)} />
-        </div>
-
-        <div style={{ height: '1px', background: 'var(--border)', margin: '16px 0' }} />
-
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '20px' }}>
-          <div>
-            <div className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>
-              Use knowledge base
+          <div className="p-6 flex items-center justify-between">
+            <div>
+              <p className="text-sm font-semibold">Knowledge Grounding</p>
+              <p className="text-xs text-muted-foreground">Force AI to use your uploaded documents as truth.</p>
             </div>
-            <div className="text-[12px]" style={{ color: 'var(--text-3)', marginTop: '2px' }}>
-              Ground answers in your own documents before replying.
-            </div>
+            <Toggle value={config.use_knowledge_base} onChange={(v) => patch({ use_knowledge_base: v }, true)} />
           </div>
-          <Toggle value={config.use_knowledge_base} onChange={(v) => patch({ use_knowledge_base: v }, true)} />
         </div>
-      </div>
+      </section>
 
-      {/* Provider + credentials */}
-      <div className="card-surface p-5">
-        <div className="text-[14px] font-semibold" style={{ color: 'var(--text-1)', marginBottom: '4px' }}>
-          Provider &amp; credentials
+      {/* Model Settings */}
+      <section className="bg-card border rounded-xl shadow-sm overflow-hidden">
+        <div className="p-6 border-b bg-muted/20 flex items-center justify-between">
+           <h2 className="font-semibold">Model Configuration</h2>
+           <div className="flex items-center gap-2">
+              <button
+                onClick={runTest}
+                disabled={testing}
+                className="btn-secondary h-8 px-3 text-xs"
+              >
+                {testing ? <Loader2 className="w-3 h-3 animate-spin mr-2" /> : <RefreshCw className="w-3 h-3 mr-2" />}
+                Test Endpoint
+              </button>
+              <button
+                onClick={save}
+                disabled={saving}
+                className="btn-primary h-8 px-3 text-xs"
+              >
+                {saving ? <Loader2 className="w-3 h-3 animate-spin mr-2" /> : <Save className="w-3 h-3 mr-2" />}
+                Save Changes
+              </button>
+           </div>
         </div>
-        <div className="text-[12px]" style={{ color: 'var(--text-3)', marginBottom: '16px' }}>
-          Bring your own key. It is stored server-side and never sent back to the browser.
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div>
+        
+        <div className="p-6 space-y-8">
+          <div className="space-y-3">
             <Label>Provider</Label>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {Object.values(providers).map((p) => (
                 <button
                   key={p.id}
                   onClick={() => setProvider(p.id)}
-                  style={{
-                    padding: '12px 10px',
-                    borderRadius: '10px',
-                    border: `1.5px solid ${provider === p.id ? 'var(--teal-500)' : 'var(--border)'}`,
-                    background: provider === p.id ? 'var(--teal-50, #f0fdf9)' : 'var(--bg-surface)',
-                    cursor: 'pointer',
-                    textAlign: 'center',
-                  }}
+                  className={cn(
+                    "flex flex-col items-center justify-center p-4 rounded-lg border-2 transition-all",
+                    provider === p.id 
+                      ? "border-primary bg-primary/5 ring-1 ring-primary" 
+                      : "border-muted bg-card hover:bg-muted/50"
+                  )}
                 >
-                  <div className="text-[12.5px] font-semibold" style={{ color: 'var(--text-1)' }}>
-                    {p.label}
-                  </div>
+                  <span className={cn("text-sm font-bold", provider === p.id ? "text-primary" : "text-muted-foreground")}>{p.label}</span>
                 </button>
               ))}
             </div>
           </div>
 
-          <div>
-            <Label>Model</Label>
-            <input className="input-field" value={model} onChange={(e) => setModel(e.target.value)} list="ai-models" />
-            <datalist id="ai-models">
-              {(meta?.models || []).map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
-            <Hint>Editable — model IDs change often, so this is not a fixed list.</Hint>
-          </div>
-
-          <div>
-            <Label>API key</Label>
-            <input
-              className="input-field"
-              type="password"
-              autoComplete="new-password"
-              placeholder={config.has_api_key ? '•••••••••• (unchanged)' : meta?.keyPlaceholder}
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-            />
-            <Hint>
-              {config.has_api_key ? (
-                <>
-                  A key is saved ({config.api_key_preview})
-                  {config.using_env_key && ' from your environment variables'}. Leave blank to keep it.
-                </>
-              ) : (
-                <>
-                  Get one from{' '}
-                  <a
-                    href={meta?.keyUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ color: 'var(--teal-600)', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
-                  >
-                    {meta?.docsLabel} <ExternalLink className="w-3 h-3" />
-                  </a>
-                </>
-              )}
-            </Hint>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-            <div>
-              <Label>Temperature: {temperature.toFixed(1)}</Label>
-              <input
-                type="range"
-                min={0}
-                max={2}
-                step={0.1}
-                value={temperature}
-                onChange={(e) => setTemperature(Number(e.target.value))}
-                style={{ width: '100%', accentColor: 'var(--teal-600)' }}
-              />
-              <Hint>Lower is more factual, higher is more creative.</Hint>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+            <div className="space-y-2">
+              <Label>Model ID</Label>
+              <input className="input-field" value={model} onChange={(e) => setModel(e.target.value)} list="ai-models" />
+              <datalist id="ai-models">
+                {(meta?.models || []).map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+              <Hint>Identifier for the underlying LLM.</Hint>
             </div>
-            <div>
-              <Label>Max AI replies per conversation</Label>
+
+            <div className="space-y-2">
+              <Label>API Key</Label>
+              <input
+                className="input-field"
+                type="password"
+                placeholder={config.has_api_key ? '•••••••••• (Saved)' : meta?.keyPlaceholder}
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+              />
+              <Hint>
+                {config.has_api_key ? (
+                  `Encrypted key ends in ${config.api_key_preview}`
+                ) : (
+                  <a href={meta?.keyUrl} target="_blank" className="text-primary hover:underline flex items-center gap-1">
+                    Get {meta?.label} key <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+              </Hint>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+            <div className="space-y-2">
+               <div className="flex justify-between items-center">
+                  <Label>Creativity (Temperature)</Label>
+                  <span className="text-xs font-mono bg-muted px-1.5 py-0.5 rounded">{temperature.toFixed(1)}</span>
+               </div>
+               <input
+                 type="range"
+                 min={0}
+                 max={2}
+                 step={0.1}
+                 value={temperature}
+                 onChange={(e) => setTemperature(Number(e.target.value))}
+                 className="w-full accent-primary"
+               />
+               <div className="flex justify-between text-[10px] text-muted-foreground uppercase font-medium">
+                  <span>Precise</span>
+                  <span>Creative</span>
+               </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Handoff Threshold</Label>
               <input
                 className="input-field"
                 type="number"
@@ -235,92 +232,48 @@ export default function AiSetup({ config, providers, onSaved }: Props) {
                 value={maxReplies}
                 onChange={(e) => setMaxReplies(Number(e.target.value))}
               />
-              <Hint>After this many, the thread is handed to a human.</Hint>
+              <Hint>Max automated replies before manual takeover.</Hint>
             </div>
           </div>
 
-          <div>
-            <Label>System prompt</Label>
+          <div className="space-y-2">
+            <Label>System Directives</Label>
             <textarea
-              className="input-field"
-              rows={6}
-              placeholder="Describe your business, tone of voice, and anything the assistant must always or never say."
+              className="input-field min-h-[160px] resize-y"
+              placeholder="You are a helpful real estate assistant..."
               value={systemPrompt}
               onChange={(e) => setSystemPrompt(e.target.value)}
-              style={{ resize: 'vertical', fontFamily: 'inherit' }}
             />
-          </div>
-
-          <div style={{ display: 'flex', gap: '10px' }}>
-            <button
-              onClick={save}
-              disabled={saving}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-[13px] font-semibold text-white disabled:opacity-60"
-              style={{ background: 'var(--teal-600)', border: 'none', cursor: saving ? 'wait' : 'pointer' }}
-            >
-              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-              Save settings
-            </button>
-            <button
-              onClick={runTest}
-              disabled={testing}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-[13px] font-semibold border"
-              style={{ borderColor: 'var(--border)', color: 'var(--text-2)', background: 'var(--bg-surface)', cursor: testing ? 'wait' : 'pointer' }}
-            >
-              {testing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-              Test connection
-            </button>
+            <Hint>Provide instructions on tone, limitations, and key information.</Hint>
           </div>
 
           {checks && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
-              {checks.map((c) => (
-                <div key={c.name} style={{ display: 'flex', gap: '9px', alignItems: 'flex-start' }}>
-                  {c.ok ? (
-                    <CheckCircle2 className="w-4 h-4 shrink-0" style={{ color: '#16a34a', marginTop: '1px' }} />
-                  ) : (
-                    <XCircle className="w-4 h-4 shrink-0" style={{ color: '#dc2626', marginTop: '1px' }} />
-                  )}
-                  <div>
-                    <div className="text-[12.5px] font-semibold" style={{ color: 'var(--text-1)' }}>
-                      {c.name}
-                    </div>
-                    <div className="text-[12px]" style={{ color: 'var(--text-3)', lineHeight: 1.5, wordBreak: 'break-word' }}>
-                      {c.detail}
+            <div className="p-4 rounded-lg bg-muted/50 border space-y-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Connectivity Results</p>
+              <div className="space-y-2">
+                {checks.map((c) => (
+                  <div key={c.name} className="flex gap-3">
+                    {c.ok ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                    ) : (
+                      <XCircle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
+                    )}
+                    <div>
+                      <p className="text-xs font-bold">{c.name}</p>
+                      <p className="text-[11px] text-muted-foreground">{c.detail}</p>
                     </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           )}
         </div>
-      </div>
+      </section>
 
-      {!config.has_api_key && (
-        <div
-          style={{
-            display: 'flex',
-            gap: '10px',
-            padding: '14px',
-            borderRadius: '12px',
-            background: '#fffbeb',
-            border: '1px solid #fde68a',
-          }}
-        >
-          <AlertTriangle className="w-4 h-4 shrink-0" style={{ color: '#b45309', marginTop: '1px' }} />
-          <div className="text-[12.5px]" style={{ color: '#92400e', lineHeight: 1.6 }}>
-            <strong>No API key yet.</strong> Add a {meta?.label} key above to enable the assistant. Until then the
-            WhatsApp bot falls back to your <code>GOOGLE_AI_API_KEY</code> environment variable if one is set.
-          </div>
-        </div>
-      )}
-
-      <div className="card-surface p-5" style={{ display: 'flex', gap: '10px' }}>
-        <Sparkles className="w-4 h-4 shrink-0" style={{ color: 'var(--teal-600)', marginTop: '2px' }} />
-        <div className="text-[12.5px]" style={{ color: 'var(--text-3)', lineHeight: 1.7 }}>
-          The assistant answers on WhatsApp using your listings, this system prompt and your knowledge base. It hands a
-          conversation to a human when it is unsure, when the customer asks, or once the reply cap is reached — you can
-          always take over from the WhatsApp inbox.
+      <div className="p-6 bg-primary/5 border border-primary/10 rounded-xl flex gap-4">
+        <Sparkles className="w-5 h-5 text-primary shrink-0" />
+        <div className="text-sm text-muted-foreground leading-relaxed">
+          The assistant uses your <strong className="text-foreground">Listings</strong>, <strong className="text-foreground">System Directives</strong>, and <strong className="text-foreground">Knowledge Base</strong> to interact with customers. It automatically transitions to human agents when it detects complex queries or reaches the handoff threshold.
         </div>
       </div>
     </div>
@@ -328,19 +281,11 @@ export default function AiSetup({ config, providers, onSaved }: Props) {
 }
 
 function Label({ children }: { children: React.ReactNode }) {
-  return (
-    <label className="text-[12px] font-semibold" style={{ color: 'var(--text-2)', display: 'block', marginBottom: '5px' }}>
-      {children}
-    </label>
-  )
+  return <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{children}</label>
 }
 
 function Hint({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="text-[11px]" style={{ color: 'var(--text-3)', marginTop: '5px', lineHeight: 1.5 }}>
-      {children}
-    </div>
-  )
+  return <div className="text-xs text-muted-foreground mt-1.5">{children}</div>
 }
 
 function Toggle({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
@@ -350,31 +295,16 @@ function Toggle({ value, onChange }: { value: boolean; onChange: (v: boolean) =>
       role="switch"
       aria-checked={value}
       onClick={() => onChange(!value)}
-      style={{
-        width: 44,
-        height: 24,
-        borderRadius: 12,
-        border: 'none',
-        padding: 0,
-        background: value ? 'var(--teal-600)' : '#cbd5e1',
-        cursor: 'pointer',
-        position: 'relative',
-        transition: 'background 0.2s',
-        flexShrink: 0,
-      }}
+      className={cn(
+        "relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 bg-muted",
+        value && "bg-primary"
+      )}
     >
       <span
-        style={{
-          position: 'absolute',
-          top: 2,
-          left: value ? 22 : 2,
-          width: 20,
-          height: 20,
-          borderRadius: '50%',
-          background: 'white',
-          transition: 'left 0.2s',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.25)',
-        }}
+        className={cn(
+          "pointer-events-none inline-block h-5 w-5 transform rounded-full bg-background shadow ring-0 transition duration-200 ease-in-out",
+          value ? "translate-x-5" : "translate-x-0"
+        )}
       />
     </button>
   )

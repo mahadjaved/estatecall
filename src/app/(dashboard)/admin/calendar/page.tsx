@@ -1,9 +1,10 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { motion } from 'framer-motion'
+import { motion, AnimatePresence } from 'framer-motion'
 import { createClient } from '@/lib/supabase/client'
-import { ChevronLeft, ChevronRight, Clock, CheckCircle, AlertCircle, CreditCard, CalendarDays } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Clock, CheckCircle, AlertCircle, CreditCard, CalendarDays, Filter, Plus } from 'lucide-react'
+import { cn } from '@/lib/utils'
 
 interface Appointment {
   id: string
@@ -132,9 +133,8 @@ export default function CalendarPage() {
 
     return {
       total: todayAppointments.length,
-      confirmed: todayAppointments.filter(a => a.status === 'confirmed' || a.status === 'scheduled').length,
+      confirmed: todayAppointments.filter(a => ['confirmed', 'scheduled'].includes(a.status)).length,
       pending: todayAppointments.filter(a => a.status === 'pending').length,
-      unpaid: todayAppointments.filter(a => a.status === 'scheduled').length,
     }
   }
 
@@ -148,25 +148,9 @@ export default function CalendarPage() {
       .sort((a, b) => new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime())
   }
 
-  const getUpcomingAppointments = () => {
-    const now = new Date()
-    const thirtyDaysLater = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000)
-    return appointments
-      .filter(apt => {
-        const aptDate = new Date(apt.scheduled_at)
-        return aptDate >= now && aptDate <= thirtyDaysLater && apt.status !== 'cancelled'
-      })
-      .sort((a, b) => new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime())
-      .slice(0, 10)
-  }
-
   const formatTime = (dateStr: string) => {
     const date = new Date(dateStr)
     return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
-  }
-
-  const formatDate = (date: Date) => {
-    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
   }
 
   const navigateMonth = (direction: 'prev' | 'next') => {
@@ -175,286 +159,151 @@ export default function CalendarPage() {
     setCurrentDate(newDate)
   }
 
-  const goToToday = () => {
-    setCurrentDate(new Date())
-    setSelectedDate(new Date())
-  }
-
   const stats = getTodayStats()
   const selectedDayAppointments = getSelectedDayAppointments()
-  const upcomingAppointments = getUpcomingAppointments()
   const days = getDaysInMonth(currentDate)
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="text-center">
-          <div className="w-8 h-8 border-2 border-[var(--teal-500)] border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
-          <p className="text-sm" style={{ color: 'var(--text-3)' }}>Loading calendar...</p>
-        </div>
+      <div className="flex flex-col items-center justify-center h-96 gap-4">
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+        <p className="text-sm text-muted-foreground font-medium">Loading Schedule...</p>
       </div>
     )
   }
 
-  const statCards = [
-    { label: "Today's Total", value: stats.total, icon: Clock, color: 'var(--teal-600)' },
-    { label: 'Confirmed', value: stats.confirmed, icon: CheckCircle, color: '#059669' },
-    { label: 'Pending', value: stats.pending, icon: AlertCircle, color: '#d97706' },
-    { label: 'Unpaid Today', value: stats.unpaid, icon: CreditCard, color: '#dc2626' },
-  ]
-
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div>
-        <h1 className="text-xl font-bold" style={{ color: 'var(--text-1)' }}>Schedule</h1>
-        <p className="text-sm mt-0.5" style={{ color: 'var(--text-3)' }}>Manage your viewing calendar</p>
+    <div className="space-y-8 animate-in fade-in duration-500 pb-20">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-3xl font-bold tracking-tight">Schedule</h1>
+          <p className="text-muted-foreground">Coordinate viewings and appointments.</p>
+        </div>
+        <button className="btn-primary h-11 px-6 shadow-sm">
+          <Plus className="w-5 h-5 mr-2" />
+          Book Viewing
+        </button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {statCards.map((card, i) => {
-          const Icon = card.icon
-          return (
-            <motion.div
-              key={card.label}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: i * 0.05 }}
-              className="stat-card p-4"
-            >
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-[12px] font-medium" style={{ color: 'var(--text-3)' }}>
-                  {card.label}
-                </span>
-                <div
-                  className="w-8 h-8 rounded-lg flex items-center justify-center"
-                  style={{ background: `${card.color}15` }}
-                >
-                  <Icon className="w-4 h-4" style={{ color: card.color }} />
-                </div>
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+        {/* Calendar Column */}
+        <div className="lg:col-span-3 space-y-6">
+           <div className="bg-card border rounded-2xl shadow-sm overflow-hidden">
+              <div className="p-6 border-b bg-muted/20 flex flex-col sm:flex-row items-center justify-between gap-4">
+                 <h2 className="text-lg font-bold">
+                    {currentDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+                 </h2>
+                 <div className="flex items-center gap-2 bg-background border rounded-lg p-1">
+                    <button onClick={() => navigateMonth('prev')} className="p-2 hover:bg-muted rounded-md transition-colors"><ChevronLeft className="w-4 h-4" /></button>
+                    <button onClick={() => {setCurrentDate(new Date()); setSelectedDate(new Date())}} className="px-4 py-1.5 text-xs font-bold uppercase tracking-wider hover:bg-muted rounded-md transition-colors">Today</button>
+                    <button onClick={() => navigateMonth('next')} className="p-2 hover:bg-muted rounded-md transition-colors"><ChevronRight className="w-4 h-4" /></button>
+                 </div>
               </div>
-              <div className="text-2xl font-bold" style={{ color: 'var(--text-1)' }}>
-                {card.value}
-              </div>
-            </motion.div>
-          )
-        })}
-      </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 card-surface p-6">
-          <div className="flex items-center justify-between mb-6">
-            <h2 className="text-[15px] font-semibold" style={{ color: 'var(--text-1)' }}>
-              {currentDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
-            </h2>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => navigateMonth('prev')}
-                className="btn-secondary !px-2 !py-1.5"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button
-                onClick={goToToday}
-                className="btn-secondary !px-3 !py-1.5 !text-[12px]"
-              >
-                Today
-              </button>
-              <button
-                onClick={() => navigateMonth('next')}
-                className="btn-secondary !px-2 !py-1.5"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-7 gap-px mb-2">
-            {['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'].map(day => (
-              <div key={day} className="text-center text-[11px] font-semibold py-2 uppercase tracking-wide" style={{ color: 'var(--text-3)' }}>
-                {day}
-              </div>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-7 gap-px">
-            {days.map((day, index) => (
-              <button
-                key={index}
-                onClick={() => setSelectedDate(day.date)}
-                className={`relative h-20 p-1.5 text-left transition-all duration-150 rounded-lg ${
-                  day.isSelected
-                    ? 'bg-[var(--teal-600)] text-white ring-2 ring-[var(--teal-400)]'
-                    : day.isToday
-                    ? 'bg-[var(--teal-50)] ring-1 ring-[var(--teal-300)]'
-                    : 'hover:bg-[var(--bg-subtle)]'
-                }`}
-                style={{
-                  color: day.isSelected
-                    ? '#ffffff'
-                    : day.isCurrentMonth
-                    ? 'var(--text-1)'
-                    : 'var(--text-4)',
-                }}
-              >
-                <span className={`text-sm font-medium ${
-                  day.isSelected
-                    ? 'text-white font-bold'
-                    : day.isToday
-                    ? 'text-[var(--teal-600)] font-bold'
-                    : ''
-                }`}>
-                  {day.date.getDate()}
-                </span>
-                {day.appointments.length > 0 && (
-                  <div className="mt-1 space-y-0.5">
-                    {day.appointments.slice(0, 2).map(apt => (
-                      <div
-                        key={apt.id}
-                        className={`text-[9px] px-1 py-0.5 rounded truncate font-medium ${
-                          day.isSelected
-                            ? 'bg-white/20 text-white'
-                            : apt.status === 'confirmed' || apt.status === 'scheduled'
-                            ? 'bg-[var(--teal-100)] text-[var(--teal-700)]'
-                            : apt.status === 'pending'
-                            ? 'bg-amber-100 text-amber-700'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {apt.lead_name}
+              <div className="p-2">
+                 <div className="grid grid-cols-7 mb-2">
+                    {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
+                      <div key={day} className="text-center text-[10px] font-bold text-muted-foreground uppercase tracking-widest py-3">
+                         {day}
                       </div>
                     ))}
-                    {day.appointments.length > 2 && (
-                      <div className={`text-[9px] font-medium ${day.isSelected ? 'text-white/70' : 'text-[var(--text-3)]'}`}>
-                        +{day.appointments.length - 2} more
-                      </div>
-                    )}
-                  </div>
-                )}
-              </button>
-            ))}
-          </div>
-        </div>
+                 </div>
 
-        <div className="card-surface p-6">
-          <div className="flex items-center gap-2 mb-4">
-            <CalendarDays className="w-4 h-4" style={{ color: 'var(--teal-600)' }} />
-            <h2 className="text-[15px] font-semibold" style={{ color: 'var(--text-1)' }}>
-              {selectedDate.toDateString() === new Date().toDateString() ? "Today's Schedule" : `${formatDate(selectedDate)}'s Schedule`}
-            </h2>
-          </div>
-          <p className="text-[12px] mb-4" style={{ color: 'var(--text-3)' }}>
-            {selectedDayAppointments.length} appointment{selectedDayAppointments.length !== 1 ? 's' : ''}
-          </p>
-
-          {selectedDayAppointments.length === 0 ? (
-            <div className="text-center py-8">
-              <div className="w-12 h-12 rounded-xl mx-auto mb-3 flex items-center justify-center" style={{ background: 'var(--bg-subtle)' }}>
-                <Clock className="w-6 h-6" style={{ color: 'var(--text-4)' }} />
+                 <div className="grid grid-cols-7 gap-1">
+                    {days.map((day, idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => setSelectedDate(day.date)}
+                        className={cn(
+                          "h-24 sm:h-32 p-2 text-left rounded-xl transition-all border flex flex-col gap-1",
+                          day.isSelected ? "bg-primary border-primary ring-2 ring-primary/20 shadow-lg" : "bg-card hover:bg-muted/50 border-transparent",
+                          day.isToday && !day.isSelected && "border-primary/30 bg-primary/5",
+                          !day.isCurrentMonth && "opacity-30 grayscale"
+                        )}
+                      >
+                         <span className={cn(
+                           "text-sm font-bold",
+                           day.isSelected ? "text-primary-foreground" : (day.isToday ? "text-primary" : "text-foreground")
+                         )}>
+                            {day.date.getDate()}
+                         </span>
+                         
+                         <div className="flex-1 overflow-hidden space-y-1 mt-1">
+                            {day.appointments.slice(0, 3).map(apt => (
+                              <div 
+                                key={apt.id} 
+                                className={cn(
+                                  "text-[9px] px-1.5 py-0.5 rounded truncate font-bold uppercase",
+                                  day.isSelected ? "bg-white/20 text-white" : "bg-muted text-muted-foreground border shadow-sm"
+                                )}
+                              >
+                                {apt.lead_name}
+                              </div>
+                            ))}
+                            {day.appointments.length > 3 && (
+                               <p className={cn("text-[8px] font-bold text-center", day.isSelected ? "text-white/50" : "text-muted-foreground/50")}>
+                                  +{day.appointments.length - 3} more
+                               </p>
+                            )}
+                         </div>
+                      </button>
+                    ))}
+                 </div>
               </div>
-              <p className="text-[13px] font-medium" style={{ color: 'var(--text-3)' }}>No appointments</p>
-              <p className="text-[11px] mt-1" style={{ color: 'var(--text-4)' }}>for this day</p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {selectedDayAppointments.map(apt => (
-                <div
-                  key={apt.id}
-                  className="p-3 rounded-xl transition-all duration-150 hover:shadow-sm"
-                  style={{
-                    background: 'var(--bg-subtle)',
-                    border: '1px solid var(--border)',
-                  }}
-                >
-                  <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-[13px] font-semibold" style={{ color: 'var(--text-1)' }}>
-                      {formatTime(apt.scheduled_at)}
-                    </span>
-                    <span
-                      className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
-                        apt.status === 'confirmed' || apt.status === 'scheduled'
-                          ? 'bg-emerald-100 text-emerald-700'
-                          : apt.status === 'pending'
-                          ? 'bg-amber-100 text-amber-700'
-                          : apt.status === 'cancelled'
-                          ? 'bg-red-100 text-red-600'
-                          : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
-                      {apt.status}
-                    </span>
-                  </div>
-                  <div className="text-[13px] font-medium" style={{ color: 'var(--text-1)' }}>{apt.lead_name}</div>
-                  {apt.notes && (
-                    <div className="text-[11px] mt-1 line-clamp-2" style={{ color: 'var(--text-3)' }}>{apt.notes}</div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
+           </div>
         </div>
-      </div>
 
-      <div className="card-surface p-6">
-        <div className="flex items-center gap-2 mb-4">
-          <Clock className="w-4 h-4" style={{ color: 'var(--teal-600)' }} />
-          <h2 className="text-[15px] font-semibold" style={{ color: 'var(--text-1)' }}>Upcoming - Next 30 Days</h2>
+        {/* Sidebar Column */}
+        <div className="space-y-6">
+           {/* Mini Stats */}
+           <div className="bg-card border rounded-2xl p-6 shadow-sm space-y-4">
+              <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Today's Pulse</h3>
+              <div className="grid grid-cols-2 gap-4">
+                 <div className="bg-muted/30 p-3 rounded-xl border">
+                    <p className="text-[9px] font-bold text-muted-foreground uppercase">Total</p>
+                    <p className="text-xl font-black">{stats.total}</p>
+                 </div>
+                 <div className="bg-emerald-500/10 p-3 rounded-xl border border-emerald-500/20">
+                    <p className="text-[9px] font-bold text-emerald-600 uppercase">Confirmed</p>
+                    <p className="text-xl font-black text-emerald-600">{stats.confirmed}</p>
+                 </div>
+              </div>
+           </div>
+
+           {/* Selected Day Agenda */}
+           <div className="bg-card border rounded-2xl shadow-sm overflow-hidden">
+              <div className="p-4 border-b bg-muted/20">
+                 <h3 className="text-sm font-bold flex items-center gap-2">
+                    <CalendarDays className="w-4 h-4 text-primary" />
+                    {selectedDate.toLocaleDateString('en-US', { day: 'numeric', month: 'short' })} Agenda
+                 </h3>
+              </div>
+              <div className="p-4 space-y-3 max-h-[400px] overflow-y-auto">
+                 {selectedDayAppointments.length === 0 ? (
+                   <div className="py-12 text-center space-y-2">
+                      <Clock className="w-8 h-8 text-muted/20 mx-auto" />
+                      <p className="text-xs text-muted-foreground font-medium">No viewings scheduled</p>
+                   </div>
+                 ) : (
+                   selectedDayAppointments.map(apt => (
+                     <div key={apt.id} className="p-4 rounded-xl border bg-muted/20 space-y-2 relative group hover:border-primary/50 transition-colors">
+                        <div className="flex justify-between items-start">
+                           <span className="text-xs font-black text-primary">{formatTime(apt.scheduled_at)}</span>
+                           <span className={cn(
+                             "text-[8px] font-bold px-1.5 py-0.5 rounded uppercase border shadow-sm",
+                             apt.status === 'confirmed' ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"
+                           )}>
+                              {apt.status}
+                           </span>
+                        </div>
+                        <h4 className="text-sm font-bold">{apt.lead_name}</h4>
+                        {apt.notes && <p className="text-[11px] text-muted-foreground italic line-clamp-2">"{apt.notes}"</p>}
+                     </div>
+                   ))
+                 )}
+              </div>
+           </div>
         </div>
-        <p className="text-[12px] mb-4" style={{ color: 'var(--text-3)' }}>
-          {upcomingAppointments.length} scheduled
-        </p>
-
-        {upcomingAppointments.length === 0 ? (
-          <div className="text-center py-8">
-            <div className="w-12 h-12 rounded-xl mx-auto mb-3 flex items-center justify-center" style={{ background: 'var(--bg-subtle)' }}>
-              <CalendarDays className="w-6 h-6" style={{ color: 'var(--text-4)' }} />
-            </div>
-            <p className="text-[13px] font-medium" style={{ color: 'var(--text-3)' }}>No upcoming appointments</p>
-            <p className="text-[11px] mt-1" style={{ color: 'var(--text-4)' }}>in the next 30 days</p>
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {upcomingAppointments.map(apt => {
-              const aptDate = new Date(apt.scheduled_at)
-              const dayName = aptDate.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase()
-              const dayNum = aptDate.getDate()
-              const monthName = aptDate.toLocaleDateString('en-US', { month: 'short' }).toUpperCase()
-
-              return (
-                <div
-                  key={apt.id}
-                  className="flex items-center gap-4 p-3 rounded-xl transition-all duration-150 hover:shadow-sm"
-                  style={{
-                    background: 'var(--bg-subtle)',
-                    border: '1px solid var(--border)',
-                  }}
-                >
-                  <div className="text-center min-w-[44px]">
-                    <div className="text-[9px] font-bold uppercase tracking-wider" style={{ color: 'var(--teal-600)' }}>{dayName}</div>
-                    <div className="text-xl font-bold leading-tight" style={{ color: 'var(--text-1)' }}>{dayNum}</div>
-                    <div className="text-[9px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>{monthName}</div>
-                  </div>
-                  <div className="flex-1 min-w-0 border-l pl-4" style={{ borderColor: 'var(--border)' }}>
-                    <div className="text-[13px] font-semibold" style={{ color: 'var(--text-1)' }}>{apt.lead_name}</div>
-                    <div className="text-[12px]" style={{ color: 'var(--text-3)' }}>
-                      {formatTime(apt.scheduled_at)} - {apt.notes || 'Appointment'}
-                    </div>
-                  </div>
-                  <span
-                    className={`text-[10px] px-2.5 py-1 rounded-full font-semibold ${
-                      apt.status === 'confirmed' || apt.status === 'scheduled'
-                        ? 'bg-emerald-100 text-emerald-700'
-                        : apt.status === 'pending'
-                        ? 'bg-amber-100 text-amber-700'
-                        : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {apt.status}
-                  </span>
-                </div>
-              )
-            })}
-          </div>
-        )}
       </div>
     </div>
   )

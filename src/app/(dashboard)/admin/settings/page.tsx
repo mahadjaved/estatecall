@@ -16,11 +16,13 @@ import {
   Copy,
   Trash2,
   ShieldCheck,
+  X,
 } from 'lucide-react'
 import { addToast } from '@/lib/toast-store'
 import { createClient } from '@/lib/supabase/client'
 import { getAccessibleBusiness, canEditBusiness, type BusinessRole } from '@/lib/business/access'
 import type { User as SupabaseUser } from '@supabase/supabase-js'
+import { cn } from '@/lib/utils'
 
 const businessSchema = z.object({
   name: z.string().min(1, 'Business name is required'),
@@ -152,151 +154,123 @@ export default function SettingsPage() {
 
   if (loading) {
     return (
-      <div className="space-y-6 animate-fade-in">
-        <div>
-          <h1 className="text-xl font-bold" style={{ color: 'var(--text-1)' }}>Settings</h1>
-          <p className="text-sm mt-0.5" style={{ color: 'var(--text-3)' }}>Manage your business settings</p>
+      <div className="max-w-4xl mx-auto space-y-8 animate-in fade-in duration-500">
+        <div className="space-y-1">
+          <div className="h-8 w-48 bg-muted animate-pulse rounded" />
+          <div className="h-4 w-64 bg-muted animate-pulse rounded" />
         </div>
-        <div className="space-y-4">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="card-surface p-5">
-              <div className="w-32 h-5 rounded shimmer-bg mb-4" />
-              <div className="space-y-3">
-                <div className="w-full h-9 rounded shimmer-bg" />
-                <div className="w-full h-9 rounded shimmer-bg" />
-              </div>
-            </div>
-          ))}
+        <div className="space-y-6">
+          <div className="h-64 bg-muted animate-pulse rounded-xl" />
+          <div className="h-48 bg-muted animate-pulse rounded-xl" />
         </div>
       </div>
     )
   }
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div>
-        <h1 className="text-xl font-bold" style={{ color: 'var(--text-1)' }}>Settings</h1>
-        <p className="text-sm mt-0.5" style={{ color: 'var(--text-3)' }}>Manage your business settings</p>
+    <div className="max-w-4xl mx-auto space-y-8 animate-in fade-in duration-500 pb-20">
+      <div className="flex flex-col gap-1">
+        <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
+        <p className="text-muted-foreground">Manage your organization and account preferences.</p>
       </div>
 
-      <div className="card-surface p-5">
-        <div className="flex items-center gap-2 mb-5">
-          <Building2 className="w-4 h-4" style={{ color: 'var(--teal-600)' }} />
-          <h2 className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>Business Information</h2>
+      {/* Business Information */}
+      <section className="bg-card border rounded-xl shadow-sm overflow-hidden">
+        <div className="p-6 border-b bg-muted/30">
+          <div className="flex items-center gap-2">
+            <Building2 className="w-5 h-5 text-primary" />
+            <h2 className="font-semibold text-lg">Organization Profile</h2>
+          </div>
+          <p className="text-sm text-muted-foreground mt-1">General information about your business.</p>
         </div>
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          <div>
-            <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
-              Business Name
-            </label>
-            <input {...register('name')} placeholder="Your business name" className="input-field" />
-            {errors.name && <p className="text-[12px] text-red-500 mt-1">{errors.name.message}</p>}
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
-                Phone
-              </label>
-              <input {...register('phone')} placeholder="(555) 123-4567" className="input-field" />
+        <div className="p-6">
+          <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2 space-y-2">
+                <label className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+                  Business Name
+                </label>
+                <input {...register('name')} placeholder="Acme Realty" className="input-field" />
+                {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium leading-none">Phone</label>
+                <input {...register('phone')} placeholder="+1 (555) 000-0000" className="input-field" />
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium leading-none">Business Email</label>
+                <input {...register('email')} type="email" placeholder="hello@acme.com" className="input-field" />
+                {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
+              </div>
+              <div className="sm:col-span-2 space-y-2">
+                <label className="text-sm font-medium leading-none">Website</label>
+                <input {...register('website')} placeholder="https://acmerealty.com" className="input-field" />
+              </div>
+              <div className="sm:col-span-2 space-y-2">
+                <label className="text-sm font-medium leading-none">Address</label>
+                <textarea {...register('address')} placeholder="123 Real Estate Way, Suite 100" rows={3} className="input-field resize-none h-auto" />
+              </div>
             </div>
-            <div>
-              <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
-                Email
-              </label>
-              <input {...register('email')} type="email" placeholder="contact@business.com" className="input-field" />
-              {errors.email && <p className="text-[12px] text-red-500 mt-1">{errors.email.message}</p>}
+            <div className="flex items-center justify-end">
+              <button type="submit" disabled={saving} className="btn-primary min-w-[140px]">
+                {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : saved ? <CheckCircle2 className="w-4 h-4 mr-2" /> : <Save className="w-4 h-4 mr-2" />}
+                {saved ? 'Saved' : 'Save changes'}
+              </button>
             </div>
-          </div>
-          <div>
-            <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
-              Website
-            </label>
-            <input {...register('website')} placeholder="https://yourbusiness.com" className="input-field" />
-          </div>
-          <div>
-            <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
-              Address
-            </label>
-            <textarea {...register('address')} placeholder="123 Main St, City, State 12345" rows={2} className="input-field resize-none" />
-          </div>
-          <div className="flex items-center gap-3 pt-2">
-            <button type="submit" disabled={saving} className="btn-primary">
-              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : saved ? <CheckCircle2 className="w-4 h-4" /> : <Save className="w-4 h-4" />}
-              {saved ? 'Saved!' : 'Save Changes'}
-            </button>
-          </div>
-        </form>
-      </div>
+          </form>
+        </div>
+      </section>
 
-      <div className="card-surface p-5">
-        <div className="flex items-center gap-2 mb-5">
-          <CreditCard className="w-4 h-4" style={{ color: 'var(--teal-600)' }} />
-          <h2 className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>Subscription Plan</h2>
+      {/* Subscription */}
+      <section className="bg-card border rounded-xl shadow-sm overflow-hidden">
+        <div className="p-6 border-b bg-muted/30">
+          <div className="flex items-center gap-2">
+            <CreditCard className="w-5 h-5 text-primary" />
+            <h2 className="font-semibold text-lg">Billing & Plan</h2>
+          </div>
+          <p className="text-sm text-muted-foreground mt-1">Manage your current subscription and billing methods.</p>
         </div>
-        <div className="flex items-center justify-between p-4 rounded-xl" style={{ background: 'var(--bg-raised)' }}>
+        <div className="p-6 flex items-center justify-between bg-muted/10">
           <div>
-            <div className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>
-              {subscription?.plan_name || 'Free'} Plan
-            </div>
-            <div className="text-[12px] mt-0.5" style={{ color: 'var(--text-3)' }}>
-              Status: {subscription?.status || 'active'}
-            </div>
+            <p className="text-sm font-medium">Current Plan</p>
+            <h3 className="text-2xl font-bold text-primary capitalize">{subscription?.plan_name || 'Free'}</h3>
+            <p className="text-xs text-muted-foreground mt-1">Status: <span className="text-emerald-500 font-medium uppercase tracking-wider">{subscription?.status || 'Active'}</span></p>
           </div>
           <button className="btn-secondary">
-            Upgrade Plan
+            Manage Subscription
           </button>
         </div>
-      </div>
+      </section>
 
+      {/* Team Management */}
       <TeamMembersSection />
 
-      <div className="card-surface p-5">
-        <div className="flex items-center gap-2 mb-5">
-          <User className="w-4 h-4" style={{ color: 'var(--teal-600)' }} />
-          <h2 className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>Account</h2>
+      {/* Account Info */}
+      <section className="bg-card border rounded-xl shadow-sm overflow-hidden">
+        <div className="p-6 border-b bg-muted/30">
+          <div className="flex items-center gap-2">
+            <User className="w-5 h-5 text-primary" />
+            <h2 className="font-semibold text-lg">Personal Account</h2>
+          </div>
+          <p className="text-sm text-muted-foreground mt-1">Your private account details.</p>
         </div>
-        <div className="space-y-3">
-          <div className="flex items-center justify-between py-2 border-b" style={{ borderColor: 'var(--border)' }}>
-            <span className="text-[13px]" style={{ color: 'var(--text-2)' }}>Email</span>
-            <span className="text-[13px] font-medium" style={{ color: 'var(--text-1)' }}>{user?.email}</span>
+        <div className="p-6 space-y-4">
+          <div className="flex items-center justify-between text-sm py-2 border-b">
+            <span className="text-muted-foreground font-medium">Login Email</span>
+            <span className="font-semibold">{user?.email}</span>
           </div>
-          <div className="flex items-center justify-between py-2 border-b" style={{ borderColor: 'var(--border)' }}>
-            <span className="text-[13px]" style={{ color: 'var(--text-2)' }}>User ID</span>
-            <span className="text-[12px] font-mono" style={{ color: 'var(--text-4)' }}>{user?.id?.slice(0, 8)}...</span>
+          <div className="flex items-center justify-between text-sm py-2 border-b">
+            <span className="text-muted-foreground font-medium">Unique Identifier</span>
+            <span className="font-mono text-xs text-muted-foreground">{user?.id}</span>
           </div>
-          <div className="flex items-center justify-between py-2">
-            <span className="text-[13px]" style={{ color: 'var(--text-2)' }}>Member Since</span>
-            <span className="text-[13px]" style={{ color: 'var(--text-1)' }}>
-              {user?.created_at ? new Date(user.created_at).toLocaleDateString() : '—'}
-            </span>
+          <div className="flex items-center justify-between text-sm py-2">
+            <span className="text-muted-foreground font-medium">Member since</span>
+            <span>{user?.created_at ? new Date(user.created_at).toLocaleDateString(undefined, { dateStyle: 'long' }) : '—'}</span>
           </div>
         </div>
-      </div>
+      </section>
     </div>
   )
-}
-
-interface TeamMember {
-  user_id: string
-  full_name: string
-  email: string | null
-  role: BusinessRole
-  joined_at: string
-}
-
-interface Invitation {
-  id: string
-  role: Exclude<BusinessRole, 'owner'>
-  label: string | null
-  created_at: string
-  expires_at: string
-}
-
-function roleBadgeStyle(role: BusinessRole) {
-  if (role === 'owner') return { background: '#fffbeb', color: '#b45309', borderColor: '#fde68a' }
-  if (role === 'admin') return { background: 'var(--teal-50)', color: 'var(--teal-700)', borderColor: 'var(--teal-200)' }
-  if (role === 'agent') return { background: '#ecfdf5', color: '#047857', borderColor: '#a7f3d0' }
-  return { background: 'var(--bg-raised)', color: 'var(--text-3)', borderColor: 'var(--border)' }
 }
 
 function TeamMembersSection() {
@@ -385,63 +359,149 @@ function TeamMembersSection() {
   }
 
   return (
-    <div className="card-surface p-5">
-      <div className="flex items-center justify-between gap-3 mb-5">
-        <div className="flex items-center gap-2">
-          <Users className="w-4 h-4" style={{ color: 'var(--teal-600)' }} />
-          <div>
-            <h2 className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>Team members</h2>
-            <p className="text-[12px]" style={{ color: 'var(--text-3)' }}>Invite teammates with the wacrm-style shared account workflow.</p>
+    <section className="bg-card border rounded-xl shadow-sm overflow-hidden">
+      <div className="p-6 border-b bg-muted/30 flex items-center justify-between">
+        <div>
+          <div className="flex items-center gap-2">
+            <Users className="w-5 h-5 text-primary" />
+            <h2 className="font-semibold text-lg">Team Members</h2>
           </div>
+          <p className="text-sm text-muted-foreground mt-1">Manage access for your organization.</p>
         </div>
-        {canManage && <button onClick={() => { setInviteOpen(true); setInviteUrl('') }} className="btn-primary"><Plus className="w-4 h-4" /> Invite member</button>}
+        {canManage && (
+          <button onClick={() => { setInviteOpen(true); setInviteUrl('') }} className="btn-primary">
+            <Plus className="w-4 h-4 mr-2" /> Invite Member
+          </button>
+        )}
       </div>
 
-      {loading ? <div className="py-8 flex justify-center"><Loader2 className="w-5 h-5 animate-spin" /></div> : (
-        <div className="space-y-3">
-          {members.map((member) => (
-            <div key={member.user_id} className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl" style={{ background: 'var(--bg-raised)', border: '1px solid var(--border)' }}>
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-full flex items-center justify-center text-[12px] font-bold" style={{ background: 'linear-gradient(135deg, #4f46e5, #6366f1)', color: '#fff' }}>{(member.full_name || member.email || '?').charAt(0).toUpperCase()}</div>
-                <div className="min-w-0">
-                  <div className="text-[13px] font-semibold truncate" style={{ color: 'var(--text-1)' }}>{member.full_name || member.email || 'Team member'}</div>
-                  <div className="text-[11.5px] truncate" style={{ color: 'var(--text-3)' }}>{member.email || member.user_id.slice(0, 8)} · joined {new Date(member.joined_at).toLocaleDateString()}</div>
+      <div className="p-6">
+        {loading ? (
+          <div className="py-12 flex justify-center">
+            <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {members.map((member) => (
+              <div key={member.user_id} className="flex items-center justify-between gap-4 p-4 rounded-lg border bg-muted/20">
+                <div className="flex items-center gap-4 min-w-0">
+                  <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold">
+                    {(member.full_name || member.email || '?').charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold truncate">{member.full_name || member.email || 'Team member'}</p>
+                    <p className="text-xs text-muted-foreground truncate">{member.email || 'No email'}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="hidden sm:block">
+                     {canManage && member.role !== 'owner' && member.user_id !== currentUserId ? (
+                        <select 
+                          className="text-xs bg-background border rounded px-2 py-1 outline-none" 
+                          value={member.role} 
+                          onChange={(e) => updateRole(member, e.target.value as Exclude<BusinessRole, 'owner'>)}
+                        >
+                          <option value="admin">Admin</option>
+                          <option value="agent">Agent</option>
+                          <option value="viewer">Viewer</option>
+                        </select>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-1 text-xs font-medium text-primary capitalize">
+                          {member.role}
+                        </span>
+                      )}
+                  </div>
+                  {canManage && member.role !== 'owner' && member.user_id !== currentUserId && (
+                    <button onClick={() => removeMember(member)} className="p-2 text-destructive hover:bg-destructive/10 rounded-md transition-colors">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                {canManage && member.role !== 'owner' && member.user_id !== currentUserId ? (
-                  <select className="input-field !w-auto !py-1.5" value={member.role} onChange={(e) => updateRole(member, e.target.value as Exclude<BusinessRole, 'owner'>)}>
-                    <option value="admin">Admin</option><option value="agent">Agent</option><option value="viewer">Viewer</option>
-                  </select>
-                ) : <span className="badge capitalize" style={roleBadgeStyle(member.role)}><ShieldCheck className="w-3 h-3" /> {member.role}</span>}
-                {canManage && member.role !== 'owner' && member.user_id !== currentUserId && <button onClick={() => removeMember(member)} className="btn-secondary !p-2"><Trash2 className="w-4 h-4" style={{ color: '#dc2626' }} /></button>}
-              </div>
-            </div>
-          ))}
+            ))}
 
-          {canManage && invitations.length > 0 && (
-            <div className="pt-3">
-              <div className="text-[12px] font-semibold mb-2" style={{ color: 'var(--text-1)' }}>Pending invitations</div>
-              <div className="space-y-2">{invitations.map((invite) => <div key={invite.id} className="flex items-center justify-between gap-3 p-3 rounded-xl" style={{ border: '1px solid var(--border)' }}><div><div className="text-[13px] font-medium" style={{ color: 'var(--text-1)' }}>{invite.label || 'Invite link'}</div><div className="text-[11.5px]" style={{ color: 'var(--text-3)' }}>{invite.role} · expires {new Date(invite.expires_at).toLocaleDateString()}</div></div><button onClick={() => revoke(invite.id)} className="btn-secondary !p-2"><Trash2 className="w-4 h-4" /></button></div>)}</div>
-            </div>
-          )}
-        </div>
-      )}
+            {canManage && invitations.length > 0 && (
+              <div className="mt-8 space-y-3">
+                <h3 className="text-sm font-semibold">Pending Invitations</h3>
+                <div className="grid gap-3">
+                  {invitations.map((invite) => (
+                    <div key={invite.id} className="flex items-center justify-between p-4 rounded-lg border border-dashed bg-muted/5">
+                      <div>
+                        <p className="text-sm font-medium">{invite.label || 'Invite Link'}</p>
+                        <p className="text-xs text-muted-foreground capitalize">{invite.role} · Expires {new Date(invite.expires_at).toLocaleDateString()}</p>
+                      </div>
+                      <button onClick={() => revoke(invite.id)} className="p-2 text-muted-foreground hover:text-destructive transition-colors">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       {inviteOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(15,23,42,0.45)' }}>
-          <div className="card-raised w-full max-w-lg animate-slide-up p-5">
-            <h3 className="text-[16px] font-semibold" style={{ color: 'var(--text-1)' }}>Invite a teammate</h3>
-            <p className="text-[12.5px] mt-1 mb-4" style={{ color: 'var(--text-3)' }}>Create a secure invite link. Share it with your teammate; after signing in they can accept access to this dashboard.</p>
-            <div className="space-y-3">
-              <div><label className="block text-[12px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>Label</label><input className="input-field" value={inviteLabel} onChange={(e) => setInviteLabel(e.target.value)} placeholder="e.g. Sales agent invite" /></div>
-              <div><label className="block text-[12px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>Role</label><select className="input-field" value={inviteRole} onChange={(e) => setInviteRole(e.target.value as Exclude<BusinessRole, 'owner'>)}><option value="admin">Admin</option><option value="agent">Agent</option><option value="viewer">Viewer</option></select></div>
-              {inviteUrl && <div className="rounded-xl p-3" style={{ background: 'var(--bg-raised)', border: '1px solid var(--border)' }}><div className="text-[11px] mb-1" style={{ color: 'var(--text-4)' }}>Invite URL</div><div className="flex gap-2"><input readOnly className="input-field" value={inviteUrl} /><button onClick={copyInvite} className="btn-secondary"><Copy className="w-4 h-4" /></button></div></div>}
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm">
+          <div className="bg-card border rounded-xl shadow-2xl w-full max-w-md animate-in zoom-in-95 duration-200">
+            <div className="p-6 border-b flex items-center justify-between">
+              <h3 className="font-semibold text-lg">Invite Teammate</h3>
+              <button onClick={() => setInviteOpen(false)} className="p-1 hover:bg-muted rounded-full">
+                <X className="w-5 h-5" />
+              </button>
             </div>
-            <div className="flex justify-end gap-2 mt-5"><button onClick={() => setInviteOpen(false)} className="btn-secondary">Close</button><button onClick={createInvite} disabled={creating} className="btn-primary">{creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />} Create link</button></div>
+            <div className="p-6 space-y-4">
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Invitation Label</label>
+                <input className="input-field" value={inviteLabel} onChange={(e) => setInviteLabel(e.target.value)} placeholder="e.g. Sales Team" />
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Role Access</label>
+                <select className="input-field" value={inviteRole} onChange={(e) => setInviteRole(e.target.value as Exclude<BusinessRole, 'owner'>)}>
+                  <option value="admin">Admin (Full Access)</option>
+                  <option value="agent">Agent (Limited Access)</option>
+                  <option value="viewer">Viewer (Read Only)</option>
+                </select>
+              </div>
+              {inviteUrl && (
+                <div className="p-4 rounded-lg bg-muted space-y-2">
+                   <p className="text-xs font-medium text-muted-foreground uppercase">Invite URL</p>
+                   <div className="flex gap-2">
+                      <input readOnly className="input-field bg-background text-xs" value={inviteUrl} />
+                      <button onClick={copyInvite} className="p-2 bg-primary text-primary-foreground rounded-md">
+                        <Copy className="w-4 h-4" />
+                      </button>
+                   </div>
+                </div>
+              )}
+            </div>
+            <div className="p-6 border-t flex justify-end gap-3 bg-muted/30">
+              <button onClick={() => setInviteOpen(false)} className="btn-secondary">Cancel</button>
+              <button onClick={createInvite} disabled={creating} className="btn-primary">
+                {creating ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Plus className="w-4 h-4 mr-2" />}
+                Create Invite
+              </button>
+            </div>
           </div>
         </div>
       )}
-    </div>
+    </section>
   )
+}
+
+interface TeamMember {
+  user_id: string
+  full_name: string
+  email: string | null
+  role: BusinessRole
+  joined_at: string
+}
+
+interface Invitation {
+  id: string
+  role: Exclude<BusinessRole, 'owner'>
+  label: string | null
+  created_at: string
+  expires_at: string
 }

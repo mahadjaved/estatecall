@@ -1,8 +1,9 @@
 'use client'
 
 import { useRef, useState, useEffect } from 'react'
-import { AlertTriangle, BookOpen, Loader2, RotateCcw, Send, Sparkles, UserCog } from 'lucide-react'
+import { AlertTriangle, BookOpen, Loader2, RotateCcw, Send, Sparkles, UserCog, Settings2 } from 'lucide-react'
 import type { PlaygroundTurn, PublicAiConfig } from './ai-types'
+import { cn } from '@/lib/utils'
 
 interface Props {
   config: PublicAiConfig
@@ -56,7 +57,7 @@ export default function AiPlayground({ config }: Props) {
           ...prev,
           {
             role: 'assistant',
-            content: data.handoff && !data.reply ? '(handed off to a human — no reply sent)' : data.reply,
+            content: data.handoff && !data.reply ? '(Handed off to a human agent)' : data.reply,
             meta: {
               latency_ms: data.latency_ms,
               total_tokens: data.usage?.totalTokens,
@@ -74,201 +75,183 @@ export default function AiPlayground({ config }: Props) {
   }
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 260px', gap: '16px', alignItems: 'start' }}>
-      {/* Conversation */}
-      <div
-        className="card-surface"
-        style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 15rem)', minHeight: '420px', overflow: 'hidden' }}
-      >
-        <div
-          style={{
-            padding: '12px 16px',
-            borderBottom: '1px solid var(--border)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Sparkles className="w-4 h-4" style={{ color: 'var(--teal-600)' }} />
-            <span className="text-[13.5px] font-semibold" style={{ color: 'var(--text-1)' }}>
-              Playground
-            </span>
-            <span className="text-[11px]" style={{ color: 'var(--text-3)' }}>
-              {modelOverride.trim() || config.model}
-            </span>
-          </div>
-          <button
-            onClick={() => setTurns([])}
-            className="flex items-center gap-1.5 text-[12px] font-medium"
-            style={{ border: 'none', background: 'transparent', color: 'var(--text-3)', cursor: 'pointer' }}
-          >
-            <RotateCcw className="w-3.5 h-3.5" /> Reset
-          </button>
+    <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
+      {/* Conversation Area */}
+      <div className="lg:col-span-3 bg-card border rounded-xl overflow-hidden shadow-sm flex flex-col h-[calc(100vh-16rem)] min-h-[500px]">
+        {/* Header */}
+        <div className="p-4 border-b bg-muted/20 flex items-center justify-between">
+           <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
+                 <Sparkles className="w-4 h-4 text-primary" />
+              </div>
+              <div>
+                 <p className="text-sm font-semibold leading-none">Testing Arena</p>
+                 <p className="text-[10px] text-muted-foreground uppercase font-bold mt-1 tracking-wider">
+                    {modelOverride.trim() || config.model}
+                 </p>
+              </div>
+           </div>
+           <button 
+             onClick={() => setTurns([])}
+             className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"
+           >
+              <RotateCcw className="w-3 h-3" /> Clear Session
+           </button>
         </div>
 
-        <div style={{ flex: 1, overflowY: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        {/* Messages */}
+        <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-muted/5">
           {turns.length === 0 && (
-            <div style={{ margin: 'auto', textAlign: 'center', maxWidth: '380px' }}>
-              <Sparkles className="w-8 h-8 mx-auto" style={{ color: 'var(--text-4)' }} />
-              <p className="text-[13px]" style={{ color: 'var(--text-3)', marginTop: '10px', lineHeight: 1.6 }}>
-                Try the assistant exactly as a customer would experience it on WhatsApp — without sending a real
-                message. Overrides on the right apply to this session only.
-              </p>
+            <div className="h-full flex flex-col items-center justify-center text-center max-w-sm mx-auto space-y-4">
+              <div className="p-4 bg-muted rounded-full">
+                <Bot className="w-8 h-8 text-muted-foreground" />
+              </div>
+              <div className="space-y-2">
+                <p className="font-semibold text-lg">Interactive Playground</p>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  Test your AI configuration in a safe environment. Messages sent here will not be seen by customers.
+                </p>
+              </div>
             </div>
           )}
 
           {turns.map((turn, i) => (
-            <div key={i} style={{ display: 'flex', justifyContent: turn.role === 'user' ? 'flex-end' : 'flex-start' }}>
-              <div style={{ maxWidth: '78%' }}>
-                <div
-                  style={{
-                    padding: '10px 13px',
-                    borderRadius: '12px',
-                    background: turn.meta?.error
-                      ? '#fef2f2'
-                      : turn.role === 'user'
-                        ? 'var(--teal-600)'
-                        : 'var(--bg-raised)',
-                    color: turn.meta?.error ? '#991b1b' : turn.role === 'user' ? 'white' : 'var(--text-1)',
-                    border: turn.meta?.error ? '1px solid #fecaca' : 'none',
-                    fontSize: '13.5px',
-                    lineHeight: 1.6,
-                    whiteSpace: 'pre-wrap',
-                    wordBreak: 'break-word',
-                  }}
-                >
-                  {turn.meta?.error && <AlertTriangle className="w-3.5 h-3.5 inline mr-1.5 -mt-0.5" />}
-                  {turn.content}
-                </div>
+            <div key={i} className={cn("flex", turn.role === 'user' ? "justify-end" : "justify-start")}>
+              <div className={cn("max-w-[85%] space-y-2", turn.role === 'user' ? "items-end" : "items-start")}>
+                 <div className={cn(
+                   "p-4 rounded-2xl text-sm leading-relaxed",
+                   turn.role === 'user' 
+                     ? "bg-primary text-primary-foreground rounded-tr-none" 
+                     : "bg-card border shadow-sm rounded-tl-none",
+                   turn.meta?.error && "bg-destructive/10 border-destructive/20 text-destructive"
+                 )}>
+                   {turn.meta?.error && <AlertTriangle className="w-4 h-4 inline mr-2 -mt-1" />}
+                   {turn.content}
+                 </div>
 
-                {turn.role === 'assistant' && !turn.meta?.error && (
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      gap: '8px',
-                      marginTop: '5px',
-                      fontSize: '10.5px',
-                      color: 'var(--text-4)',
-                    }}
-                  >
-                    {turn.meta?.latency_ms !== undefined && <span>{turn.meta.latency_ms} ms</span>}
-                    {turn.meta?.total_tokens !== undefined && <span>{turn.meta.total_tokens} tokens</span>}
-                    {turn.meta?.handoff && (
-                      <span style={{ color: '#b45309', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                        <UserCog className="w-3 h-3" /> handoff
-                      </span>
-                    )}
-                    {(turn.meta?.sources || []).map((s) => (
-                      <span
-                        key={s.id}
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', color: 'var(--teal-600)' }}
-                        title={`relevance ${s.rank.toFixed(3)}`}
-                      >
-                        <BookOpen className="w-3 h-3" /> {s.title}
-                      </span>
-                    ))}
-                  </div>
-                )}
+                 {turn.role === 'assistant' && !turn.meta?.error && (
+                   <div className="flex flex-wrap gap-3 px-1">
+                      {turn.meta?.latency_ms !== undefined && (
+                        <span className="text-[10px] text-muted-foreground font-medium bg-muted px-1.5 py-0.5 rounded">
+                           {turn.meta.latency_ms}ms
+                        </span>
+                      )}
+                      {turn.meta?.handoff && (
+                        <span className="text-[10px] font-bold text-amber-600 bg-amber-100 dark:bg-amber-900/30 px-1.5 py-0.5 rounded flex items-center gap-1 uppercase tracking-tighter">
+                          <UserCog className="w-3 h-3" /> Handoff
+                        </span>
+                      )}
+                      {(turn.meta?.sources || []).map((s) => (
+                        <span key={s.id} className="text-[10px] text-primary bg-primary/10 px-1.5 py-0.5 rounded flex items-center gap-1">
+                           <BookOpen className="w-3 h-3" /> KB: {s.title}
+                        </span>
+                      ))}
+                   </div>
+                 )}
               </div>
             </div>
           ))}
 
           {busy && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-3)' }}>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span className="text-[12.5px]">Thinking…</span>
+            <div className="flex justify-start">
+               <div className="bg-card border p-4 rounded-2xl rounded-tl-none shadow-sm flex items-center gap-3">
+                  <div className="flex gap-1">
+                     <span className="w-1.5 h-1.5 bg-muted-foreground/40 rounded-full animate-bounce" />
+                     <span className="w-1.5 h-1.5 bg-muted-foreground/40 rounded-full animate-bounce [animation-delay:0.2s]" />
+                     <span className="w-1.5 h-1.5 bg-muted-foreground/40 rounded-full animate-bounce [animation-delay:0.4s]" />
+                  </div>
+               </div>
             </div>
           )}
           <div ref={endRef} />
         </div>
 
-        <div style={{ padding: '12px 16px', borderTop: '1px solid var(--border)', display: 'flex', gap: '10px' }}>
-          <textarea
-            rows={1}
-            className="input-field"
-            placeholder="Ask something a customer might ask…"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault()
-                send()
-              }
-            }}
-            style={{ flex: 1, resize: 'none', fontFamily: 'inherit', maxHeight: '110px' }}
-          />
-          <button
-            onClick={send}
-            disabled={!input.trim() || busy}
-            style={{
-              width: 42,
-              height: 42,
-              borderRadius: '10px',
-              border: 'none',
-              background: input.trim() && !busy ? 'var(--teal-600)' : 'var(--border)',
-              cursor: input.trim() && !busy ? 'pointer' : 'default',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            {busy ? (
-              <Loader2 className="w-4 h-4 animate-spin" style={{ color: 'white' }} />
-            ) : (
-              <Send className="w-4 h-4" style={{ color: 'white' }} />
-            )}
-          </button>
+        {/* Input */}
+        <div className="p-4 border-t bg-card">
+           <div className="relative flex items-end gap-2 max-w-4xl mx-auto">
+              <textarea
+                rows={1}
+                className="input-field min-h-[50px] max-h-[150px] resize-none pr-12 py-3"
+                placeholder="Type your test message..."
+                value={input}
+                onChange={(e) => {
+                  setInput(e.target.value)
+                  e.target.style.height = 'inherit'
+                  e.target.style.height = `${e.target.scrollHeight}px`
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault()
+                    send()
+                  }
+                }}
+              />
+              <button
+                onClick={send}
+                disabled={!input.trim() || busy}
+                className="absolute right-2 bottom-2 w-9 h-9 flex items-center justify-center bg-primary text-primary-foreground rounded-lg disabled:opacity-50 transition-all hover:scale-105 active:scale-95 shadow-sm"
+              >
+                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+              </button>
+           </div>
+           <p className="text-[10px] text-center text-muted-foreground mt-2 uppercase tracking-widest font-medium">Shift + Enter for new line</p>
         </div>
       </div>
 
-      {/* Session overrides */}
-      <div className="card-surface p-4" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        <div className="text-[12px] font-bold" style={{ color: 'var(--text-2)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-          Session overrides
-        </div>
+      {/* Side Settings */}
+      <div className="space-y-6">
+         <div className="bg-card border rounded-xl shadow-sm overflow-hidden">
+            <div className="p-4 border-b bg-muted/20">
+               <h3 className="text-xs font-bold uppercase tracking-wider flex items-center gap-2">
+                  <Settings2 className="w-3.5 h-3.5" /> Overrides
+               </h3>
+            </div>
+            <div className="p-4 space-y-6">
+               <SideToggle
+                 label="Auto-reply"
+                 hint="Simulate production handoff logic."
+                 value={autoReplyMode}
+                 onChange={setAutoReplyMode}
+               />
+               <SideToggle 
+                 label="Knowledge base" 
+                 hint="Enable RAG retrieval." 
+                 value={useKb} 
+                 onChange={setUseKb} 
+               />
 
-        <SideToggle
-          label="Auto-reply mode"
-          hint="Includes the handoff protocol, exactly like WhatsApp."
-          value={autoReplyMode}
-          onChange={setAutoReplyMode}
-        />
-        <SideToggle label="Use knowledge base" hint="Retrieve your documents before answering." value={useKb} onChange={setUseKb} />
+               <div className="h-px bg-border" />
 
-        <div>
-          <label className="text-[11.5px] font-semibold" style={{ color: 'var(--text-2)', display: 'block', marginBottom: '4px' }}>
-            Model override
-          </label>
-          <input
-            className="input-field"
-            placeholder={config.model}
-            value={modelOverride}
-            onChange={(e) => setModelOverride(e.target.value)}
-          />
-        </div>
+               <div className="space-y-2">
+                 <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Model</label>
+                 <input
+                   className="input-field h-8 text-xs bg-muted/30"
+                   placeholder={config.model}
+                   value={modelOverride}
+                   onChange={(e) => setModelOverride(e.target.value)}
+                 />
+               </div>
 
-        <div>
-          <label className="text-[11.5px] font-semibold" style={{ color: 'var(--text-2)', display: 'block', marginBottom: '4px' }}>
-            Temperature override
-          </label>
-          <input
-            className="input-field"
-            type="number"
-            min={0}
-            max={2}
-            step={0.1}
-            placeholder={String(config.temperature)}
-            value={tempOverride}
-            onChange={(e) => setTempOverride(e.target.value === '' ? '' : Number(e.target.value))}
-          />
-        </div>
-
-        <div className="text-[11px]" style={{ color: 'var(--text-4)', lineHeight: 1.6 }}>
-          Overrides are not saved. Change the defaults in Setup.
-        </div>
+               <div className="space-y-2">
+                 <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Creativity</label>
+                 <input
+                   className="input-field h-8 text-xs bg-muted/30"
+                   type="number"
+                   min={0}
+                   max={2}
+                   step={0.1}
+                   placeholder={String(config.temperature)}
+                   value={tempOverride}
+                   onChange={(e) => setTempOverride(e.target.value === '' ? '' : Number(e.target.value))}
+                 />
+               </div>
+            </div>
+            <div className="p-4 bg-muted/10 border-t">
+               <p className="text-[10px] text-muted-foreground italic leading-relaxed">
+                  These settings only affect the current testing session and are not saved to your profile.
+               </p>
+            </div>
+         </div>
       </div>
     </div>
   )
@@ -286,44 +269,26 @@ function SideToggle({
   onChange: (v: boolean) => void
 }) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
-      <div style={{ flex: 1 }}>
-        <div className="text-[12px] font-semibold" style={{ color: 'var(--text-1)' }}>
-          {label}
-        </div>
-        <div className="text-[10.5px]" style={{ color: 'var(--text-3)', lineHeight: 1.5 }}>
-          {hint}
-        </div>
+    <div className="flex items-start justify-between gap-4">
+      <div className="flex-1 space-y-1">
+        <p className="text-xs font-semibold leading-none">{label}</p>
+        <p className="text-[10px] text-muted-foreground leading-tight">{hint}</p>
       </div>
       <button
         type="button"
         role="switch"
         aria-checked={value}
         onClick={() => onChange(!value)}
-        style={{
-          width: 36,
-          height: 20,
-          borderRadius: 10,
-          border: 'none',
-          padding: 0,
-          background: value ? 'var(--teal-600)' : '#cbd5e1',
-          cursor: 'pointer',
-          position: 'relative',
-          flexShrink: 0,
-          marginTop: '2px',
-        }}
+        className={cn(
+          "relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none bg-muted",
+          value && "bg-primary"
+        )}
       >
         <span
-          style={{
-            position: 'absolute',
-            top: 2,
-            left: value ? 18 : 2,
-            width: 16,
-            height: 16,
-            borderRadius: '50%',
-            background: 'white',
-            transition: 'left 0.2s',
-          }}
+          className={cn(
+            "pointer-events-none inline-block h-4 w-4 transform rounded-full bg-background shadow ring-0 transition duration-200 ease-in-out",
+            value ? "translate-x-4" : "translate-x-0"
+          )}
         />
       </button>
     </div>

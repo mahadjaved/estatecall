@@ -9,6 +9,7 @@ import AiPlayground from './ai-playground'
 import AiKnowledge from './ai-knowledge'
 import AiUsage from './ai-usage'
 import type { AiProviderMeta, PublicAiConfig } from './ai-types'
+import { cn } from '@/lib/utils'
 
 type Tab = 'setup' | 'playground' | 'knowledge' | 'usage' | 'agents'
 
@@ -54,47 +55,26 @@ export default function AgentsPage() {
   }, [load])
 
   return (
-    <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="animate-fade-in">
-      <div style={{ marginBottom: '18px' }}>
-        <h1 className="text-xl font-bold" style={{ color: 'var(--text-1)' }}>
-          AI Agent
-        </h1>
-        <p className="text-sm mt-0.5" style={{ color: 'var(--text-3)' }}>
-          Configure the assistant that answers your customers, ground it in your own content, and watch what it costs.
-        </p>
+    <div className="max-w-6xl mx-auto space-y-8 animate-in fade-in duration-500 pb-20">
+      <div className="flex flex-col gap-1">
+        <h1 className="text-3xl font-bold tracking-tight">AI Agent</h1>
+        <p className="text-muted-foreground">Configure, train, and monitor your AI calling agents.</p>
       </div>
 
       {/* Tabs */}
-      <div
-        style={{
-          display: 'flex',
-          gap: '2px',
-          borderBottom: '1px solid var(--border)',
-          marginBottom: '20px',
-          overflowX: 'auto',
-        }}
-      >
+      <div className="flex items-center gap-1 border-b overflow-x-auto no-scrollbar">
         {TABS.map(({ id, label, icon: Icon }) => {
           const active = tab === id
           return (
             <button
               key={id}
               onClick={() => setTab(id)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '7px',
-                padding: '10px 16px',
-                border: 'none',
-                background: 'transparent',
-                borderBottom: `2px solid ${active ? 'var(--teal-600)' : 'transparent'}`,
-                color: active ? 'var(--teal-600)' : 'var(--text-3)',
-                fontSize: '13px',
-                fontWeight: active ? 700 : 500,
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                marginBottom: '-1px',
-              }}
+              className={cn(
+                "flex items-center gap-2 px-4 py-3 text-sm font-medium transition-all relative border-b-2 -mb-[2px]",
+                active 
+                  ? "border-primary text-primary" 
+                  : "border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50"
+              )}
             >
               <Icon className="w-4 h-4" />
               {label}
@@ -103,35 +83,33 @@ export default function AgentsPage() {
         })}
       </div>
 
-      {loading ? (
-        <div style={{ display: 'flex', justifyContent: 'center', padding: '60px' }}>
-          <Loader2 className="w-6 h-6 animate-spin" style={{ color: 'var(--teal-600)' }} />
-        </div>
-      ) : error && tab !== 'agents' ? (
-        <div
-          style={{
-            padding: '16px',
-            borderRadius: '12px',
-            background: '#fffbeb',
-            border: '1px solid #fde68a',
-            color: '#92400e',
-            fontSize: '13px',
-            maxWidth: '620px',
-            lineHeight: 1.6,
-          }}
-        >
-          {error}
-          {error.includes('business') && ' Create your business in Settings first.'}
-        </div>
-      ) : (
-        <>
-          {tab === 'setup' && config && <AiSetup config={config} providers={providers} onSaved={setConfig} />}
-          {tab === 'playground' && config && <AiPlayground config={config} />}
-          {tab === 'knowledge' && <AiKnowledge />}
-          {tab === 'usage' && <AiUsage />}
-          {tab === 'agents' && <AgentsList />}
-        </>
-      )}
-    </motion.div>
+      <div className="mt-6">
+        {loading ? (
+          <div className="flex flex-col items-center justify-center py-24 gap-4">
+            <Loader2 className="w-8 h-8 animate-spin text-primary" />
+            <p className="text-sm text-muted-foreground">Loading AI configuration...</p>
+          </div>
+        ) : error && tab !== 'agents' ? (
+          <div className="p-4 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-sm max-w-2xl">
+            {error}
+            {error.includes('business') && ' Please create your business in Settings first.'}
+          </div>
+        ) : (
+          <motion.div
+            key={tab}
+            initial={{ opacity: 0, x: 10 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -10 }}
+            transition={{ duration: 0.2 }}
+          >
+            {tab === 'setup' && config && <AiSetup config={config} providers={providers} onSaved={setConfig} />}
+            {tab === 'playground' && config && <AiPlayground config={config} />}
+            {tab === 'knowledge' && <AiKnowledge />}
+            {tab === 'usage' && <AiUsage />}
+            {tab === 'agents' && <AgentsList />}
+          </motion.div>
+        )}
+      </div>
+    </div>
   )
 }

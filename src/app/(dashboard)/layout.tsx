@@ -22,12 +22,14 @@ export default async function DashboardLayout({
   }
 
   return (
-    <div className="flex h-screen overflow-hidden" style={{ background: 'var(--bg-page)' }}>
+    <div className="flex h-screen overflow-hidden bg-background">
       <DashboardSidebar user={user} />
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
         <DashboardHeader />
-        <main className="flex-1 overflow-y-auto p-4 lg:p-6">
-          {children}
+        <main className="flex-1 overflow-y-auto">
+          <div className="container mx-auto p-4 lg:p-8">
+            {children}
+          </div>
         </main>
       </div>
       <FloatingNotifications />

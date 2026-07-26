@@ -36,6 +36,7 @@ import {
   isOutgoing,
 } from './ui'
 import type { Conversation, InboxFilter, Message, PublicConfig, Tag } from './types'
+import { cn } from '@/lib/utils'
 
 export default function WhatsAppPage() {
   const [config, setConfig] = useState<PublicConfig | null>(null)
@@ -68,10 +69,6 @@ export default function WhatsAppPage() {
   const activeIdRef = useRef<string | null>(null)
   activeIdRef.current = activeId
 
-  /* ---------------------------------------------------------------- */
-  /* Data loading                                                      */
-  /* ---------------------------------------------------------------- */
-
   const loadConfig = useCallback(async () => {
     try {
       const res = await fetch('/api/whatsapp/config')
@@ -79,9 +76,7 @@ export default function WhatsAppPage() {
         const data = await res.json()
         setConfig(data.config as PublicConfig)
       }
-    } catch {
-      /* handled by the banner below */
-    }
+    } catch {}
   }, [])
 
   const loadConversations = useCallback(async () => {
@@ -91,9 +86,7 @@ export default function WhatsAppPage() {
         const data = await res.json()
         setConversations((data.conversations || []) as Conversation[])
       }
-    } catch {
-      /* keep previous list */
-    }
+    } catch {}
   }, [])
 
   const loadThread = useCallback(async (contactId: string) => {
@@ -115,9 +108,7 @@ export default function WhatsAppPage() {
     try {
       const res = await fetch('/api/crm/tags')
       if (res.ok) setAllTags((await res.json()).tags || [])
-    } catch {
-      /* tags are optional chrome */
-    }
+    } catch {}
   }, [])
 
   useEffect(() => {
@@ -132,7 +123,6 @@ export default function WhatsAppPage() {
     else setMessages([])
   }, [activeId, loadThread])
 
-  /* Realtime: new messages + contact changes stream straight into the UI. */
   useEffect(() => {
     const businessId = config?.business_id
     if (!businessId) return
@@ -172,7 +162,6 @@ export default function WhatsAppPage() {
     }
   }, [config?.business_id, loadConversations])
 
-  /* Polling safety net for deployments without Supabase realtime enabled. */
   useEffect(() => {
     const timer = setInterval(() => {
       loadConversations()
@@ -196,20 +185,13 @@ export default function WhatsAppPage() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
 
-  /* ---------------------------------------------------------------- */
-  /* Actions                                                           */
-  /* ---------------------------------------------------------------- */
-
   const active = useMemo(() => conversations.find((c) => c.id === activeId) || null, [conversations, activeId])
 
   const filtered = useMemo(() => {
     let list = conversations
-
     if (filter === 'unread') list = list.filter((c) => c.unread_count > 0)
     else if (filter !== 'all') list = list.filter((c) => (c.status || 'open') === filter)
-
     if (tagFilter) list = list.filter((c) => (c.tags || []).some((t) => t.id === tagFilter))
-
     const q = search.trim().toLowerCase()
     if (q) {
       const digits = q.replace(/\D/g, '')
@@ -226,11 +208,9 @@ export default function WhatsAppPage() {
   const sendMessage = async () => {
     const content = draft.trim()
     if (!content || !activeId || sending) return
-
     setSending(true)
     setSendError(null)
     setDraft('')
-
     const optimistic: Message = {
       id: `pending-${Date.now()}`,
       contact_id: activeId,
@@ -245,7 +225,6 @@ export default function WhatsAppPage() {
       timestamp: new Date().toISOString(),
     }
     setMessages((prev) => [...prev, optimistic])
-
     try {
       const res = await fetch('/api/whatsapp/send', {
         method: 'POST',
@@ -253,7 +232,6 @@ export default function WhatsAppPage() {
         body: JSON.stringify({ contactId: activeId, content }),
       })
       const data = await res.json()
-
       setMessages((prev) => {
         const withoutOptimistic = prev.filter((m) => m.id !== optimistic.id)
         const stored = (data.messages || []) as Message[]
@@ -263,15 +241,13 @@ export default function WhatsAppPage() {
         const seen = new Set(withoutOptimistic.map((m) => m.id))
         return [...withoutOptimistic, ...stored.filter((m) => !seen.has(m.id))]
       })
-
       if (!res.ok) setSendError(data.error || 'Failed to send message')
     } catch {
       setMessages((prev) =>
         prev.map((m) => (m.id === optimistic.id ? { ...m, status: 'failed', error_message: 'Network error' } : m))
       )
-      setSendError('Network error — message not sent')
+      setSendError('Network error')
     }
-
     setSending(false)
     loadConversations()
   }
@@ -303,10 +279,9 @@ export default function WhatsAppPage() {
     const phone = composePhone.replace(/\D/g, '')
     const text = composeText.trim()
     if (phone.length < 8 || !text) {
-      setComposeError('Enter a full phone number with country code and a message.')
+      setComposeError('Enter a full phone number and a message.')
       return
     }
-
     setComposeBusy(true)
     setComposeError(null)
     try {
@@ -316,9 +291,8 @@ export default function WhatsAppPage() {
         body: JSON.stringify({ to: phone, content: text }),
       })
       const data = await res.json()
-      if (!res.ok) {
-        setComposeError(data.error || 'Failed to send')
-      } else {
+      if (!res.ok) setComposeError(data.error || 'Failed to send')
+      else {
         setComposeOpen(false)
         setComposePhone('')
         setComposeText('')
@@ -331,14 +305,10 @@ export default function WhatsAppPage() {
     setComposeBusy(false)
   }
 
-  /* ---------------------------------------------------------------- */
-  /* Render                                                            */
-  /* ---------------------------------------------------------------- */
-
   if (loading) {
     return (
-      <div style={{ height: 'calc(100vh - 8rem)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <Loader2 className="w-6 h-6 animate-spin" style={{ color: WA.green }} />
+      <div className="h-[calc(100vh-12rem)] flex items-center justify-center">
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
       </div>
     )
   }
@@ -351,323 +321,109 @@ export default function WhatsAppPage() {
   const groups = groupByDay(messages)
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      style={{ height: 'calc(100vh - 8rem)', display: 'flex', flexDirection: 'column', gap: '12px' }}
-    >
+    <div className="h-[calc(100vh-10rem)] flex flex-col gap-4 animate-in fade-in duration-500">
       {notConnected && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '10px',
-            padding: '10px 14px',
-            borderRadius: '10px',
-            background: '#fffbeb',
-            border: '1px solid #fde68a',
-          }}
-        >
-          <AlertTriangle className="w-4 h-4 shrink-0" style={{ color: '#b45309' }} />
-          <span className="text-[12.5px]" style={{ color: '#92400e', flex: 1 }}>
-            {config?.last_error
-              ? `WhatsApp error: ${config.last_error}`
-              : !config?.has_access_token || !config?.phone_number_id
-                ? 'WhatsApp is not connected yet. Add your Meta Phone Number ID and access token to start sending and receiving messages.'
-                : !config?.is_active
-                  ? 'The WhatsApp channel is switched off. Turn it on in settings to receive messages.'
-                  : 'WhatsApp connection needs attention.'}
-          </span>
-          <button
-            onClick={() => setShowSettings(true)}
-            style={{
-              padding: '6px 12px',
-              borderRadius: '7px',
-              border: 'none',
-              background: '#b45309',
-              color: 'white',
-              fontSize: '12px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              flexShrink: 0,
-            }}
-          >
-            Open settings
+        <div className="bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-900/30 p-4 rounded-xl flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+             <AlertTriangle className="w-5 h-5 text-amber-600" />
+             <p className="text-sm text-amber-800 dark:text-amber-400 font-medium">
+                {config?.last_error ? `WhatsApp Error: ${config.last_error}` : "WhatsApp is not fully configured. Connect your Meta account to enable messaging."}
+             </p>
+          </div>
+          <button onClick={() => setShowSettings(true)} className="btn-primary h-8 px-4 text-xs bg-amber-600 hover:bg-amber-700">
+             Configure
           </button>
         </div>
       )}
 
-      <div
-        style={{
-          flex: 1,
-          display: 'flex',
-          minHeight: 0,
-          borderRadius: '12px',
-          overflow: 'hidden',
-          border: '1px solid var(--border)',
-          boxShadow: '0 1px 3px rgba(11,20,26,0.08)',
-        }}
-      >
+      <div className="flex-1 min-h-0 bg-card border rounded-2xl shadow-sm flex overflow-hidden">
         {/* Sidebar */}
-        <div
-          style={{
-            width: '360px',
-            minWidth: '300px',
-            display: 'flex',
-            flexDirection: 'column',
-            background: 'white',
-            borderRight: `1px solid ${WA.border}`,
-          }}
-        >
-          <div
-            style={{
-              padding: '10px 16px',
-              background: WA.panel,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              minHeight: '60px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-              <MessageCircle className="w-5 h-5 shrink-0" style={{ color: WA.icon }} />
-              <div style={{ minWidth: 0 }}>
-                <div className="text-[15px] font-bold" style={{ color: WA.textPrimary }}>
-                  WhatsApp
+        <div className="w-80 lg:w-96 border-r flex flex-col bg-background">
+          <div className="p-4 border-b bg-muted/20 flex items-center justify-between">
+             <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-emerald-500/10 flex items-center justify-center">
+                   <MessageCircle className="w-6 h-6 text-emerald-500" />
                 </div>
-                <div
-                  className="text-[11px]"
-                  style={{ color: WA.textSecondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                >
-                  {config?.display_phone_number || 'Not connected'}
+                <div>
+                   <h2 className="text-sm font-bold">Inbox</h2>
+                   <div className="flex items-center gap-1.5 mt-0.5">
+                      <span className={cn("w-2 h-2 rounded-full", config?.connection_status === 'connected' ? "bg-emerald-500" : "bg-red-500")} />
+                      <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-tight">
+                         {config?.connection_status === 'connected' ? 'Live' : 'Offline'}
+                      </span>
+                   </div>
                 </div>
-              </div>
-              <span
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: '50%',
-                  background: config?.connection_status === 'connected' ? WA.green : '#ef4444',
-                  flexShrink: 0,
-                }}
-              />
-            </div>
-            <div style={{ display: 'flex', gap: '2px' }}>
-              <IconButton title="New chat" onClick={() => setComposeOpen(true)}>
-                <MessageSquarePlus className="w-5 h-5" style={{ color: WA.icon }} />
-              </IconButton>
-              <IconButton title="Refresh" onClick={loadConversations}>
-                <RefreshCw className="w-4 h-4" style={{ color: WA.icon }} />
-              </IconButton>
-              <IconButton title="Settings" onClick={() => setShowSettings(true)}>
-                <Settings className="w-5 h-5" style={{ color: WA.icon }} />
-              </IconButton>
-            </div>
+             </div>
+             <div className="flex items-center gap-1">
+                <button onClick={() => setComposeOpen(true)} className="p-2 hover:bg-muted rounded-full transition-colors" title="New Chat">
+                   <MessageSquarePlus className="w-5 h-5 text-muted-foreground" />
+                </button>
+                <button onClick={() => setShowSettings(true)} className="p-2 hover:bg-muted rounded-full transition-colors" title="Settings">
+                   <Settings className="w-5 h-5 text-muted-foreground" />
+                </button>
+             </div>
           </div>
 
-          <div style={{ padding: '8px 12px', borderBottom: `1px solid ${WA.border}` }}>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-                padding: '0 12px',
-                height: '36px',
-                borderRadius: '8px',
-                background: WA.panel,
-              }}
-            >
-              <Search className="w-4 h-4 shrink-0" style={{ color: WA.icon }} />
-              <input
-                placeholder="Search name or number"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                style={{
-                  flex: 1,
-                  border: 'none',
-                  outline: 'none',
-                  background: 'transparent',
-                  fontSize: '13.5px',
-                  color: WA.textPrimary,
-                }}
-              />
-            </div>
-
-            {/* Status filters */}
-            <div style={{ display: 'flex', gap: '5px', marginTop: '8px', flexWrap: 'wrap' }}>
-              {(['all', 'unread', 'open', 'pending', 'closed'] as InboxFilter[]).map((f) => {
-                const active = filter === f
-                const count =
-                  f === 'unread'
-                    ? conversations.filter((c) => c.unread_count > 0).length
-                    : f === 'all'
-                      ? conversations.length
-                      : conversations.filter((c) => (c.status || 'open') === f).length
-                return (
+          <div className="p-3 border-b space-y-3">
+             <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <input 
+                  className="w-full bg-muted/50 border rounded-lg h-9 pl-10 text-xs focus:ring-1 focus:ring-primary outline-none"
+                  placeholder="Search chats..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+             </div>
+             <div className="flex gap-1 overflow-x-auto pb-1 no-scrollbar">
+                {(['all', 'unread', 'open', 'pending', 'closed'] as InboxFilter[]).map((f) => (
                   <button
                     key={f}
                     onClick={() => setFilter(f)}
-                    style={{
-                      padding: '3px 10px',
-                      borderRadius: '999px',
-                      border: `1px solid ${active ? WA.green : WA.border}`,
-                      background: active ? WA.green : 'transparent',
-                      color: active ? 'white' : WA.textSecondary,
-                      fontSize: '11.5px',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      textTransform: 'capitalize',
-                    }}
+                    className={cn(
+                      "px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-colors whitespace-nowrap",
+                      filter === f ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/80"
+                    )}
                   >
                     {f}
-                    {count > 0 && <span style={{ opacity: 0.75 }}> {count}</span>}
                   </button>
-                )
-              })}
-            </div>
-
-            {/* Tag filters */}
-            {allTags.length > 0 && (
-              <div style={{ display: 'flex', gap: '5px', marginTop: '6px', flexWrap: 'wrap' }}>
-                {allTags.map((tag) => {
-                  const active = tagFilter === tag.id
-                  return (
-                    <button
-                      key={tag.id}
-                      onClick={() => setTagFilter(active ? null : tag.id)}
-                      style={{
-                        padding: '2px 9px',
-                        borderRadius: '999px',
-                        border: `1px solid ${tag.color}`,
-                        background: active ? tag.color : `${tag.color}14`,
-                        color: active ? 'white' : tag.color,
-                        fontSize: '11px',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {tag.name}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
+                ))}
+             </div>
           </div>
 
-          <div style={{ flex: 1, overflowY: 'auto' }}>
+          <div className="flex-1 overflow-y-auto divide-y">
             {filtered.length === 0 ? (
-              <div style={{ padding: '48px 24px', textAlign: 'center' }}>
-                <MessageCircle className="w-10 h-10 mx-auto" style={{ color: '#d1d7db' }} />
-                <p className="text-[13px]" style={{ color: WA.textSecondary, marginTop: '12px', lineHeight: 1.6 }}>
-                  {search
-                    ? 'No conversations match your search.'
-                    : 'No conversations yet. Once someone messages your WhatsApp number, the chat appears here.'}
-                </p>
+              <div className="p-12 text-center flex flex-col items-center">
+                 <MessageCircle className="w-12 h-12 text-muted/20 mb-4" />
+                 <p className="text-xs text-muted-foreground">No conversations found</p>
               </div>
             ) : (
               filtered.map((conversation) => {
                 const selected = conversation.id === activeId
-                const preview = conversation.last_message
                 return (
                   <button
                     key={conversation.id}
                     onClick={() => setActiveId(conversation.id)}
-                    style={{
-                      width: '100%',
-                      display: 'flex',
-                      gap: '13px',
-                      alignItems: 'center',
-                      padding: '10px 14px',
-                      border: 'none',
-                      borderBottom: `1px solid ${WA.border}`,
-                      background: selected ? '#f0f2f5' : 'white',
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                    }}
+                    className={cn(
+                      "w-full p-4 flex gap-3 text-left transition-colors",
+                      selected ? "bg-muted/50 border-l-4 border-l-primary" : "hover:bg-muted/20 border-l-4 border-l-transparent"
+                    )}
                   >
-                    <Avatar name={conversation.name} phone={conversation.phone_number} />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', alignItems: 'baseline' }}>
-                        <span
-                          style={{
-                            fontSize: '15px',
-                            color: WA.textPrimary,
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {conversation.name || formatPhone(conversation.phone_number)}
-                        </span>
-                        <span
-                          style={{
-                            fontSize: '11.5px',
-                            color: conversation.unread_count > 0 ? WA.green : WA.textSecondary,
-                            flexShrink: 0,
-                          }}
-                        >
-                          {conversationTime(preview?.timestamp || conversation.last_message_at)}
-                        </span>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', alignItems: 'center', marginTop: '2px' }}>
-                        <span
-                          style={{
-                            fontSize: '13px',
-                            color: WA.textSecondary,
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            minWidth: 0,
-                          }}
-                        >
-                          {preview && isOutgoing(preview.sender) && <MessageTicks status={preview.status} />}
-                          {preview?.content || 'No messages yet'}
-                        </span>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-                          {(conversation.tags || []).slice(0, 2).map((tag) => (
-                            <span
-                              key={tag.id}
-                              title={tag.name}
-                              style={{
-                                width: 8,
-                                height: 8,
-                                borderRadius: '50%',
-                                background: tag.color,
-                                flexShrink: 0,
-                              }}
-                            />
-                          ))}
-                          {conversation.status === 'closed' && (
-                            <span style={{ fontSize: '10px', color: WA.textSecondary, fontWeight: 600 }}>Closed</span>
-                          )}
-                          {conversation.status === 'pending' && (
-                            <span style={{ fontSize: '10px', color: '#b45309', fontWeight: 600 }}>Pending</span>
-                          )}
-                          {conversation.bot_status === 'paused' && <BotOff className="w-3.5 h-3.5" style={{ color: '#f59e0b' }} />}
+                    <Avatar name={conversation.name} phone={conversation.phone_number} size={44} />
+                    <div className="flex-1 min-w-0">
+                       <div className="flex justify-between items-baseline mb-0.5">
+                          <span className="text-sm font-bold truncate">{conversation.name || formatPhone(conversation.phone_number)}</span>
+                          <span className="text-[10px] text-muted-foreground">{conversationTime(conversation.last_message_at)}</span>
+                       </div>
+                       <div className="flex justify-between items-center gap-2">
+                          <p className="text-xs text-muted-foreground truncate flex-1">
+                             {conversation.last_message?.content || "No messages yet"}
+                          </p>
                           {conversation.unread_count > 0 && (
-                            <span
-                              style={{
-                                minWidth: 20,
-                                height: 20,
-                                borderRadius: 10,
-                                background: WA.green,
-                                color: 'white',
-                                fontSize: '11px',
-                                fontWeight: 700,
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                padding: '0 6px',
-                              }}
-                            >
-                              {conversation.unread_count}
+                            <span className="bg-emerald-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center">
+                               {conversation.unread_count}
                             </span>
                           )}
-                        </span>
-                      </div>
+                       </div>
                     </div>
                   </button>
                 )
@@ -676,414 +432,163 @@ export default function WhatsAppPage() {
           </div>
         </div>
 
-        {/* Thread */}
-        <div
-          style={{
-            flex: 1,
-            display: 'flex',
-            flexDirection: 'column',
-            minWidth: 0,
-            background: WA.chatBg,
-            backgroundImage: CHAT_BACKGROUND,
-          }}
-        >
+        {/* Chat Area */}
+        <div className="flex-1 flex flex-col min-w-0 bg-zinc-50 dark:bg-zinc-900/50 relative">
           {!active ? (
-            <div
-              style={{
-                flex: 1,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '18px',
-                background: '#f7f8fa',
-                borderBottom: `6px solid ${WA.green}`,
-                padding: '24px',
-              }}
-            >
-              <div
-                style={{
-                  width: 90,
-                  height: 90,
-                  borderRadius: '50%',
-                  background: '#dfe5e7',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <MessageCircle className="w-11 h-11" style={{ color: '#cfd4d6' }} />
-              </div>
-              <div style={{ textAlign: 'center', maxWidth: '460px' }}>
-                <p className="text-[28px] font-light" style={{ color: '#41525d', marginBottom: '10px' }}>
-                  WhatsApp Web
-                </p>
-                <p className="text-[13.5px]" style={{ color: WA.textSecondary, lineHeight: 1.7 }}>
-                  Messages sent to your WhatsApp Business number land here in real time. The AI assistant replies
-                  automatically — pause it on any chat to take over yourself.
-                </p>
-              </div>
+            <div className="flex-1 flex flex-col items-center justify-center p-12 text-center space-y-6">
+               <div className="w-24 h-24 rounded-full bg-muted flex items-center justify-center">
+                  <MessageCircle className="w-12 h-12 text-muted-foreground/30" />
+               </div>
+               <div className="max-w-xs">
+                  <h3 className="text-xl font-bold">Select a conversation</h3>
+                  <p className="text-sm text-muted-foreground mt-2 leading-relaxed">
+                     Your WhatsApp Business messages will appear here. Choose a contact to start chatting.
+                  </p>
+               </div>
             </div>
           ) : (
             <>
-              {/* Thread header */}
-              <div
-                style={{
-                  padding: '9px 16px',
-                  background: WA.panel,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '12px',
-                  minHeight: '60px',
-                  borderBottom: `1px solid ${WA.border}`,
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-                  <IconButton title="Back" onClick={() => setActiveId(null)}>
-                    <ArrowLeft className="w-5 h-5" style={{ color: WA.icon }} />
-                  </IconButton>
-                  <Avatar name={active.name} phone={active.phone_number} size={40} />
-                  <div style={{ minWidth: 0 }}>
-                    <div
-                      style={{
-                        fontSize: '16px',
-                        color: WA.textPrimary,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {active.name || formatPhone(active.phone_number)}
+              {/* Chat Header */}
+              <div className="p-4 border-b bg-card flex items-center justify-between gap-4">
+                 <div className="flex items-center gap-3 min-w-0">
+                    <button onClick={() => setActiveId(null)} className="lg:hidden p-2 hover:bg-muted rounded-full">
+                       <ArrowLeft className="w-5 h-5" />
+                    </button>
+                    <Avatar name={active.name} phone={active.phone_number} size={40} />
+                    <div className="min-w-0">
+                       <h3 className="text-sm font-bold truncate">{active.name || formatPhone(active.phone_number)}</h3>
+                       <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                          <span className={cn("w-1.5 h-1.5 rounded-full", active.bot_status === 'active' ? "bg-emerald-500" : "bg-amber-500")} />
+                          {active.bot_status === 'active' ? "AI Agent active" : "Manual mode"}
+                       </div>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                      <Phone className="w-3 h-3" style={{ color: WA.textSecondary }} />
-                      <span style={{ fontSize: '12px', color: WA.textSecondary }}>{formatPhone(active.phone_number)}</span>
-                    </div>
-                  </div>
-                </div>
+                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
-                  <select
-                    value={active.status || 'open'}
-                    onChange={(e) => setStatus(active, e.target.value as 'open' | 'pending' | 'closed')}
-                    title="Conversation status"
-                    style={{
-                      padding: '5px 8px',
-                      borderRadius: '7px',
-                      border: `1px solid ${WA.border}`,
-                      background: 'white',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: WA.textPrimary,
-                      cursor: 'pointer',
-                      outline: 'none',
-                    }}
-                  >
-                    <option value="open">Open</option>
-                    <option value="pending">Pending</option>
-                    <option value="closed">Closed</option>
-                  </select>
-                  {active.bot_status === 'active' ? (
-                    <Bot className="w-4 h-4" style={{ color: WA.green }} />
-                  ) : (
-                    <BotOff className="w-4 h-4" style={{ color: '#f59e0b' }} />
-                  )}
-                  <span className="text-[12px]" style={{ color: WA.textSecondary, whiteSpace: 'nowrap' }}>
-                    {active.bot_status === 'active' ? 'AI replying' : 'You are replying'}
-                  </span>
-                  <Switch size="sm" checked={active.bot_status === 'active'} onChange={() => toggleBot(active)} />
-                  <IconButton title={sidebarOpen ? 'Hide contact details' : 'Show contact details'} onClick={() => setSidebarOpen((v) => !v)}>
-                    <PanelRight className="w-5 h-5" style={{ color: sidebarOpen ? WA.green : WA.icon }} />
-                  </IconButton>
-                </div>
+                 <div className="flex items-center gap-3">
+                    <div className="hidden md:flex items-center gap-2 bg-muted/50 rounded-lg px-2 py-1 border">
+                       <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground px-1">AI Agent</span>
+                       <Switch size="sm" checked={active.bot_status === 'active'} onChange={() => toggleBot(active)} />
+                    </div>
+                    <button onClick={() => setSidebarOpen(!sidebarOpen)} className={cn("p-2 rounded-lg transition-colors", sidebarOpen ? "bg-primary/10 text-primary" : "hover:bg-muted text-muted-foreground")}>
+                       <PanelRight className="w-5 h-5" />
+                    </button>
+                 </div>
               </div>
 
-              {/* Messages */}
-              <div style={{ flex: 1, overflowY: 'auto', padding: '18px 6% 8px', minHeight: 0 }}>
-                {loadingThread ? (
-                  <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <Loader2 className="w-6 h-6 animate-spin" style={{ color: WA.icon }} />
-                  </div>
-                ) : messages.length === 0 ? (
-                  <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <div
-                      style={{
-                        padding: '10px 16px',
-                        background: '#ffeecd',
-                        borderRadius: '8px',
-                        fontSize: '12.5px',
-                        color: '#54656f',
-                        textAlign: 'center',
-                        maxWidth: '420px',
-                        lineHeight: 1.6,
-                      }}
-                    >
-                      No messages yet in this conversation.
-                    </div>
-                  </div>
-                ) : (
-                  groups.map((group) => (
-                    <div key={group.key}>
-                      <div style={{ display: 'flex', justifyContent: 'center', margin: '14px 0' }}>
-                        <span
-                          style={{
-                            padding: '5px 12px',
-                            background: '#ffffff',
-                            borderRadius: '7px',
-                            fontSize: '11.5px',
-                            fontWeight: 500,
-                            color: WA.textSecondary,
-                            boxShadow: '0 1px 0.5px rgba(11,20,26,0.13)',
-                          }}
-                        >
-                          {group.label}
-                        </span>
-                      </div>
-                      {group.messages.map((message) => (
-                        <Bubble key={message.id} message={message} />
-                      ))}
-                    </div>
-                  ))
-                )}
-                <div ref={bottomRef} />
+              {/* Messages Area */}
+              <div className="flex-1 overflow-y-auto p-6 space-y-8 no-scrollbar" style={{ backgroundImage: CHAT_BACKGROUND }}>
+                 {loadingThread ? (
+                   <div className="h-full flex items-center justify-center">
+                      <Loader2 className="w-8 h-8 animate-spin text-muted-foreground/20" />
+                   </div>
+                 ) : (
+                   groups.map((group) => (
+                     <div key={group.key} className="space-y-4">
+                        <div className="flex justify-center">
+                           <span className="bg-card/80 backdrop-blur px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest border shadow-sm text-muted-foreground">
+                              {group.label}
+                           </span>
+                        </div>
+                        {group.messages.map((message) => (
+                           <Bubble key={message.id} message={message} />
+                        ))}
+                     </div>
+                   ))
+                 )}
+                 <div ref={bottomRef} />
               </div>
 
-              {sendError && (
-                <div
-                  style={{
-                    padding: '8px 16px',
-                    background: '#fef2f2',
-                    borderTop: '1px solid #fecaca',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                  }}
-                >
-                  <AlertTriangle className="w-4 h-4 shrink-0" style={{ color: '#b91c1c' }} />
-                  <span className="text-[12px]" style={{ color: '#991b1b', flex: 1 }}>
-                    {sendError}
-                  </span>
-                  <button onClick={() => setSendError(null)} style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}>
-                    <X className="w-4 h-4" style={{ color: '#b91c1c' }} />
-                  </button>
-                </div>
-              )}
-
-              {/* Composer */}
-              <div style={{ padding: '9px 16px', background: WA.panel, display: 'flex', alignItems: 'flex-end', gap: '10px', position: 'relative' }}>
-                <QuickReplyPicker
-                  open={quickOpen}
-                  filter={draft.startsWith('/') ? draft : ''}
-                  onSelect={(bodyText) => {
-                    setDraft(bodyText)
-                    setQuickOpen(false)
-                  }}
-                  onClose={() => setQuickOpen(false)}
-                />
-                <button
-                  type="button"
-                  title="Quick replies"
-                  onClick={() => setQuickOpen((v) => !v)}
-                  style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: '50%',
-                    border: 'none',
-                    background: quickOpen ? '#dcfce7' : 'transparent',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  <Zap className="w-5 h-5" style={{ color: quickOpen ? WA.greenDark : WA.icon }} />
-                </button>
-                <textarea
-                  rows={1}
-                  placeholder="Type a message, or / for quick replies"
-                  value={draft}
-                  onChange={(e) => {
-                    const v = e.target.value
-                    setDraft(v)
-                    // Typing "/" at the start opens the quick-reply picker.
-                    if (v.startsWith('/')) setQuickOpen(true)
-                    else if (quickOpen && !v.startsWith('/')) setQuickOpen(false)
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey && !quickOpen) {
-                      e.preventDefault()
-                      sendMessage()
-                    }
-                  }}
-                  style={{
-                    flex: 1,
-                    resize: 'none',
-                    maxHeight: '120px',
-                    padding: '11px 14px',
-                    borderRadius: '10px',
-                    border: 'none',
-                    outline: 'none',
-                    background: 'white',
-                    fontSize: '15px',
-                    lineHeight: '20px',
-                    color: WA.textPrimary,
-                    fontFamily: 'inherit',
-                  }}
-                />
-                <button
-                  onClick={sendMessage}
-                  disabled={!draft.trim() || sending}
-                  style={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: '50%',
-                    border: 'none',
-                    background: draft.trim() && !sending ? WA.green : '#d1d7db',
-                    cursor: draft.trim() && !sending ? 'pointer' : 'default',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  {sending ? (
-                    <Loader2 className="w-5 h-5 animate-spin" style={{ color: 'white' }} />
-                  ) : (
-                    <Send className="w-5 h-5" style={{ color: draft.trim() ? 'white' : '#8696a0', marginLeft: 2 }} />
-                  )}
-                </button>
+              {/* Input Area */}
+              <div className="p-4 border-t bg-card space-y-4">
+                 {sendError && (
+                   <div className="bg-destructive/10 border border-destructive/20 p-2 rounded text-[10px] text-destructive flex items-center justify-between">
+                      <p className="flex items-center gap-2 font-medium"><AlertTriangle className="w-3 h-3" /> {sendError}</p>
+                      <button onClick={() => setSendError(null)}><X className="w-3 h-3" /></button>
+                   </div>
+                 )}
+                 <div className="flex items-end gap-3 max-w-5xl mx-auto relative">
+                    <button onClick={() => setQuickOpen(!quickOpen)} className={cn("w-10 h-10 rounded-full flex items-center justify-center transition-colors shrink-0", quickOpen ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/80")}>
+                       <Zap className="w-5 h-5" />
+                    </button>
+                    <div className="flex-1 relative">
+                       <QuickReplyPicker
+                         open={quickOpen}
+                         filter={draft.startsWith('/') ? draft : ''}
+                         onSelect={(body) => {setDraft(body); setQuickOpen(false)}}
+                         onClose={() => setQuickOpen(false)}
+                       />
+                       <textarea 
+                         className="w-full bg-muted/30 border-none focus:ring-0 rounded-2xl p-3 text-sm min-h-[44px] max-h-[160px] resize-none pr-12"
+                         placeholder="Type a message..."
+                         value={draft}
+                         onChange={(e) => {
+                            setDraft(e.target.value)
+                            if (e.target.value.startsWith('/')) setQuickOpen(true)
+                            e.target.style.height = 'auto'
+                            e.target.style.height = `${e.target.scrollHeight}px`
+                         }}
+                         onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey && !quickOpen) {
+                               e.preventDefault()
+                               sendMessage()
+                            }
+                         }}
+                       />
+                       <button 
+                         onClick={sendMessage}
+                         disabled={!draft.trim() || sending}
+                         className="absolute right-1 bottom-1 w-8 h-8 bg-primary text-primary-foreground rounded-full flex items-center justify-center shadow-sm disabled:opacity-50"
+                       >
+                          {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                       </button>
+                    </div>
+                 </div>
               </div>
             </>
           )}
         </div>
 
-        {/* Contact / CRM sidebar */}
+        {/* Details Sidebar */}
         {active && sidebarOpen && (
-          <ContactSidebar
-            key={active.id}
-            conversation={active}
-            onClose={() => setSidebarOpen(false)}
-            onUpdated={(patch) => patchConversation(active.id, patch)}
-          />
+          <div className="w-80 border-l bg-background">
+             <ContactSidebar 
+               conversation={active} 
+               onClose={() => setSidebarOpen(false)}
+               onUpdated={(patch) => patchConversation(active.id, patch)}
+             />
+          </div>
         )}
       </div>
 
-      {/* New chat modal */}
+      {/* New Conversation Modal */}
       {composeOpen && (
-        <div
-          onClick={() => !composeBusy && setComposeOpen(false)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(11,20,26,0.45)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 200,
-            padding: '20px',
-          }}
-        >
-          <motion.div
-            initial={{ opacity: 0, scale: 0.97 }}
-            animate={{ opacity: 1, scale: 1 }}
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: '100%',
-              maxWidth: '440px',
-              background: 'var(--bg-surface, white)',
-              borderRadius: '14px',
-              padding: '22px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '14px',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h2 className="text-[16px] font-bold" style={{ color: 'var(--text-1)' }}>
-                New conversation
-              </h2>
-              <button onClick={() => setComposeOpen(false)} style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}>
-                <X className="w-5 h-5" style={{ color: 'var(--text-3)' }} />
-              </button>
-            </div>
-
-            <input
-              className="input-field"
-              placeholder="Phone number with country code, e.g. 15551234567"
-              value={composePhone}
-              onChange={(e) => setComposePhone(e.target.value)}
-            />
-            <textarea
-              className="input-field"
-              rows={4}
-              placeholder="Your message"
-              value={composeText}
-              onChange={(e) => setComposeText(e.target.value)}
-              style={{ resize: 'vertical', fontFamily: 'inherit' }}
-            />
-
-            <p className="text-[11.5px]" style={{ color: 'var(--text-3)', lineHeight: 1.6, margin: 0 }}>
-              WhatsApp only allows free-form messages within 24 hours of the customer&apos;s last message. Outside that
-              window Meta requires an approved message template.
-            </p>
-
-            {composeError && (
-              <div className="text-[12px]" style={{ color: '#b91c1c' }}>
-                {composeError}
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm" onClick={() => !composeBusy && setComposeOpen(false)}>
+           <div className="bg-card border rounded-2xl shadow-2xl w-full max-w-md animate-in zoom-in-95 duration-200 overflow-hidden" onClick={e => e.stopPropagation()}>
+              <div className="p-6 border-b bg-muted/20 flex items-center justify-between">
+                 <h3 className="font-bold">New Message</h3>
+                 <button onClick={() => setComposeOpen(false)}><X className="w-5 h-5" /></button>
               </div>
-            )}
-
-            <button
-              onClick={startConversation}
-              disabled={composeBusy}
-              style={{
-                padding: '11px',
-                borderRadius: '9px',
-                border: 'none',
-                background: WA.green,
-                color: 'white',
-                fontSize: '13.5px',
-                fontWeight: 600,
-                cursor: composeBusy ? 'wait' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px',
-              }}
-            >
-              {composeBusy && <Loader2 className="w-4 h-4 animate-spin" />}
-              Send message
-            </button>
-          </motion.div>
+              <div className="p-6 space-y-4">
+                 <div className="space-y-2">
+                    <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Recipient Phone</label>
+                    <input className="input-field" placeholder="e.g. 15550000000" value={composePhone} onChange={e => setComposePhone(e.target.value)} />
+                 </div>
+                 <div className="space-y-2">
+                    <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Message</label>
+                    <textarea className="input-field min-h-[120px]" placeholder="Type your first message..." value={composeText} onChange={e => setComposeText(e.target.value)} />
+                 </div>
+                 {composeError && <p className="text-xs text-destructive">{composeError}</p>}
+              </div>
+              <div className="p-6 border-t bg-muted/20 flex justify-end gap-3">
+                 <button onClick={() => setComposeOpen(false)} className="btn-secondary">Cancel</button>
+                 <button onClick={startConversation} disabled={composeBusy} className="btn-primary min-w-[120px]">
+                    {composeBusy ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Send className="w-4 h-4 mr-2" />}
+                    Send
+                 </button>
+              </div>
+           </div>
         </div>
       )}
-    </motion.div>
-  )
-}
-
-function IconButton({ children, onClick, title }: { children: React.ReactNode; onClick: () => void; title: string }) {
-  return (
-    <button
-      type="button"
-      title={title}
-      onClick={onClick}
-      style={{
-        width: 34,
-        height: 34,
-        borderRadius: '50%',
-        border: 'none',
-        background: 'transparent',
-        cursor: 'pointer',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-      onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(0,0,0,0.06)')}
-      onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-    >
-      {children}
-    </button>
+    </div>
   )
 }

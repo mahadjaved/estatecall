@@ -2,21 +2,16 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
-import { useForm } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Plus,
   Building2,
   Search,
-  X,
   Loader2,
   Trash2,
-  ExternalLink,
   Eye,
   Pencil,
   Star,
-  Upload,
   MapPin,
   Bed,
   Bath,
@@ -24,28 +19,19 @@ import {
   ChevronDown,
   Power,
   PowerOff,
-  ArrowUpDown,
+  Filter,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { listingSchema, type ListingFormData } from '@/validations'
 import {
   PROPERTY_TYPES,
-  LISTING_TYPES,
   LISTING_STATUSES,
-  AVAILABLE_FEATURES,
   type Listing,
   type PropertyType,
   type ListingStatus,
 } from '@/types'
 import { addToast } from '@/lib/toast-store'
 import ListingFormModal from './listing-form-modal'
-
-const stats = [
-  { label: 'TOTAL LISTINGS', key: 'total', color: 'var(--teal-600)' },
-  { label: 'AVAILABLE', key: 'available', color: '#16a34a' },
-  { label: 'PENDING / ACTIVE', key: 'pending', color: '#f59e0b' },
-  { label: 'SOLD / RENTED', key: 'sold', color: 'var(--teal-600)' },
-]
+import { cn, formatPrice } from '@/lib/utils'
 
 export default function ListingsPage() {
   const router = useRouter()
@@ -56,7 +42,6 @@ export default function ListingsPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<ListingStatus | 'all'>('all')
   const [typeFilter, setTypeFilter] = useState<PropertyType | 'all'>('all')
-  const [businessId, setBusinessId] = useState<string | null>(null)
   const [agents, setAgents] = useState<{ id: string; name: string }[]>([])
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc')
 
@@ -75,8 +60,6 @@ export default function ListingsPage() {
       setLoading(false)
       return
     }
-
-    setBusinessId(business.id)
 
     const { data: agentsData } = await supabase
       .from('agents')
@@ -100,13 +83,6 @@ export default function ListingsPage() {
   useEffect(() => {
     fetchListings()
   }, [fetchListings])
-
-  const statCounts = {
-    total: listings.length,
-    available: listings.filter((l) => l.status === 'available').length,
-    pending: listings.filter((l) => l.status === 'pending').length,
-    sold: listings.filter((l) => l.status === 'sold' || l.status === 'rented').length,
-  }
 
   const filteredListings = listings.filter((l) => {
     const matchesSearch = searchQuery === '' ||
@@ -132,10 +108,11 @@ export default function ListingsPage() {
     setModalOpen(false)
     setEditingListing(null)
     fetchListings()
-    addToast({ title: 'Listing saved', description: 'Your listing has been updated.', type: 'success', variant: 'full' })
+    addToast({ title: 'Listing updated', type: 'success', variant: 'compact' })
   }
 
   const deleteListing = async (id: string) => {
+    if (!window.confirm('Are you sure you want to delete this listing?')) return
     const supabase = createClient()
     await supabase.from('listings').delete().eq('id', id)
     fetchListings()
@@ -146,237 +123,185 @@ export default function ListingsPage() {
     const supabase = createClient()
     await supabase.from('listings').update({ is_featured: !listing.is_featured }).eq('id', listing.id)
     fetchListings()
-    addToast({ title: listing.is_featured ? 'Removed from featured' : 'Marked as featured', type: 'success', variant: 'compact' })
   }
 
   const toggleActive = async (listing: Listing) => {
     const supabase = createClient()
     await supabase.from('listings').update({ is_active: !listing.is_active }).eq('id', listing.id)
     fetchListings()
-    addToast({ title: listing.is_active ? 'Listing deactivated' : 'Listing activated', type: 'success', variant: 'compact' })
-  }
-
-  const formatPrice = (price: number | null, listingType: string) => {
-    if (!price) return 'Price TBD'
-    const formatted = price.toLocaleString()
-    return listingType === 'for_rent' ? `$${formatted}/mo` : `$${formatted}`
   }
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: 'var(--teal-50)' }}>
-            <Building2 className="w-5 h-5" style={{ color: 'var(--teal-600)' }} />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold" style={{ color: 'var(--text-1)' }}>Property Listings</h1>
-            <p className="text-[13px]" style={{ color: 'var(--text-3)' }}>Manage your property portfolio</p>
-          </div>
+    <div className="space-y-8 animate-in fade-in duration-500 pb-20">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-3xl font-bold tracking-tight">Listings</h1>
+          <p className="text-muted-foreground">Manage and showcase your property portfolio.</p>
         </div>
-        <button onClick={openCreate} className="btn-primary">
-          <Plus className="w-4 h-4" />
-          Add Listing
+        <button onClick={openCreate} className="btn-primary h-11 px-6">
+          <Plus className="w-5 h-5 mr-2" />
+          Add Property
         </button>
       </div>
 
+      {/* Stats Summary */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        {stats.map((s) => (
-          <div key={s.key} className="card-surface p-4">
-            <div className="text-[10px] font-semibold uppercase tracking-wider mb-1" style={{ color: 'var(--text-3)' }}>
-              {s.label}
-            </div>
-            <div className="text-2xl font-bold" style={{ color: s.color }}>
-              {loading ? '-' : statCounts[s.key as keyof typeof statCounts]}
-            </div>
-          </div>
-        ))}
+         {[
+           { label: 'Total', value: listings.length, color: 'text-primary' },
+           { label: 'Available', value: listings.filter(l => l.status === 'available').length, color: 'text-emerald-500' },
+           { label: 'Pending', value: listings.filter(l => l.status === 'pending').length, color: 'text-amber-500' },
+           { label: 'Sold/Rented', value: listings.filter(l => ['sold', 'rented'].includes(l.status)).length, color: 'text-blue-500' },
+         ].map((stat) => (
+           <div key={stat.label} className="bg-card border rounded-xl p-4 shadow-sm">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">{stat.label}</p>
+              <p className={cn("text-2xl font-black", stat.color)}>{loading ? '...' : stat.value}</p>
+           </div>
+         ))}
       </div>
 
-      <div className="card-surface p-4">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="flex items-center gap-2 flex-1 px-3 py-2 rounded-lg border" style={{ borderColor: 'var(--border)' }}>
-            <Search className="w-4 h-4" style={{ color: 'var(--text-4)' }} />
-            <input
-              className="flex-1 text-[13px] bg-transparent outline-none"
-              placeholder="Search title, address or city..."
+      {/* Filters Bar */}
+      <div className="bg-card border rounded-xl p-2 shadow-sm flex flex-col md:flex-row items-center gap-2">
+         <div className="relative flex-1 w-full">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <input 
+              className="w-full bg-transparent border-none focus:ring-0 text-sm pl-10 h-10"
+              placeholder="Search by title, address, city..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              style={{ color: 'var(--text-1)' }}
             />
-          </div>
-          <div className="relative">
-            <select
+         </div>
+         <div className="h-6 w-px bg-border hidden md:block" />
+         <div className="flex items-center gap-2 w-full md:w-auto px-2">
+            <Filter className="w-4 h-4 text-muted-foreground hidden lg:block" />
+            <select 
+              className="bg-transparent text-sm border-none focus:ring-0 cursor-pointer h-10"
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as ListingStatus | 'all')}
-              className="appearance-none text-[13px] px-3 py-2 pr-8 rounded-lg border cursor-pointer outline-none"
-              style={{ borderColor: 'var(--border)', color: 'var(--text-2)', background: 'var(--bg-surface)' }}
+              onChange={(e) => setStatusFilter(e.target.value as any)}
             >
-              <option value="all">All Statuses</option>
-              {LISTING_STATUSES.map((s) => (
-                <option key={s.value} value={s.value}>{s.label}</option>
-              ))}
+               <option value="all">All Status</option>
+               {LISTING_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
             </select>
-            <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none" style={{ color: 'var(--text-4)' }} />
-          </div>
-          <div className="relative">
-            <select
+            <select 
+              className="bg-transparent text-sm border-none focus:ring-0 cursor-pointer h-10"
               value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value as PropertyType | 'all')}
-              className="appearance-none text-[13px] px-3 py-2 pr-8 rounded-lg border cursor-pointer outline-none"
-              style={{ borderColor: 'var(--border)', color: 'var(--text-2)', background: 'var(--bg-surface)' }}
+              onChange={(e) => setTypeFilter(e.target.value as any)}
             >
-              <option value="all">All Types</option>
-              {PROPERTY_TYPES.map((t) => (
-                <option key={t.value} value={t.value}>{t.label}</option>
-              ))}
+               <option value="all">All Types</option>
+               {PROPERTY_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
             </select>
-            <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none" style={{ color: 'var(--text-4)' }} />
-          </div>
-          <div className="relative">
-            <select
-              value={sortOrder}
-              onChange={(e) => setSortOrder(e.target.value as 'asc' | 'desc')}
-              className="appearance-none text-[13px] px-3 py-2 pr-8 rounded-lg border cursor-pointer outline-none"
-              style={{ borderColor: 'var(--border)', color: 'var(--text-2)', background: 'var(--bg-surface)' }}
-            >
-              <option value="desc">Newest First</option>
-              <option value="asc">Oldest First</option>
-            </select>
-            <ArrowUpDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none" style={{ color: 'var(--text-4)' }} />
-          </div>
-        </div>
+         </div>
+      </div>
 
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <Building2 className="w-4 h-4" style={{ color: 'var(--text-3)' }} />
-            <span className="text-[13px] font-semibold" style={{ color: 'var(--text-1)' }}>Property Listings</span>
-            <span className="text-[12px]" style={{ color: 'var(--text-4)' }}>
-              {filteredListings.length} listings
-            </span>
+      {/* Listings Grid/List */}
+      <div className="space-y-4">
+        {loading ? (
+          <div className="grid gap-4">
+            {[1,2,3].map(i => <div key={i} className="h-32 bg-muted animate-pulse rounded-xl" />)}
           </div>
-        </div>
-
-        <div className="space-y-3">
-          {loading ? (
-            Array.from({ length: 3 }).map((_, i) => (
-              <div key={i} className="flex items-center gap-4 p-4 rounded-xl border" style={{ borderColor: 'var(--border)' }}>
-                <div className="w-20 h-16 rounded-lg shimmer-bg" />
-                <div className="flex-1 space-y-2">
-                  <div className="w-48 h-4 rounded shimmer-bg" />
-                  <div className="w-32 h-3 rounded shimmer-bg" />
-                </div>
-                <div className="w-20 h-6 rounded shimmer-bg" />
-              </div>
-            ))
-          ) : filteredListings.length === 0 ? (
-            <div className="py-12 text-center">
-              <Building2 className="w-10 h-10 mx-auto mb-3" style={{ color: 'var(--text-4)' }} />
-              <p className="text-[13px] font-medium" style={{ color: 'var(--text-3)' }}>
-                {searchQuery || statusFilter !== 'all' || typeFilter !== 'all' ? 'No listings match your filters' : 'No listings yet'}
-              </p>
-              <p className="text-[12px] mt-1" style={{ color: 'var(--text-4)' }}>
-                {searchQuery || statusFilter !== 'all' || typeFilter !== 'all' ? 'Try adjusting your search' : 'Add your first property listing'}
-              </p>
-            </div>
-          ) : (
-            filteredListings.map((listing) => (
-              <div
+        ) : filteredListings.length === 0 ? (
+          <div className="bg-card border border-dashed rounded-2xl py-24 text-center">
+             <Building2 className="w-12 h-12 text-muted/20 mx-auto mb-4" />
+             <p className="text-muted-foreground font-medium">No properties found.</p>
+             <button onClick={() => {setSearchQuery(''); setStatusFilter('all')}} className="text-primary text-sm hover:underline mt-2">Clear filters</button>
+          </div>
+        ) : (
+          <div className="grid gap-4">
+            {filteredListings.map((listing) => (
+              <div 
                 key={listing.id}
-                className="flex items-center gap-4 p-4 rounded-xl border hover:shadow-sm transition-all"
-                style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}
+                className="group bg-card border rounded-xl overflow-hidden flex flex-col sm:flex-row hover:shadow-md transition-shadow"
               >
-                <div className="w-20 h-16 rounded-lg overflow-hidden flex-shrink-0" style={{ background: 'var(--teal-50)' }}>
-                  {listing.photos?.[0] ? (
-                    <img src={listing.photos[0]} alt="" className="w-full h-full object-cover" />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center">
-                      <Building2 className="w-6 h-6" style={{ color: 'var(--teal-300)' }} />
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[13px] font-semibold truncate" style={{ color: 'var(--text-1)' }}>
-                      {listing.title}
-                    </span>
-                    {listing.is_featured && (
-                      <Star className="w-3.5 h-3.5 flex-shrink-0" style={{ color: '#f59e0b' }} fill="#f59e0b" />
-                    )}
-                  </div>
-                  {(listing.street_address || listing.city) && (
-                    <div className="flex items-center gap-1 mt-0.5">
-                      <MapPin className="w-3 h-3 flex-shrink-0" style={{ color: 'var(--text-4)' }} />
-                      <span className="text-[11px] truncate" style={{ color: 'var(--text-4)' }}>
-                        {[listing.street_address, listing.city, listing.state].filter(Boolean).join(', ')}
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex items-center gap-3 mt-1.5">
-                    {listing.bedrooms != null && (
-                      <span className="flex items-center gap-1 text-[11px]" style={{ color: 'var(--text-3)' }}>
-                        <Bed className="w-3 h-3" />{listing.bedrooms}
-                      </span>
-                    )}
-                    {listing.bathrooms != null && (
-                      <span className="flex items-center gap-1 text-[11px]" style={{ color: 'var(--text-3)' }}>
-                        <Bath className="w-3 h-3" />{listing.bathrooms}
-                      </span>
-                    )}
-                    {listing.area_sqft != null && (
-                      <span className="flex items-center gap-1 text-[11px]" style={{ color: 'var(--text-3)' }}>
-                        <Square className="w-3 h-3" />{listing.area_sqft.toLocaleString()} sqft
-                      </span>
-                    )}
-                    <span className="badge text-[10px] px-2 py-0.5">
-                      {PROPERTY_TYPES.find((t) => t.value === listing.property_type)?.label}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="text-right flex-shrink-0">
-                  <div className="text-[15px] font-bold" style={{ color: 'var(--teal-600)' }}>
-                    {formatPrice(listing.price, listing.listing_type)}
-                  </div>
-                  <span className={`badge text-[10px] mt-1 ${
-                    listing.status === 'available' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                    listing.status === 'pending' ? 'bg-amber-50 text-amber-700 border-amber-200' :
-                    'bg-slate-50 text-slate-600 border-slate-200'
-                  }`}>
-                    {LISTING_STATUSES.find((s) => s.value === listing.status)?.label}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-1 flex-shrink-0">
-                  <button onClick={() => router.push(`/admin/listings/${listing.id}`)} className="p-1.5 rounded-lg hover:bg-[var(--bg-raised)] transition-colors" title="View details">
-                    <Eye className="w-4 h-4" style={{ color: 'var(--teal-600)' }} />
-                  </button>
-                  <button onClick={() => toggleFeatured(listing)} className="p-1.5 rounded-lg hover:bg-[var(--bg-raised)] transition-colors" title="Toggle featured">
-                    <Star className="w-4 h-4" style={{ color: listing.is_featured ? '#f59e0b' : 'var(--text-4)' }} fill={listing.is_featured ? '#f59e0b' : 'none'} />
-                  </button>
-                  <button
-                    onClick={() => toggleActive(listing)}
-                    className="p-1.5 rounded-lg hover:bg-[var(--bg-raised)] transition-colors"
-                    title={listing.is_active ? 'Deactivate listing' : 'Activate listing'}
-                  >
-                    {listing.is_active ? (
-                      <PowerOff className="w-4 h-4 text-red-400" />
+                 {/* Thumbnail */}
+                 <div className="relative w-full sm:w-48 h-48 sm:h-auto bg-muted overflow-hidden flex-shrink-0">
+                    {listing.photos?.[0] ? (
+                      <img src={listing.photos[0]} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
                     ) : (
-                      <Power className="w-4 h-4 text-green-500" />
+                      <div className="w-full h-full flex items-center justify-center text-muted-foreground/20">
+                         <Building2 className="w-12 h-12" />
+                      </div>
                     )}
-                  </button>
-                  <button onClick={() => openEdit(listing)} className="p-1.5 rounded-lg hover:bg-[var(--bg-raised)] transition-colors" title="Edit">
-                    <Pencil className="w-4 h-4" style={{ color: 'var(--text-3)' }} />
-                  </button>
-                  <button onClick={() => deleteListing(listing.id)} className="p-1.5 rounded-lg hover:bg-red-50 transition-colors" title="Delete">
-                    <Trash2 className="w-4 h-4 text-red-400" />
-                  </button>
-                </div>
+                    <div className="absolute top-2 left-2 flex flex-col gap-1">
+                       {listing.is_featured && (
+                         <span className="bg-amber-500 text-white text-[10px] font-bold px-2 py-1 rounded shadow-sm flex items-center gap-1">
+                            <Star className="w-3 h-3 fill-current" /> FEATURED
+                         </span>
+                       )}
+                       <span className={cn(
+                         "text-[10px] font-bold px-2 py-1 rounded shadow-sm self-start uppercase",
+                         listing.status === 'available' ? "bg-emerald-500 text-white" : "bg-zinc-800 text-zinc-100"
+                       )}>
+                          {listing.status}
+                       </span>
+                    </div>
+                 </div>
+
+                 {/* Content */}
+                 <div className="flex-1 p-6 flex flex-col">
+                    <div className="flex justify-between items-start gap-4 mb-2">
+                       <div className="min-w-0 flex-1">
+                          <h3 className="text-lg font-bold truncate group-hover:text-primary transition-colors">{listing.title}</h3>
+                          <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
+                             <MapPin className="w-3 h-3" />
+                             {[listing.street_address, listing.city, listing.state].filter(Boolean).join(', ')}
+                          </p>
+                       </div>
+                       <div className="text-right flex-shrink-0">
+                          <p className="text-xl font-black text-primary">
+                             {formatPrice(listing.price)}
+                          </p>
+                          <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-bold">
+                             {listing.listing_type === 'for_rent' ? 'Per Month' : 'Total Price'}
+                          </p>
+                       </div>
+                    </div>
+
+                    <div className="flex items-center gap-4 mt-auto pt-4 border-t">
+                       <div className="flex items-center gap-1 text-sm font-medium">
+                          <Bed className="w-4 h-4 text-muted-foreground" /> {listing.bedrooms || 0}
+                       </div>
+                       <div className="flex items-center gap-1 text-sm font-medium">
+                          <Bath className="w-4 h-4 text-muted-foreground" /> {listing.bathrooms || 0}
+                       </div>
+                       <div className="flex items-center gap-1 text-sm font-medium">
+                          <Square className="w-4 h-4 text-muted-foreground" /> {listing.area_sqft?.toLocaleString() || 0} <span className="text-[10px] text-muted-foreground font-normal">sqft</span>
+                       </div>
+                       <div className="ml-auto flex items-center gap-1">
+                          <button 
+                            onClick={() => router.push(`/admin/listings/${listing.id}`)}
+                            className="p-2 hover:bg-muted rounded-lg transition-colors text-muted-foreground hover:text-primary"
+                            title="View Details"
+                          >
+                             <Eye className="w-5 h-5" />
+                          </button>
+                          <button 
+                            onClick={() => openEdit(listing)}
+                            className="p-2 hover:bg-muted rounded-lg transition-colors text-muted-foreground hover:text-foreground"
+                            title="Edit Listing"
+                          >
+                             <Pencil className="w-5 h-5" />
+                          </button>
+                          <div className="w-px h-4 bg-border mx-1" />
+                          <button 
+                             onClick={() => toggleActive(listing)}
+                             className={cn("p-2 rounded-lg transition-colors", listing.is_active ? "text-emerald-500 hover:bg-emerald-50" : "text-muted-foreground hover:bg-muted")}
+                             title={listing.is_active ? "Active" : "Inactive"}
+                          >
+                             {listing.is_active ? <Power className="w-5 h-5" /> : <PowerOff className="w-5 h-5" />}
+                          </button>
+                          <button 
+                             onClick={() => deleteListing(listing.id)}
+                             className="p-2 hover:bg-destructive/10 rounded-lg transition-colors text-muted-foreground hover:text-destructive"
+                             title="Delete"
+                          >
+                             <Trash2 className="w-5 h-5" />
+                          </button>
+                       </div>
+                    </div>
+                 </div>
               </div>
-            ))
-          )}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <AnimatePresence>
