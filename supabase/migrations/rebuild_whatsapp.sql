@@ -38,8 +38,18 @@ ALTER TABLE public.whatsapp_config ADD COLUMN IF NOT EXISTS connection_status   
 ALTER TABLE public.whatsapp_config ADD COLUMN IF NOT EXISTS last_error           TEXT;
 ALTER TABLE public.whatsapp_config ADD COLUMN IF NOT EXISTS last_verified_at     TIMESTAMPTZ;
 
--- Legacy column from the first version of the schema; no longer used.
-ALTER TABLE public.whatsapp_config ALTER COLUMN phone_number DROP NOT NULL;
+-- Legacy columns from the first version of the schema. They only exist on
+-- databases that ran add_whatsapp_integration.sql, so every reference has to be
+-- guarded: on a fresh project the CREATE TABLE above never creates them.
+DO $$ BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'whatsapp_config'
+       AND column_name = 'phone_number'
+  ) THEN
+    EXECUTE 'ALTER TABLE public.whatsapp_config ALTER COLUMN phone_number DROP NOT NULL';
+  END IF;
+END $$;
 
 DO $$ BEGIN
   ALTER TABLE public.whatsapp_config
@@ -49,6 +59,18 @@ EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
 
 -- The webhook routes inbound messages by phone_number_id, so it must be unique.
+-- Older installs could have the same id on two businesses, which would make the
+-- unique index below fail. Keep the most recently updated row and clear the rest.
+UPDATE public.whatsapp_config c
+   SET phone_number_id = NULL
+ WHERE phone_number_id IS NOT NULL
+   AND EXISTS (
+     SELECT 1 FROM public.whatsapp_config o
+      WHERE o.phone_number_id = c.phone_number_id
+        AND o.id <> c.id
+        AND (o.updated_at, o.id) > (c.updated_at, c.id)
+   );
+
 CREATE UNIQUE INDEX IF NOT EXISTS idx_wa_config_phone_number_id
   ON public.whatsapp_config (phone_number_id)
   WHERE phone_number_id IS NOT NULL;
@@ -106,6 +128,17 @@ CREATE INDEX IF NOT EXISTS idx_messages_business  ON public.messages (business_i
 
 -- Idempotency: Meta retries webhook deliveries, and every outbound send has a
 -- unique wamid. This index makes duplicate inserts fail instead of duplicating.
+-- Existing transcripts may already contain duplicated wamids (the previous
+-- implementation had no idempotency guard). Collapse them to the earliest row
+-- so the unique index can be created.
+DELETE FROM public.messages m
+ WHERE m.wa_message_id IS NOT NULL
+   AND EXISTS (
+     SELECT 1 FROM public.messages k
+      WHERE k.wa_message_id = m.wa_message_id
+        AND (k.timestamp, k.id) < (m.timestamp, m.id)
+   );
+
 CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_wa_message_id
   ON public.messages (wa_message_id)
   WHERE wa_message_id IS NOT NULL;
@@ -168,6 +201,11 @@ DROP POLICY IF EXISTS "Owner full access whatsapp_config" ON public.whatsapp_con
 DROP POLICY IF EXISTS "Owner full access contacts"        ON public.contacts;
 DROP POLICY IF EXISTS "Owner full access messages"        ON public.messages;
 
+-- Drop this migration's own policies too, so the whole file is re-runnable.
+DROP POLICY IF EXISTS "Owner manages whatsapp_config" ON public.whatsapp_config;
+DROP POLICY IF EXISTS "Owner manages contacts"        ON public.contacts;
+DROP POLICY IF EXISTS "Owner manages messages"        ON public.messages;
+
 CREATE POLICY "Owner manages whatsapp_config" ON public.whatsapp_config
   FOR ALL TO authenticated
   USING (business_id IN (SELECT id FROM public.businesses WHERE user_id = auth.uid()))
@@ -224,6 +262,40 @@ UPDATE public.contacts c
    AND c.last_message_at IS DISTINCT FROM m.max_ts;
 
 -- Normalise stored phone numbers to digits-only MSISDN form.
+-- '+1 555 000' and '1555000' would collapse onto the same value and violate
+-- UNIQUE(business_id, phone_number), so merge such contacts first: move their
+-- messages onto the surviving row, then drop the now-empty duplicate.
+WITH normalised AS (
+  SELECT id,
+         business_id,
+         regexp_replace(phone_number, '[^0-9]', '', 'g') AS digits,
+         created_at
+    FROM public.contacts
+), survivors AS (
+  SELECT DISTINCT ON (business_id, digits) id, business_id, digits
+    FROM normalised
+   ORDER BY business_id, digits, created_at, id
+), dupes AS (
+  SELECT n.id AS dupe_id, s.id AS keep_id
+    FROM normalised n
+    JOIN survivors s ON s.business_id = n.business_id AND s.digits = n.digits
+   WHERE n.id <> s.id
+)
+UPDATE public.messages m
+   SET contact_id = d.keep_id
+  FROM dupes d
+ WHERE m.contact_id = d.dupe_id;
+
+DELETE FROM public.contacts c
+ WHERE EXISTS (
+   SELECT 1 FROM public.contacts o
+    WHERE o.business_id = c.business_id
+      AND o.id <> c.id
+      AND regexp_replace(o.phone_number, '[^0-9]', '', 'g')
+        = regexp_replace(c.phone_number, '[^0-9]', '', 'g')
+      AND (o.created_at, o.id) < (c.created_at, c.id)
+ );
+
 UPDATE public.contacts
    SET phone_number = regexp_replace(phone_number, '[^0-9]', '', 'g')
  WHERE phone_number ~ '[^0-9]';
