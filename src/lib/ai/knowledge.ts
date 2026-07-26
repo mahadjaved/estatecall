@@ -93,11 +93,56 @@ export async function searchKnowledge(
 
   const { data, error } = await supabase.rpc('search_ai_knowledge', rpcArgs)
 
+  if (!error && data && data.length > 0) return data as KnowledgeHit[]
+
   if (error) {
-    console.error('[ai] knowledge search failed:', error.message)
+    console.error('[ai] knowledge search RPC failed, trying fallback:', error.message)
+  }
+
+  // Fallback path for older deployments where the RPC has not been applied
+  // yet, or for natural-language queries that full-text search ranks too
+  // strictly. This keeps the dashboard's "Test retrieval" button useful
+  // instead of silently returning nothing.
+  const terms = query
+    .toLowerCase()
+    .split(/\s+/)
+    .map((term) => term.replace(/[^a-z0-9]/g, ''))
+    .filter((term) => term.length >= 3)
+    .slice(0, 8)
+
+  if (terms.length === 0) return []
+
+  let fallbackQuery = supabase
+    .from('ai_knowledge_chunks')
+    .select('id, document_id, content, ai_knowledge_documents!inner(title)')
+    .eq('business_id', businessId)
+    .limit(Math.max(opts.limit * 20, 50))
+
+  if (opts.agentId) fallbackQuery = fallbackQuery.or(`agent_id.is.null,agent_id.eq.${opts.agentId}`)
+
+  const { data: fallbackRows, error: fallbackError } = await fallbackQuery
+  if (fallbackError) {
+    console.error('[ai] knowledge fallback search failed:', fallbackError.message)
     return []
   }
-  return (data || []) as KnowledgeHit[]
+
+  return ((fallbackRows || []) as Array<any>)
+    .map((row) => {
+      const content = String(row.content || '')
+      const haystack = content.toLowerCase()
+      const score = terms.reduce((acc, term) => acc + (haystack.includes(term) ? 1 : 0), 0)
+      const doc = Array.isArray(row.ai_knowledge_documents) ? row.ai_knowledge_documents[0] : row.ai_knowledge_documents
+      return {
+        id: row.id,
+        document_id: row.document_id,
+        content,
+        title: doc?.title || 'Knowledge document',
+        rank: score / Math.max(terms.length, 1),
+      }
+    })
+    .filter((hit) => hit.rank > 0)
+    .sort((a, b) => b.rank - a.rank)
+    .slice(0, opts.limit) as KnowledgeHit[]
 }
 
 /** Render retrieved chunks as a prompt block. */

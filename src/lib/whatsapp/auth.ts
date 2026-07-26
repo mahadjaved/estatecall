@@ -1,14 +1,16 @@
 import { createClient } from '@/lib/supabase/server'
+import { getAccessibleBusiness, type BusinessRole } from '@/lib/business/access'
 
 export interface AuthedBusiness {
   userId: string
   businessId: string
   businessName: string
+  role: BusinessRole
 }
 
 /**
- * Resolve the signed-in user's business for dashboard-only WhatsApp endpoints.
- * Returns null when there is no session or no business — callers respond 401/404.
+ * Resolve the signed-in user's business for dashboard-only endpoints.
+ * Supports both the original owner account and invited team members.
  */
 export async function getAuthedBusiness(): Promise<AuthedBusiness | null> {
   const supabase = await createClient()
@@ -19,15 +21,8 @@ export async function getAuthedBusiness(): Promise<AuthedBusiness | null> {
   } = await supabase.auth.getUser()
   if (!user) return null
 
-  const { data: business } = await supabase
-    .from('businesses')
-    .select('id, name')
-    .eq('user_id', user.id)
-    .limit(1)
-    .maybeSingle()
-
+  const business = await getAccessibleBusiness(supabase, user, 'id, name, slug')
   if (!business) return null
 
-  const row = business as { id: string; name: string }
-  return { userId: user.id, businessId: row.id, businessName: row.name }
+  return { userId: user.id, businessId: business.id, businessName: business.name, role: business.role }
 }

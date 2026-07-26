@@ -25,8 +25,10 @@ import {
   MessageSquare,
   ScrollText,
   MessageCircle,
+  Workflow,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { getAccessibleBusiness } from '@/lib/business/access'
 import type { User as SupabaseUser } from '@supabase/supabase-js'
 
 interface NavLink {
@@ -58,6 +60,7 @@ const getSections = (unreadCount: number): NavSection[] => [
     links: [
       { href: '/admin/agents', label: 'AI Agent', icon: Bot },
       { href: '/admin/whatsapp', label: 'WhatsApp', icon: MessageCircle },
+      { href: '/admin/flows', label: 'Flows', icon: Workflow },
       { href: '/admin/widget', label: 'Widget', icon: Code },
       { href: '/admin/website', label: 'Website', icon: Globe },
       { href: '/admin/tickets', label: 'Tickets', icon: MessageSquare },
@@ -107,11 +110,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
         setBusinessName('My Business')
         return
       }
-      const { data: business } = await supabase
-        .from('businesses')
-        .select('id, name')
-        .eq('user_id', u.id)
-        .single()
+      const business = await getAccessibleBusiness(supabase, u, 'id, name, slug')
       if (business) {
         setBusinessName(business.name || 'My Business')
         const { count } = await supabase
