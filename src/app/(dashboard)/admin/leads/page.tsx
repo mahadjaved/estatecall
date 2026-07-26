@@ -18,10 +18,14 @@ import {
   ChevronDown,
   ChevronRight,
   ExternalLink,
+  Search,
+  MessageCircle,
+  Calendar,
 } from 'lucide-react'
 import { addToast } from '@/lib/toast-store'
 import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
+import { cn } from '@/lib/utils'
 
 const leadSchema = z.object({
   name: z.string().min(1, 'Name is required'),
@@ -64,12 +68,12 @@ interface ChatLog {
 }
 
 const statusColors: Record<string, string> = {
-  active: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  contacted: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-  qualified: 'bg-violet-50 text-violet-700 border-violet-200',
-  converted: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  lost: 'bg-red-50 text-red-600 border-red-200',
-  new: 'bg-amber-50 text-amber-700 border-amber-200',
+  active: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
+  contacted: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
+  qualified: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400',
+  converted: 'bg-emerald-500 text-white',
+  lost: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
+  new: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
 }
 
 const statuses = ['all', 'new', 'active', 'contacted', 'qualified', 'converted', 'lost']
@@ -78,13 +82,14 @@ export default function LeadsPage() {
   const [leads, setLeads] = useState<Lead[]>([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState('all')
+  const [search, setSearch] = useState('')
   const [dialogOpen, setDialogOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc')
   const [appointments, setAppointments] = useState<Record<string, Appointment[]>>({})
   const [chatLogs, setChatLogs] = useState<Record<string, ChatLog[]>>({})
-  const [transcriptOpen, setTranscriptOpen] = useState<string | null>(null)
+  const [transcriptOpen, setTranscriptOpen] = useState(false)
   const [transcriptContent, setTranscriptContent] = useState<string>('')
 
   const {
@@ -155,8 +160,6 @@ export default function LeadsPage() {
         .eq('business_id', business.id)
         .or(apptFilters.join(','))
       setAppointments(prev => ({ ...prev, [lead.id]: apptData ?? [] }))
-    } else {
-      setAppointments(prev => ({ ...prev, [lead.id]: [] }))
     }
 
     const chatFilters: string[] = []
@@ -171,19 +174,17 @@ export default function LeadsPage() {
         .eq('business_id', business.id)
         .or(chatFilters.join(','))
       setChatLogs(prev => ({ ...prev, [lead.id]: chatData ?? [] }))
-    } else {
-      setChatLogs(prev => ({ ...prev, [lead.id]: [] }))
     }
   }, [])
 
-  const toggleExpand = useCallback((id: string, lead: Lead) => {
+  const toggleExpand = (id: string, lead: Lead) => {
     if (expandedId === id) {
       setExpandedId(null)
     } else {
       setExpandedId(id)
       fetchExpandedData(lead)
     }
-  }, [expandedId, fetchExpandedData])
+  }
 
   const onSubmit = async (data: LeadForm) => {
     setSubmitting(true)
@@ -211,7 +212,7 @@ export default function LeadsPage() {
     setDialogOpen(false)
     reset()
     fetchLeads()
-    addToast({ title: 'Client added', type: 'success', variant: 'full' })
+    addToast({ title: 'Lead added', type: 'success', variant: 'compact' })
     setSubmitting(false)
   }
 
@@ -219,342 +220,281 @@ export default function LeadsPage() {
     const supabase = createClient()
     await supabase.from('leads').update({ status }).eq('id', id)
     fetchLeads()
-    addToast({ title: 'Status updated', type: 'success', variant: 'compact' })
   }
 
   const openTranscript = (transcript: string) => {
     setTranscriptContent(transcript || 'No transcript available')
-    setTranscriptOpen('view')
+    setTranscriptOpen(true)
   }
 
+  const filteredLeads = leads.filter(l => 
+    l.name.toLowerCase().includes(search.toLowerCase()) || 
+    l.email?.toLowerCase().includes(search.toLowerCase()) ||
+    l.phone?.includes(search)
+  )
+
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold" style={{ color: 'var(--text-1)' }}>Clients</h1>
-          <p className="text-sm mt-0.5" style={{ color: 'var(--text-3)' }}>
-            Manage your real estate clients ({leads.length})
-          </p>
+    <div className="space-y-8 animate-in fade-in duration-500 pb-20">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-3xl font-bold tracking-tight">Clients</h1>
+          <p className="text-muted-foreground">Monitor and organize your database of potential clients.</p>
         </div>
-        <div className="flex items-center gap-3">
-          <div className="relative">
-            <select
-              value={sortOrder}
-              onChange={(e) => setSortOrder(e.target.value as 'desc' | 'asc')}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium border bg-white cursor-pointer appearance-none pr-8"
-              style={{ borderColor: 'var(--border)', color: 'var(--text-2)' }}
-            >
-              <option value="desc">Newest First</option>
-              <option value="asc">Oldest First</option>
-            </select>
-            <ArrowUpDown className="w-3.5 h-3.5 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: 'var(--text-3)' }} />
-          </div>
-          <button onClick={() => { reset({ name: '', email: '', phone: '', source: '', notes: '' }); setDialogOpen(true) }} className="btn-primary">
-            <Plus className="w-4 h-4" />
-            New Client
-          </button>
-        </div>
+        <button 
+           onClick={() => { reset(); setDialogOpen(true) }} 
+           className="btn-primary h-11 px-6 shadow-sm"
+        >
+          <Plus className="w-5 h-5 mr-2" />
+          Add Client
+        </button>
       </div>
 
-      <div className="flex items-center gap-2 flex-wrap">
-        <Filter className="w-4 h-4" style={{ color: 'var(--text-3)' }} />
-        {statuses.map((s) => (
-          <button
-            key={s}
-            onClick={() => setFilter(s)}
-            className={`px-3 py-1.5 rounded-lg text-[12px] font-medium transition-all ${
-              filter === s
-                ? 'text-white'
-                : 'hover:bg-[var(--bg-raised)]'
-            }`}
-            style={filter === s ? { background: 'var(--teal-700)' } : { color: 'var(--text-3)' }}
-          >
-            {s.charAt(0).toUpperCase() + s.slice(1)}
-          </button>
-        ))}
-      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+         {/* Sidebar / Filters */}
+         <div className="lg:col-span-1 space-y-6">
+            <div className="bg-card border rounded-xl p-4 shadow-sm space-y-6">
+               <div className="space-y-2">
+                  <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Search</label>
+                  <div className="relative">
+                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                     <input 
+                       className="input-field pl-9 h-9 text-xs" 
+                       placeholder="Name, email, phone..." 
+                       value={search}
+                       onChange={e => setSearch(e.target.value)}
+                     />
+                  </div>
+               </div>
+               
+               <div className="space-y-2">
+                  <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Status Filter</label>
+                  <div className="flex flex-col gap-1">
+                     {statuses.map(s => (
+                       <button
+                         key={s}
+                         onClick={() => setFilter(s)}
+                         className={cn(
+                           "text-left px-3 py-2 rounded-lg text-xs font-medium transition-all capitalize",
+                           filter === s ? "bg-primary text-primary-foreground shadow-sm" : "hover:bg-muted text-muted-foreground"
+                         )}
+                       >
+                         {s}
+                         {filter === s && <span className="float-right">{filteredLeads.length}</span>}
+                       </button>
+                     ))}
+                  </div>
+               </div>
 
-      <div className="card-surface overflow-hidden">
-        <table className="w-full">
-          <thead>
-            <tr className="border-b" style={{ borderColor: 'var(--border)' }}>
-              <th className="w-10 px-5 py-3" />
-              <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Lead</th>
-              <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Contact</th>
-              <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Source</th>
-              <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Status</th>
-              <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Added</th>
-              <th className="text-right px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              Array.from({ length: 4 }).map((_, i) => (
-                <tr key={i} className="border-b last:border-0" style={{ borderColor: 'var(--border)' }}>
-                  <td className="px-5 py-3"><div className="w-4 h-4 rounded shimmer-bg" /></td>
-                  <td className="px-5 py-3"><div className="w-28 h-4 rounded shimmer-bg" /></td>
-                  <td className="px-5 py-3"><div className="w-36 h-4 rounded shimmer-bg" /></td>
-                  <td className="px-5 py-3"><div className="w-16 h-4 rounded shimmer-bg" /></td>
-                  <td className="px-5 py-3"><div className="w-16 h-5 rounded shimmer-bg" /></td>
-                  <td className="px-5 py-3"><div className="w-20 h-4 rounded shimmer-bg" /></td>
-                  <td className="px-5 py-3"><div className="w-8 h-4 rounded shimmer-bg ml-auto" /></td>
-                </tr>
-              ))
-            ) : leads.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="px-5 py-12 text-center">
-                  <Users className="w-10 h-10 mx-auto mb-3" style={{ color: 'var(--text-4)' }} />
-                  <p className="text-[13px] font-medium" style={{ color: 'var(--text-3)' }}>No clients found</p>
-                  <p className="text-[12px] mt-1" style={{ color: 'var(--text-4)' }}>Add your first client</p>
-                </td>
-              </tr>
-            ) : (
-              leads.map((lead) => (
-                <Fragment key={lead.id}>
-                  <tr
-                    className="border-b last:border-0 hover:bg-[var(--bg-raised)] transition-colors cursor-pointer"
-                    style={{ borderColor: 'var(--border)' }}
-                    onClick={() => toggleExpand(lead.id, lead)}
+               <div className="pt-4 border-t">
+                  <button 
+                     onClick={() => setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc')}
+                     className="w-full flex items-center justify-between text-[10px] font-bold uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors"
                   >
-                    <td className="px-5 py-3">
-                      {expandedId === lead.id ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                    </td>
-                    <td className="px-5 py-3">
-                      <div className="text-[13px] font-medium" style={{ color: 'var(--text-1)' }}>{lead.name}</div>
-                    </td>
-                    <td className="px-5 py-3">
-                      <div className="space-y-0.5">
-                        {lead.email && (
-                          <div className="flex items-center gap-1.5 text-[12px]" style={{ color: 'var(--text-3)' }}>
-                            <Mail className="w-3 h-3" />
-                            {lead.email}
+                     <span>Sort: {sortOrder === 'desc' ? 'Newest' : 'Oldest'}</span>
+                     <ArrowUpDown className="w-3 h-3" />
+                  </button>
+               </div>
+            </div>
+         </div>
+
+         {/* Main Content */}
+         <div className="lg:col-span-3 space-y-4">
+            {loading ? (
+              <div className="space-y-3">
+                 {[1,2,3,4].map(i => <div key={i} className="h-16 bg-muted animate-pulse rounded-xl" />)}
+              </div>
+            ) : filteredLeads.length === 0 ? (
+              <div className="bg-card border border-dashed rounded-2xl py-24 text-center">
+                 <Users className="w-12 h-12 text-muted/20 mx-auto mb-4" />
+                 <p className="text-muted-foreground font-medium">No clients found matching your criteria.</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredLeads.map((lead) => (
+                  <div key={lead.id} className="bg-card border rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow">
+                    <div 
+                      className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer"
+                      onClick={() => toggleExpand(lead.id, lead)}
+                    >
+                       <div className="flex items-center gap-4 min-w-0">
+                          <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center text-muted-foreground font-bold">
+                             {lead.name[0]}
                           </div>
-                        )}
-                        {lead.phone && (
-                          <div className="flex items-center gap-1.5 text-[12px]" style={{ color: 'var(--text-3)' }}>
-                            <Phone className="w-3 h-3" />
-                            {lead.phone}
+                          <div className="min-w-0">
+                             <h3 className="text-sm font-bold truncate">{lead.name}</h3>
+                             <div className="flex items-center gap-3 mt-1">
+                                {lead.email && <span className="text-[10px] text-muted-foreground flex items-center gap-1"><Mail className="w-2.5 h-2.5" /> {lead.email}</span>}
+                                {lead.phone && <span className="text-[10px] text-muted-foreground flex items-center gap-1"><Phone className="w-2.5 h-2.5" /> {lead.phone}</span>}
+                             </div>
                           </div>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-5 py-3">
-                      {lead.source ? (
-                        <span className="badge bg-gray-50 text-gray-600 border-gray-200">
-                          <Globe className="w-3 h-3" />
-                          {lead.source}
-                        </span>
-                      ) : (
-                        <span className="text-[12px]" style={{ color: 'var(--text-4)' }}>—</span>
-                      )}
-                    </td>
-                    <td className="px-5 py-3">
-                      <span className={`badge ${statusColors[lead.status] || 'bg-gray-50 text-gray-600 border-gray-200'}`}>
-                        {lead.status}
-                      </span>
-                    </td>
-                    <td className="px-5 py-3 text-[13px]" style={{ color: 'var(--text-3)' }}>
-                      {format(new Date(lead.created_at), 'MMM d')}
-                    </td>
-                    <td className="px-5 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                      <select
-                        value={lead.status}
-                        onChange={(e) => updateStatus(lead.id, e.target.value)}
-                        className="text-[12px] px-2 py-1 rounded-lg border bg-white cursor-pointer"
-                        style={{ borderColor: 'var(--border)', color: 'var(--text-2)' }}
-                      >
-                        <option value="new">New</option>
-                        <option value="active">Active</option>
-                        <option value="contacted">Contacted</option>
-                        <option value="qualified">Qualified</option>
-                        <option value="converted">Converted</option>
-                        <option value="lost">Lost</option>
-                      </select>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td colSpan={7} className="p-0">
-                      <AnimatePresence>
-                        {expandedId === lead.id && (
-                          <motion.div
-                            initial={{ height: 0, opacity: 0 }}
-                            animate={{ height: 'auto', opacity: 1 }}
-                            exit={{ height: 0, opacity: 0 }}
-                            transition={{ duration: 0.2 }}
-                          >
-                            <div className="px-5 py-4 border-t" style={{ borderColor: 'var(--border)' }}>
-                              <div className="flex gap-4">
-                                <div className="flex-1">
-                                  <h4 className="text-[12px] font-semibold uppercase mb-2" style={{ color: 'var(--text-2)' }}>Appointments</h4>
-                                  {(appointments[lead.id] ?? []).length > 0 ? (
-                                    <div className="rounded-lg border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
-                                      <table className="w-full text-[12px]">
-                                        <thead>
-                                          <tr className="border-b" style={{ borderColor: 'var(--border)', background: 'var(--bg-raised)' }}>
-                                            <th className="text-left px-3 py-2 font-medium" style={{ color: 'var(--text-3)' }}>Date</th>
-                                            <th className="text-left px-3 py-2 font-medium" style={{ color: 'var(--text-3)' }}>Time</th>
-                                            <th className="text-left px-3 py-2 font-medium" style={{ color: 'var(--text-3)' }}>Status</th>
-                                          </tr>
-                                        </thead>
-                                        <tbody>
-                                          {(appointments[lead.id] ?? []).map((appt) => (
-                                            <tr key={appt.id} className="border-b last:border-0" style={{ borderColor: 'var(--border)' }}>
-                                              <td className="px-3 py-2" style={{ color: 'var(--text-2)' }}>{appt.date}</td>
-                                              <td className="px-3 py-2" style={{ color: 'var(--text-2)' }}>{appt.time}</td>
-                                              <td className="px-3 py-2">
-                                                <span className={`badge ${statusColors[appt.status] || 'bg-gray-50 text-gray-600 border-gray-200'}`}>
-                                                  {appt.status}
-                                                </span>
-                                              </td>
-                                            </tr>
-                                          ))}
-                                        </tbody>
-                                      </table>
-                                    </div>
-                                  ) : (
-                                    <p className="text-[12px]" style={{ color: 'var(--text-4)' }}>No appointments found</p>
-                                  )}
-                                </div>
-                                <div className="flex-1">
-                                  <h4 className="text-[12px] font-semibold uppercase mb-2" style={{ color: 'var(--text-2)' }}>Chat Logs</h4>
-                                  {(chatLogs[lead.id] ?? []).length > 0 ? (
-                                    <div className="space-y-2">
-                                      {(chatLogs[lead.id] ?? []).map((log) => (
-                                        <div key={log.id} className="flex items-center justify-between px-3 py-2 rounded-lg border" style={{ borderColor: 'var(--border)' }}>
-                                          <div className="space-y-0.5">
-                                            <div className="text-[12px] font-medium" style={{ color: 'var(--text-2)' }}>{log.visitor_name}</div>
-                                            <div className="text-[11px]" style={{ color: 'var(--text-4)' }}>
-                                              {format(new Date(log.created_at), 'MMM d, yyyy')} · {log.message_count} messages
-                                            </div>
+                       </div>
+                       
+                       <div className="flex items-center gap-4 shrink-0">
+                          <div className="text-right hidden sm:block">
+                             <span className={cn("text-[10px] font-bold px-2 py-0.5 rounded-full border uppercase tracking-tighter", statusColors[lead.status])}>
+                                {lead.status}
+                             </span>
+                             <p className="text-[9px] text-muted-foreground mt-1 font-mono uppercase">Added {format(new Date(lead.created_at), 'MMM d, yyyy')}</p>
+                          </div>
+                          <div className={cn("transition-transform duration-200", expandedId === lead.id && "rotate-90")}>
+                             <ChevronRight className="w-4 h-4 text-muted-foreground" />
+                          </div>
+                       </div>
+                    </div>
+
+                    <AnimatePresence>
+                       {expandedId === lead.id && (
+                         <motion.div 
+                           initial={{ height: 0, opacity: 0 }}
+                           animate={{ height: 'auto', opacity: 1 }}
+                           exit={{ height: 0, opacity: 0 }}
+                           className="border-t bg-muted/10 overflow-hidden"
+                         >
+                            <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-8">
+                               {/* Left: Activity */}
+                               <div className="space-y-4">
+                                  <h4 className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground flex items-center gap-2">
+                                     <Calendar className="w-3 h-3" /> Scheduled Activity
+                                  </h4>
+                                  <div className="space-y-2">
+                                     {appointments[lead.id]?.length ? appointments[lead.id].map(a => (
+                                       <div key={a.id} className="bg-card border rounded-lg p-3 text-xs flex justify-between items-center shadow-sm">
+                                          <div>
+                                             <p className="font-bold">{a.date}</p>
+                                             <p className="text-muted-foreground">{a.time}</p>
                                           </div>
-                                          <button
-                                            onClick={() => log.transcript && openTranscript(log.transcript)}
-                                            className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium hover:bg-[var(--bg-raised)]"
-                                            style={{ color: 'var(--text-2)' }}
+                                          <span className="text-[9px] bg-muted px-1.5 py-0.5 rounded font-bold uppercase">{a.status}</span>
+                                       </div>
+                                     )) : <p className="text-xs text-muted-foreground italic">No upcoming viewings.</p>}
+                                  </div>
+                               </div>
+
+                               {/* Right: History & Actions */}
+                               <div className="space-y-4">
+                                  <h4 className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground flex items-center gap-2">
+                                     <MessageCircle className="w-3 h-3" /> Interaction History
+                                  </h4>
+                                  <div className="space-y-2">
+                                     {chatLogs[lead.id]?.length ? chatLogs[lead.id].map(log => (
+                                       <div key={log.id} className="bg-card border rounded-lg p-3 text-xs flex justify-between items-center shadow-sm">
+                                          <div>
+                                             <p className="font-bold">{log.message_count} messages</p>
+                                             <p className="text-muted-foreground">{format(new Date(log.created_at), 'MMM d, yyyy')}</p>
+                                          </div>
+                                          <button 
+                                            onClick={() => openTranscript(log.transcript || "")}
+                                            className="text-primary hover:underline font-bold text-[10px] uppercase"
                                           >
-                                            <ExternalLink className="w-3 h-3" />
-                                            View
+                                            View Transcript
                                           </button>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  ) : (
-                                    <p className="text-[12px]" style={{ color: 'var(--text-4)' }}>No chat logs found</p>
-                                  )}
-                                </div>
-                              </div>
+                                       </div>
+                                     )) : <p className="text-xs text-muted-foreground italic">No recorded chat sessions.</p>}
+                                  </div>
+
+                                  <div className="pt-4 border-t space-y-3">
+                                     <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Administrative Actions</label>
+                                     <div className="flex items-center gap-2">
+                                        <select 
+                                          className="text-xs bg-background border rounded px-3 py-1.5 outline-none flex-1"
+                                          value={lead.status}
+                                          onChange={e => updateStatus(lead.id, e.target.value)}
+                                        >
+                                           {statuses.filter(s => s !== 'all').map(s => <option key={s} value={s}>{s.toUpperCase()}</option>)}
+                                        </select>
+                                        <button className="p-2 text-destructive hover:bg-destructive/10 rounded transition-colors" title="Delete Client">
+                                           <X className="w-4 h-4" />
+                                        </button>
+                                     </div>
+                                  </div>
+                               </div>
                             </div>
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </td>
-                  </tr>
-                </Fragment>
-              ))
+                         </motion.div>
+                       )}
+                    </AnimatePresence>
+                  </div>
+                ))}
+              </div>
             )}
-          </tbody>
-        </table>
+         </div>
       </div>
 
+      {/* New Client Modal */}
       <AnimatePresence>
         {dialogOpen && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 bg-black/50 z-40"
-              onClick={() => setDialogOpen(false)}
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="fixed inset-0 z-50 flex items-center justify-center p-4"
-            >
-              <div className="card-raised w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
-                <div className="flex items-center justify-between mb-5">
-                  <h2 className="text-[15px] font-semibold" style={{ color: 'var(--text-1)' }}>New Client</h2>
-                  <button onClick={() => setDialogOpen(false)} className="p-1 rounded-lg hover:bg-[var(--bg-raised)]">
-                    <X className="w-4 h-4" style={{ color: 'var(--text-3)' }} />
-                  </button>
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm" onClick={() => !submitting && setDialogOpen(false)}>
+             <motion.div 
+               initial={{ opacity: 0, scale: 0.95 }}
+               animate={{ opacity: 1, scale: 1 }}
+               exit={{ opacity: 0, scale: 0.95 }}
+               className="bg-card border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden" 
+               onClick={e => e.stopPropagation()}
+             >
+                <div className="p-6 border-b bg-muted/20 flex items-center justify-between">
+                   <h3 className="font-bold">Add New Client</h3>
+                   <button onClick={() => setDialogOpen(false)}><X className="w-5 h-5" /></button>
                 </div>
-                <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-                  <div>
-                    <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>Name</label>
-                    <input {...register('name')} placeholder="John Smith" className="input-field" />
-                    {errors.name && <p className="text-[12px] text-red-500 mt-1">{errors.name.message}</p>}
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>Email</label>
-                      <input {...register('email')} type="email" placeholder="john@email.com" className="input-field" />
-                      {errors.email && <p className="text-[12px] text-red-500 mt-1">{errors.email.message}</p>}
-                    </div>
-                    <div>
-                      <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>Phone</label>
-                      <input {...register('phone')} placeholder="(555) 123-4567" className="input-field" />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>Source</label>
-                    <select {...register('source')} className="input-field">
-                      <option value="">Select source...</option>
-                      <option value="website">Website</option>
-                      <option value="referral">Referral</option>
-                      <option value="zillow">Zillow</option>
-                      <option value="realtor">Realtor.com</option>
-                      <option value="cold_call">Cold Call</option>
-                      <option value="social_media">Social Media</option>
-                      <option value="other">Other</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>Notes</label>
-                    <textarea {...register('notes')} placeholder="Additional notes..." rows={3} className="input-field resize-none" />
-                  </div>
-                  <div className="flex justify-end gap-2 pt-2">
-                    <button type="button" onClick={() => setDialogOpen(false)} className="btn-secondary">Cancel</button>
-                    <button type="submit" disabled={submitting} className="btn-primary">
-                      {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Add Client'}
-                    </button>
-                  </div>
+                <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-4">
+                   <div className="space-y-1">
+                      <label className="text-xs font-bold text-muted-foreground uppercase">Full Name</label>
+                      <input {...register('name')} className="input-field" placeholder="Jane Doe" />
+                      {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
+                   </div>
+                   <div className="grid grid-cols-2 gap-4">
+                      <div className="space-y-1">
+                         <label className="text-xs font-bold text-muted-foreground uppercase">Email</label>
+                         <input {...register('email')} className="input-field" type="email" placeholder="jane@example.com" />
+                      </div>
+                      <div className="space-y-1">
+                         <label className="text-xs font-bold text-muted-foreground uppercase">Phone</label>
+                         <input {...register('phone')} className="input-field" placeholder="+1234567890" />
+                      </div>
+                   </div>
+                   <div className="space-y-1">
+                      <label className="text-xs font-bold text-muted-foreground uppercase">Lead Source</label>
+                      <select {...register('source')} className="input-field">
+                         <option value="direct">Direct</option>
+                         <option value="referral">Referral</option>
+                         <option value="website">Website</option>
+                         <option value="social">Social Media</option>
+                         <option value="ads">Advertisements</option>
+                      </select>
+                   </div>
+                   <div className="space-y-1">
+                      <label className="text-xs font-bold text-muted-foreground uppercase">Internal Notes</label>
+                      <textarea {...register('notes')} className="input-field min-h-[80px]" placeholder="Brief context about this lead..." />
+                   </div>
+                   <div className="pt-4 flex justify-end gap-3">
+                      <button type="button" onClick={() => setDialogOpen(false)} className="btn-secondary">Cancel</button>
+                      <button type="submit" disabled={submitting} className="btn-primary min-w-[120px]">
+                         {submitting ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Plus className="w-4 h-4 mr-2" />}
+                         Add Client
+                      </button>
+                   </div>
                 </form>
-              </div>
-            </motion.div>
-          </>
+             </motion.div>
+          </div>
         )}
       </AnimatePresence>
 
+      {/* Transcript Modal */}
       <AnimatePresence>
         {transcriptOpen && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 bg-black/50 z-40"
-              onClick={() => setTranscriptOpen(null)}
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="fixed inset-0 z-50 flex items-center justify-center p-4"
-            >
-              <div className="card-raised w-full max-w-lg p-6" onClick={(e) => e.stopPropagation()}>
-                <div className="flex items-center justify-between mb-5">
-                  <h2 className="text-[15px] font-semibold" style={{ color: 'var(--text-1)' }}>Chat Transcript</h2>
-                  <button onClick={() => setTranscriptOpen(null)} className="p-1 rounded-lg hover:bg-[var(--bg-raised)]">
-                    <X className="w-4 h-4" style={{ color: 'var(--text-3)' }} />
-                  </button>
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-background/90" onClick={() => setTranscriptOpen(false)}>
+             <motion.div 
+               initial={{ opacity: 0, y: 20 }}
+               animate={{ opacity: 1, y: 0 }}
+               className="bg-card border rounded-2xl shadow-2xl w-full max-w-2xl max-h-[80vh] flex flex-col overflow-hidden" 
+               onClick={e => e.stopPropagation()}
+             >
+                <div className="p-4 border-b flex items-center justify-between">
+                   <h3 className="font-bold">Interaction Transcript</h3>
+                   <button onClick={() => setTranscriptOpen(false)}><X className="w-5 h-5" /></button>
                 </div>
-                <div className="max-h-96 overflow-y-auto text-[13px] whitespace-pre-wrap" style={{ color: 'var(--text-2)' }}>
-                  {transcriptContent}
+                <div className="flex-1 overflow-y-auto p-6 text-sm font-mono leading-relaxed bg-muted/20">
+                   {transcriptContent}
                 </div>
-              </div>
-            </motion.div>
-          </>
+             </motion.div>
+          </div>
         )}
       </AnimatePresence>
     </div>

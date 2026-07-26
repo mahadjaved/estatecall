@@ -12,10 +12,9 @@ import {
   Home,
   Building2,
   MessageCircle,
+  ArrowUpRight,
 } from 'lucide-react'
 import {
-  LineChart,
-  Line,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -28,9 +27,10 @@ import {
   Cell,
 } from 'recharts'
 import { createClient } from '@/lib/supabase/client'
-import { format, startOfWeek, endOfWeek, eachDayOfInterval, isSameDay } from 'date-fns'
+import { format, startOfWeek, endOfWeek, eachDayOfInterval } from 'date-fns'
 import { type Listing, type Lead } from '@/types'
 import Link from 'next/link'
+import { cn, formatPrice } from '@/lib/utils'
 
 interface Stats {
   totalAgents: number
@@ -65,27 +65,11 @@ interface ChatLog {
 }
 
 const statusColors: Record<string, string> = {
-  scheduled: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-  confirmed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  completed: 'bg-slate-50 text-slate-600 border-slate-200',
-  cancelled: 'bg-red-50 text-red-600 border-red-200',
-  pending: 'bg-amber-50 text-amber-700 border-amber-200',
-}
-
-const leadStatusColors: Record<string, string> = {
-  new: 'bg-blue-50 text-blue-700 border-blue-200',
-  contacted: 'bg-amber-50 text-amber-700 border-amber-200',
-  qualified: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-  converted: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  lost: 'bg-red-50 text-red-600 border-red-200',
-}
-
-const listingStatusColors: Record<string, string> = {
-  available: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  pending: 'bg-amber-50 text-amber-700 border-amber-200',
-  sold: 'bg-blue-50 text-blue-700 border-blue-200',
-  rented: 'bg-purple-50 text-purple-700 border-purple-200',
-  inactive: 'bg-slate-50 text-slate-600 border-slate-200',
+  scheduled: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
+  confirmed: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
+  completed: 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400',
+  cancelled: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
+  pending: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
 }
 
 export default function DashboardPage() {
@@ -226,16 +210,11 @@ export default function DashboardPage() {
   }, [fetchData])
 
   const statCards = [
-    { label: 'Total Agents', value: stats.totalAgents, icon: Bot, color: 'var(--teal-600)' },
-    { label: 'Upcoming Appointments', value: stats.upcomingAppointments, icon: Calendar, color: '#059669' },
-    { label: 'Total Leads', value: stats.totalLeads, icon: Users, color: '#d97706' },
-    { label: 'Active Leads', value: stats.activeLeads, icon: UserCheck, color: '#7c3aed' },
+    { label: 'Total Agents', value: stats.totalAgents, icon: Bot, trend: '+2 this month' },
+    { label: 'Viewings Scheduled', value: stats.upcomingAppointments, icon: Calendar, trend: 'Next 7 days' },
+    { label: 'New Leads', value: stats.activeLeads, icon: UserCheck, trend: 'Action required' },
+    { label: 'Total Clients', value: stats.totalLeads, icon: Users, trend: 'Database size' },
   ]
-
-  const formatPrice = (price: number | null) => {
-    if (!price) return 'TBD'
-    return `$${price.toLocaleString()}`
-  }
 
   function timeAgo(date: string) {
     const seconds = Math.floor((new Date().getTime() - new Date(date).getTime()) / 1000)
@@ -246,15 +225,14 @@ export default function DashboardPage() {
     if (hours < 24) return `${hours}h ago`
     const days = Math.floor(hours / 24)
     if (days < 30) return `${days}d ago`
-    const months = Math.floor(days / 30)
-    return `${months}mo ago`
+    return format(new Date(date), 'MMM d')
   }
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div>
-        <h1 className="text-xl font-bold" style={{ color: 'var(--text-1)' }}>Dashboard</h1>
-        <p className="text-sm mt-0.5" style={{ color: 'var(--text-3)' }}>Overview of your business performance</p>
+    <div className="space-y-8 animate-in fade-in duration-700">
+      <div className="flex flex-col gap-1">
+        <h1 className="text-3xl font-bold tracking-tight">Dashboard Overview</h1>
+        <p className="text-muted-foreground text-sm">Welcome back. Here is what's happening today.</p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -263,556 +241,284 @@ export default function DashboardPage() {
           return (
             <motion.div
               key={card.label}
-              initial={{ opacity: 0, y: 10 }}
+              initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: i * 0.05 }}
-              className="stat-card p-4"
+              transition={{ delay: i * 0.1 }}
+              className="bg-card border rounded-xl p-6 shadow-sm hover:shadow-md transition-shadow"
             >
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-[12px] font-medium" style={{ color: 'var(--text-3)' }}>
-                  {card.label}
-                </span>
-                <div
-                  className="w-8 h-8 rounded-lg flex items-center justify-center"
-                  style={{ background: `${card.color}15` }}
-                >
-                  <Icon className="w-4 h-4" style={{ color: card.color }} />
-                </div>
+              <div className="flex items-center justify-between space-y-0 pb-2">
+                <p className="text-sm font-medium text-muted-foreground">{card.label}</p>
+                <Icon className="h-4 w-4 text-muted-foreground" />
               </div>
-              <div className="text-2xl font-bold" style={{ color: 'var(--text-1)' }}>
-                {loading ? (
-                  <div className="w-12 h-7 rounded shimmer-bg" />
-                ) : (
-                  card.value
-                )}
+              <div className="flex flex-col">
+                <h2 className="text-2xl font-bold">
+                  {loading ? (
+                    <div className="h-8 w-16 bg-muted animate-pulse rounded" />
+                  ) : (
+                    card.value
+                  )}
+                </h2>
+                <p className="text-xs text-muted-foreground mt-1">{card.trend}</p>
               </div>
             </motion.div>
           )
         })}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 card-surface p-5">
-          <div className="flex items-center gap-2 mb-4">
-            <TrendingUp className="w-4 h-4" style={{ color: 'var(--teal-600)' }} />
-            <h2 className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>
-              Appointments This Week
-            </h2>
+      <div className="grid grid-cols-1 lg:grid-cols-7 gap-6">
+        {/* Main Chart */}
+        <div className="lg:col-span-4 bg-card border rounded-xl shadow-sm overflow-hidden">
+          <div className="p-6 border-b bg-muted/20">
+            <div className="flex items-center gap-2">
+               <TrendingUp className="w-4 h-4 text-primary" />
+               <h2 className="font-semibold">Weekly Activity</h2>
+            </div>
           </div>
-          <div className="h-56">
-            {loading ? (
-              <div className="w-full h-full rounded shimmer-bg" />
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={weekData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                  <XAxis
-                    dataKey="name"
-                    tick={{ fontSize: 11, fill: '#64748b' }}
-                    axisLine={{ stroke: '#e2e8f0' }}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    tick={{ fontSize: 11, fill: '#64748b' }}
-                    axisLine={{ stroke: '#e2e8f0' }}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      background: 'var(--bg-surface)',
-                      border: '1px solid var(--border)',
-                      borderRadius: '10px',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Bar
-                    dataKey="appointments"
-                    fill="var(--teal-500)"
-                    radius={[4, 4, 0, 0]}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
+          <div className="p-6">
+            <div className="h-[300px]">
+              {loading ? (
+                <div className="w-full h-full bg-muted animate-pulse rounded" />
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={weekData}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="currentColor" className="text-muted/20" />
+                    <XAxis
+                      dataKey="name"
+                      tick={{ fontSize: 12 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      allowDecimals={false}
+                      tick={{ fontSize: 12 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      cursor={{ fill: 'currentColor', opacity: 0.1 }}
+                      contentStyle={{
+                        backgroundColor: 'hsl(var(--card))',
+                        border: '1px solid hsl(var(--border))',
+                        borderRadius: '8px',
+                      }}
+                    />
+                    <Bar
+                      dataKey="appointments"
+                      fill="currentColor"
+                      className="text-primary"
+                      radius={[4, 4, 0, 0]}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
           </div>
         </div>
 
-        <div className="card-surface p-5">
-          <div className="flex items-center gap-2 mb-4">
-            <Clock className="w-4 h-4" style={{ color: 'var(--teal-600)' }} />
-            <h2 className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>
-              Lead Sources
-            </h2>
+        {/* Lead Sources */}
+        <div className="lg:col-span-3 bg-card border rounded-xl shadow-sm flex flex-col">
+          <div className="p-6 border-b bg-muted/20">
+             <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-primary" />
+                <h2 className="font-semibold">Traffic Sources</h2>
+             </div>
           </div>
-          <div className="h-56">
+          <div className="p-6 flex-1 flex flex-col justify-center">
             {loading ? (
-              <div className="w-full h-full rounded shimmer-bg" />
+              <div className="h-[200px] w-full bg-muted animate-pulse rounded" />
             ) : sourceData.length === 0 ? (
-              <div className="w-full h-full flex items-center justify-center">
-                <p className="text-[13px]" style={{ color: 'var(--text-4)' }}>No lead data yet</p>
+              <div className="flex flex-col items-center justify-center text-center py-12">
+                 <Users className="w-12 h-12 text-muted/30 mb-4" />
+                 <p className="text-sm text-muted-foreground">No traffic data recorded</p>
               </div>
             ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={sourceData} layout="vertical" margin={{ left: 20, right: 20 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" horizontal={false} />
-                  <XAxis
-                    type="number"
-                    allowDecimals={false}
-                    tick={{ fontSize: 11, fill: '#64748b' }}
-                    axisLine={{ stroke: '#e2e8f0' }}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    type="category"
-                    dataKey="name"
-                    tick={{ fontSize: 11, fill: '#64748b' }}
-                    axisLine={{ stroke: '#e2e8f0' }}
-                    tickLine={false}
-                    width={70}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      background: 'var(--bg-surface)',
-                      border: '1px solid var(--border)',
-                      borderRadius: '10px',
-                      fontSize: '12px',
-                    }}
-                    cursor={{ fill: 'rgba(99,102,241,0.08)' }}
-                  />
-                  <Bar
-                    dataKey="count"
-                    fill="var(--teal-500)"
-                    radius={[0, 6, 6, 0]}
-                    maxBarSize={32}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
+              <div className="space-y-4">
+                {sourceData.map((source, idx) => (
+                  <div key={source.name} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                       <span className="font-medium">{source.name}</span>
+                       <span className="text-muted-foreground">{source.count} leads</span>
+                    </div>
+                    <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
+                       <div 
+                         className="h-full bg-primary" 
+                         style={{ width: `${(source.count / Math.max(...sourceData.map(s => s.count))) * 100}%` }} 
+                       />
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         </div>
       </div>
 
-      <div className="card-surface">
-        <div className="p-5 border-b" style={{ borderColor: 'var(--border)' }}>
-          <h2 className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>
-            Recent Appointments
-          </h2>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b" style={{ borderColor: 'var(--border)' }}>
-                <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>
-                  Lead
-                </th>
-                <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>
-                  Date & Time
-                </th>
-                <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>
-                  Phone
-                </th>
-                <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>
-                  Status
-                </th>
-              </tr>
-            </thead>
-            <tbody>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Recent Appointments */}
+        <div className="bg-card border rounded-xl shadow-sm overflow-hidden">
+           <div className="p-6 border-b bg-muted/20 flex items-center justify-between">
+              <h2 className="font-semibold">Recent Appointments</h2>
+              <Link href="/admin/calendar" className="text-xs text-primary hover:underline flex items-center gap-1">
+                View Calendar <ArrowUpRight className="w-3 h-3" />
+              </Link>
+           </div>
+           <div className="divide-y">
               {loading ? (
-                Array.from({ length: 3 }).map((_, i) => (
-                  <tr key={i} className="border-b last:border-0" style={{ borderColor: 'var(--border)' }}>
-                    <td className="px-5 py-3"><div className="w-24 h-4 rounded shimmer-bg" /></td>
-                    <td className="px-5 py-3"><div className="w-32 h-4 rounded shimmer-bg" /></td>
-                    <td className="px-5 py-3"><div className="w-20 h-4 rounded shimmer-bg" /></td>
-                    <td className="px-5 py-3"><div className="w-16 h-5 rounded shimmer-bg" /></td>
-                  </tr>
+                Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="p-4 flex items-center gap-4">
+                    <div className="w-10 h-10 rounded bg-muted animate-pulse" />
+                    <div className="flex-1 space-y-2">
+                       <div className="h-4 w-32 bg-muted animate-pulse rounded" />
+                       <div className="h-3 w-48 bg-muted animate-pulse rounded" />
+                    </div>
+                  </div>
                 ))
               ) : appointments.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="px-5 py-8 text-center text-[13px]" style={{ color: 'var(--text-4)' }}>
-                    No appointments yet
-                  </td>
-                </tr>
+                <div className="p-12 text-center text-sm text-muted-foreground">No recent activity</div>
               ) : (
                 appointments.map((apt) => (
-                  <tr key={apt.id} className="border-b last:border-0 hover:bg-[var(--bg-raised)] transition-colors" style={{ borderColor: 'var(--border)' }}>
-                    <td className="px-5 py-3 text-[13px] font-medium" style={{ color: 'var(--text-1)' }}>
-                      {apt.lead_name}
-                    </td>
-                    <td className="px-5 py-3 text-[13px]" style={{ color: 'var(--text-2)' }}>
-                      {format(new Date(apt.scheduled_at), 'MMM d, yyyy h:mm a')}
-                    </td>
-                    <td className="px-5 py-3 text-[13px]" style={{ color: 'var(--text-3)' }}>
-                      {apt.lead_phone || '—'}
-                    </td>
-                    <td className="px-5 py-3">
-                      <span className={`badge ${statusColors[apt.status] || 'bg-gray-50 text-gray-600 border-gray-200'}`}>
-                        {apt.status}
-                      </span>
-                    </td>
-                  </tr>
+                  <div key={apt.id} className="p-4 flex items-center justify-between hover:bg-muted/30 transition-colors">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-xs">
+                         {apt.lead_name[0]}
+                      </div>
+                      <div>
+                        <p className="text-sm font-medium leading-none">{apt.lead_name}</p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                           {format(new Date(apt.scheduled_at), 'MMMM d, h:mm a')}
+                        </p>
+                      </div>
+                    </div>
+                    <span className={cn("text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-full border", statusColors[apt.status])}>
+                      {apt.status}
+                    </span>
+                  </div>
                 ))
               )}
-            </tbody>
-          </table>
+           </div>
+        </div>
+
+        {/* Recent Chat Activity */}
+        <div className="bg-card border rounded-xl shadow-sm overflow-hidden">
+           <div className="p-6 border-b bg-muted/20 flex items-center justify-between">
+              <h2 className="font-semibold">Chat Logs</h2>
+              <Link href="/admin/logs" className="text-xs text-primary hover:underline flex items-center gap-1">
+                Full History <ArrowUpRight className="w-3 h-3" />
+              </Link>
+           </div>
+           <div className="divide-y">
+              {loading ? (
+                Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="p-4 flex items-center gap-4">
+                    <div className="w-10 h-10 rounded-full bg-muted animate-pulse" />
+                    <div className="flex-1 space-y-2">
+                       <div className="h-4 w-32 bg-muted animate-pulse rounded" />
+                       <div className="h-3 w-48 bg-muted animate-pulse rounded" />
+                    </div>
+                  </div>
+                ))
+              ) : chatLogs.length === 0 ? (
+                <div className="p-12 text-center text-sm text-muted-foreground">No chat logs yet</div>
+              ) : (
+                chatLogs.slice(0, 5).map((log) => {
+                  const msgCount = Array.isArray(log.messages) ? log.messages.length : 0
+                  return (
+                    <div key={log.id} className="p-4 flex items-center justify-between hover:bg-muted/30 transition-colors">
+                      <div className="flex items-center gap-3">
+                         <div className="w-9 h-9 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center">
+                            <MessageCircle className="w-4 h-4 text-muted-foreground" />
+                         </div>
+                         <div>
+                            <p className="text-sm font-medium leading-none">{log.visitor_name || 'Anonymous Visitor'}</p>
+                            <p className="text-xs text-muted-foreground mt-1">{timeAgo(log.created_at)}</p>
+                         </div>
+                      </div>
+                      <div className="text-xs font-medium text-muted-foreground">
+                         {msgCount} messages
+                      </div>
+                    </div>
+                  )
+                })
+              )}
+           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="card-surface p-5">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <Building2 className="w-4 h-4" style={{ color: 'var(--teal-600)' }} />
-              <h2 className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>
-                Listings
-              </h2>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+         {/* Listings Summary Card */}
+         <div className="bg-card border rounded-xl shadow-sm p-6">
+            <div className="flex items-center justify-between mb-6">
+               <h3 className="font-semibold flex items-center gap-2"><Building2 className="w-4 h-4" /> Listings</h3>
+               <Link href="/admin/listings" className="text-xs text-primary hover:underline">Manage</Link>
             </div>
-            <Link
-              href="/admin/listings"
-              className="text-[12px] font-medium hover:underline"
-              style={{ color: 'var(--teal-600)' }}
-            >
-              View all →
-            </Link>
-          </div>
-          {loading ? (
             <div className="space-y-4">
-              <div className="flex gap-3">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="flex-1 space-y-1">
-                    <div className="w-full h-3 rounded shimmer-bg" />
-                    <div className="w-2/3 h-2 rounded shimmer-bg" />
-                  </div>
-                ))}
-              </div>
-              <div className="flex justify-center">
-                <div className="w-32 h-32 rounded-full shimmer-bg" />
-              </div>
+               {listings.slice(0, 3).map(listing => (
+                 <div key={listing.id} className="flex items-center gap-3 group">
+                   <div className="w-12 h-12 rounded-lg bg-muted overflow-hidden flex-shrink-0">
+                      {listing.photos?.[0] ? (
+                        <img src={listing.photos[0]} alt="" className="w-full h-full object-cover group-hover:scale-110 transition-transform" />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center"><Home className="w-5 h-5 text-muted/30" /></div>
+                      )}
+                   </div>
+                   <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium truncate">{listing.title}</p>
+                      <p className="text-xs text-primary font-bold">{formatPrice(listing.price)}</p>
+                   </div>
+                 </div>
+               ))}
+               {listings.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No listings active</p>}
             </div>
-          ) : listings.length === 0 ? (
-            <div className="flex items-center justify-center py-10">
-              <p className="text-[13px]" style={{ color: 'var(--text-4)' }}>No listings yet</p>
-            </div>
-          ) : (
-            (() => {
-              const available = listings.filter(l => l.status === 'available').length
-              const pending = listings.filter(l => l.status === 'pending').length
-              const sold = listings.filter(l => l.status === 'sold').length
-              const rented = listings.filter(l => l.status === 'rented').length
-              const pieData = [
-                { name: 'Available', value: available },
-                { name: 'Pending', value: pending },
-                { name: 'Sold', value: sold },
-                { name: 'Rented', value: rented },
-              ].filter(d => d.value > 0)
-              const pieColors = ['#10b981', '#f59e0b', '#3b82f6', '#8b5cf6']
-              const featured = listings.filter(l => l.is_featured || l.status === 'available').slice(0, 3)
+         </div>
 
-              return (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-4 gap-2">
-                    <div className="text-center">
-                      <p className="text-lg font-bold" style={{ color: 'var(--text-1)' }}>{listings.length}</p>
-                      <p className="text-[10px]" style={{ color: 'var(--text-3)' }}>Total</p>
-                    </div>
-                    <div className="text-center">
-                      <p className="text-lg font-bold text-emerald-600">{available}</p>
-                      <p className="text-[10px]" style={{ color: 'var(--text-3)' }}>Available</p>
-                    </div>
-                    <div className="text-center">
-                      <p className="text-lg font-bold text-amber-600">{pending}</p>
-                      <p className="text-[10px]" style={{ color: 'var(--text-3)' }}>Pending</p>
-                    </div>
-                    <div className="text-center">
-                      <p className="text-lg font-bold text-blue-600">{sold + rented}</p>
-                      <p className="text-[10px]" style={{ color: 'var(--text-3)' }}>Sold/Rented</p>
-                    </div>
-                  </div>
-                  <div className="flex justify-center">
-                    <div className="w-36 h-36">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
-                          <Pie
-                            data={pieData}
-                            cx="50%"
-                            cy="50%"
-                            innerRadius={30}
-                            outerRadius={55}
-                            paddingAngle={3}
-                            dataKey="value"
-                          >
-                            {pieData.map((entry, index) => (
-                              <Cell key={`cell-${index}`} fill={pieColors[index % pieColors.length]} />
-                            ))}
-                          </Pie>
-                          <Tooltip
-                            contentStyle={{
-                              background: 'var(--bg-surface)',
-                              border: '1px solid var(--border)',
-                              borderRadius: '10px',
-                              fontSize: '12px',
-                            }}
-                          />
-                        </PieChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    {featured.map(listing => (
-                      <div
-                        key={listing.id}
-                        className="flex items-center gap-3 p-2 rounded-lg hover:bg-[var(--bg-raised)] transition-colors"
+         {/* Stats and Mini-Pie */}
+         <div className="lg:col-span-2 bg-card border rounded-xl shadow-sm p-6">
+            <div className="flex items-center justify-between mb-6">
+               <h3 className="font-semibold flex items-center gap-2"><ArrowUpRight className="w-4 h-4" /> Market Share</h3>
+               <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-widest">Real-time</span>
+            </div>
+            <div className="flex flex-col md:flex-row items-center gap-8">
+               <div className="w-40 h-40">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={[
+                          { name: 'Available', value: listings.filter(l => l.status === 'available').length || 1 },
+                          { name: 'Sold/Rented', value: listings.filter(l => ['sold', 'rented'].includes(l.status)).length || 0 },
+                          { name: 'Pending', value: listings.filter(l => l.status === 'pending').length || 0 },
+                        ]}
+                        innerRadius={50}
+                        outerRadius={80}
+                        paddingAngle={5}
+                        dataKey="value"
                       >
-                        <div className="w-10 h-10 rounded-md overflow-hidden flex-shrink-0 bg-[var(--bg-raised)] flex items-center justify-center">
-                          {listing.photos && listing.photos.length > 0 ? (
-                            <img
-                              src={listing.photos[0]}
-                              alt={listing.title}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <Home className="w-4 h-4" style={{ color: 'var(--text-4)' }} />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[12px] font-medium truncate" style={{ color: 'var(--text-1)' }}>
-                            {listing.title}
-                          </p>
-                          <p className="text-[11px] font-semibold" style={{ color: 'var(--teal-600)' }}>
-                            {formatPrice(listing.price)}
-                          </p>
-                        </div>
-                        <span
-                          className={`badge text-[10px] px-1.5 py-0.5 flex-shrink-0 ${listingStatusColors[listing.status] || 'bg-gray-50 text-gray-600 border-gray-200'}`}
-                        >
-                          {listing.status}
-                        </span>
-                      </div>
-                    ))}
+                         <Cell fill="currentColor" className="text-primary" />
+                         <Cell fill="currentColor" className="text-emerald-500" />
+                         <Cell fill="currentColor" className="text-amber-500" />
+                      </Pie>
+                    </PieChart>
+                  </ResponsiveContainer>
+               </div>
+               <div className="flex-1 grid grid-cols-2 gap-4 w-full">
+                  <div className="p-3 rounded-lg bg-muted/30 border">
+                     <p className="text-xs text-muted-foreground">Available</p>
+                     <p className="text-xl font-bold">{listings.filter(l => l.status === 'available').length}</p>
                   </div>
-                </div>
-              )
-            })()
-          )}
-        </div>
-
-        <div className="card-surface p-5">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <Users className="w-4 h-4" style={{ color: 'var(--teal-600)' }} />
-              <h2 className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>
-                Clients
-              </h2>
+                  <div className="p-3 rounded-lg bg-muted/30 border">
+                     <p className="text-xs text-muted-foreground">Contracted</p>
+                     <p className="text-xl font-bold">{listings.filter(l => ['sold', 'rented', 'pending'].includes(l.status)).length}</p>
+                  </div>
+                  <div className="p-3 rounded-lg bg-muted/30 border">
+                     <p className="text-xs text-muted-foreground">Leads Converted</p>
+                     <p className="text-xl font-bold">{clients.filter(c => c.status === 'converted').length}</p>
+                  </div>
+                  <div className="p-3 rounded-lg bg-muted/30 border">
+                     <p className="text-xs text-muted-foreground">Active Agents</p>
+                     <p className="text-xl font-bold">{stats.totalAgents}</p>
+                  </div>
+               </div>
             </div>
-            <Link
-              href="/admin/leads"
-              className="text-[12px] font-medium hover:underline"
-              style={{ color: 'var(--teal-600)' }}
-            >
-              View all →
-            </Link>
-          </div>
-          {loading ? (
-            <div className="space-y-4">
-              <div className="flex gap-3">
-                {Array.from({ length: 2 }).map((_, i) => (
-                  <div key={i} className="flex-1 space-y-1">
-                    <div className="w-full h-3 rounded shimmer-bg" />
-                    <div className="w-2/3 h-2 rounded shimmer-bg" />
-                  </div>
-                ))}
-              </div>
-              <div className="h-40 rounded shimmer-bg" />
-            </div>
-          ) : clients.length === 0 ? (
-            <div className="flex items-center justify-center py-10">
-              <p className="text-[13px]" style={{ color: 'var(--text-4)' }}>No clients yet</p>
-            </div>
-          ) : (
-            (() => {
-              const totalClients = clients.length
-              const newClients = clients.filter(c => c.status === 'new').length
-              const convertedClients = clients.filter(c => c.status === 'converted').length
-              const recentClients = clients.slice(0, 5)
-
-              return (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="text-center">
-                      <p className="text-lg font-bold" style={{ color: 'var(--text-1)' }}>{totalClients}</p>
-                      <p className="text-[10px]" style={{ color: 'var(--text-3)' }}>Total</p>
-                    </div>
-                    <div className="text-center">
-                      <p className="text-lg font-bold text-blue-600">{newClients}</p>
-                      <p className="text-[10px]" style={{ color: 'var(--text-3)' }}>New</p>
-                    </div>
-                    <div className="text-center">
-                      <p className="text-lg font-bold text-emerald-600">{convertedClients}</p>
-                      <p className="text-[10px]" style={{ color: 'var(--text-3)' }}>Converted</p>
-                    </div>
-                  </div>
-                  <div className="h-40">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={sourceData} layout="vertical" margin={{ left: 10, right: 20, top: 0, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" horizontal={false} />
-                        <XAxis
-                          type="number"
-                          allowDecimals={false}
-                          tick={{ fontSize: 10, fill: '#64748b' }}
-                          axisLine={{ stroke: '#e2e8f0' }}
-                          tickLine={false}
-                        />
-                        <YAxis
-                          type="category"
-                          dataKey="name"
-                          tick={{ fontSize: 10, fill: '#64748b' }}
-                          axisLine={{ stroke: '#e2e8f0' }}
-                          tickLine={false}
-                          width={65}
-                        />
-                        <Tooltip
-                          contentStyle={{
-                            background: 'var(--bg-surface)',
-                            border: '1px solid var(--border)',
-                            borderRadius: '10px',
-                            fontSize: '11px',
-                          }}
-                          cursor={{ fill: 'rgba(99,102,241,0.08)' }}
-                        />
-                        <Bar
-                          dataKey="count"
-                          fill="var(--teal-500)"
-                          radius={[0, 4, 4, 0]}
-                          maxBarSize={20}
-                        />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                  <div className="space-y-2">
-                    {recentClients.map(client => (
-                      <div
-                        key={client.id}
-                        className="flex items-center justify-between py-1.5"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[12px] font-medium truncate" style={{ color: 'var(--text-1)' }}>
-                            {client.name}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2 ml-2 flex-shrink-0">
-                          <span
-                            className={`badge text-[10px] px-1.5 py-0.5 ${leadStatusColors[client.status] || 'bg-gray-50 text-gray-600 border-gray-200'}`}
-                          >
-                            {client.status}
-                          </span>
-                          <span className="text-[10px] whitespace-nowrap" style={{ color: 'var(--text-4)' }}>
-                            {format(new Date(client.created_at), 'MMM d')}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )
-            })()
-          )}
-        </div>
-
-        <div className="card-surface p-5">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <MessageCircle className="w-4 h-4" style={{ color: 'var(--teal-600)' }} />
-              <h2 className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>
-                Chat Activity
-              </h2>
-            </div>
-            <Link
-              href="/admin/chat"
-              className="text-[12px] font-medium hover:underline"
-              style={{ color: 'var(--teal-600)' }}
-            >
-              View all →
-            </Link>
-          </div>
-          {loading ? (
-            <div className="space-y-4">
-              <div className="flex gap-3">
-                {Array.from({ length: 2 }).map((_, i) => (
-                  <div key={i} className="flex-1 space-y-1">
-                    <div className="w-full h-3 rounded shimmer-bg" />
-                    <div className="w-2/3 h-2 rounded shimmer-bg" />
-                  </div>
-                ))}
-              </div>
-              <div className="space-y-2">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full shimmer-bg" />
-                    <div className="flex-1 space-y-1">
-                      <div className="w-3/4 h-3 rounded shimmer-bg" />
-                      <div className="w-1/2 h-2 rounded shimmer-bg" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : chatLogs.length === 0 ? (
-            <div className="flex items-center justify-center py-10">
-              <p className="text-[13px]" style={{ color: 'var(--text-4)' }}>No chat logs yet</p>
-            </div>
-          ) : (
-            (() => {
-              const today = new Date()
-              today.setHours(0, 0, 0, 0)
-              const todayCount = chatLogs.filter(log => new Date(log.created_at) >= today).length
-              const recentLogs = chatLogs.slice(0, 6)
-
-              return (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="text-center">
-                      <p className="text-lg font-bold" style={{ color: 'var(--text-1)' }}>{chatLogs.length}</p>
-                      <p className="text-[10px]" style={{ color: 'var(--text-3)' }}>Total</p>
-                    </div>
-                    <div className="text-center">
-                      <p className="text-lg font-bold text-teal-600">{todayCount}</p>
-                      <p className="text-[10px]" style={{ color: 'var(--text-3)' }}>Today</p>
-                    </div>
-                  </div>
-                  <div className="space-y-1.5">
-                    {recentLogs.map(log => {
-                      const msgCount = Array.isArray(log.messages) ? log.messages.length : 0
-                      return (
-                        <div
-                          key={log.id}
-                          className="flex items-center gap-3 py-2 px-2 rounded-lg hover:bg-[var(--bg-raised)] transition-colors"
-                        >
-                          <div
-                            className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-[11px] font-semibold"
-                            style={{ background: 'var(--teal-500)', color: '#fff' }}
-                          >
-                            {(log.visitor_name || 'A')[0].toUpperCase()}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-[12px] font-medium truncate" style={{ color: 'var(--text-1)' }}>
-                              {log.visitor_name || 'Anonymous'}
-                            </p>
-                            <p className="text-[10px]" style={{ color: 'var(--text-3)' }}>
-                              {timeAgo(log.created_at)}
-                            </p>
-                          </div>
-                          <span
-                            className="flex-shrink-0 text-[10px] font-medium px-2 py-0.5 rounded-full"
-                            style={{ background: 'var(--bg-raised)', color: 'var(--text-2)' }}
-                          >
-                            {msgCount} msgs
-                          </span>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              )
-            })()
-          )}
-        </div>
+         </div>
       </div>
     </div>
   )

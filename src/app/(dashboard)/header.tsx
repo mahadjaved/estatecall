@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Home } from 'lucide-react'
 import { NAV_LINKS } from '@/constants'
+import { ModeToggle } from '@/components/mode-toggle'
 
 export default function DashboardHeader() {
   const pathname = usePathname()
@@ -15,24 +16,22 @@ export default function DashboardHeader() {
   )
 
   return (
-    <header
-      className="h-14 flex items-center justify-between px-6 border-b shrink-0"
-      style={{ background: 'var(--bg-surface)', borderColor: 'var(--border)' }}
-    >
+    <header className="h-16 flex items-center justify-between px-6 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 shrink-0">
       <div className="flex items-center gap-3">
-        <span className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>
+        <h1 className="text-sm font-semibold text-foreground">
           {currentPage?.label || 'Dashboard'}
-        </span>
+        </h1>
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-4">
         <Link
           href="/"
-          className="flex items-center gap-1.5 text-[12px] font-medium px-2.5 py-1.5 rounded-lg transition-colors hover:bg-[var(--teal-50)]"
-          style={{ color: 'var(--teal-600)' }}
+          className="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-md transition-colors hover:bg-accent hover:text-accent-foreground text-muted-foreground"
         >
           <Home size={14} />
-          Home
+          Back to site
         </Link>
+        <div className="h-4 w-[1px] bg-border mx-1" />
+        <ModeToggle />
       </div>
     </header>
   )

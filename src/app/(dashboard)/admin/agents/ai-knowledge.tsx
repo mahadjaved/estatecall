@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { format } from 'date-fns'
-import { BookOpen, Check, Loader2, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
+import { BookOpen, Check, Loader2, Pencil, Plus, Search, Trash2, X, FileText, Info } from 'lucide-react'
 import { addToast } from '@/lib/toast-store'
 import type { KnowledgeDoc } from './ai-types'
+import { cn } from '@/lib/utils'
 
 export default function AiKnowledge() {
   const [docs, setDocs] = useState<KnowledgeDoc[]>([])
@@ -87,6 +88,7 @@ export default function AiKnowledge() {
   }
 
   const remove = async (doc: KnowledgeDoc) => {
+    if (!window.confirm(`Delete "${doc.title}"? This cannot be undone.`)) return
     setDocs((prev) => prev.filter((d) => d.id !== doc.id))
     await fetch(`/api/ai/knowledge/${doc.id}`, { method: 'DELETE' })
   }
@@ -105,223 +107,166 @@ export default function AiKnowledge() {
       if (res.ok) setHits(data.hits || [])
       else addToast({ title: data.error || 'Retrieval test failed', type: 'error', variant: 'compact' })
     } catch {
-      addToast({ title: 'Retrieval test failed', description: 'Could not reach the server.', type: 'error', variant: 'compact' })
+      addToast({ title: 'Retrieval test failed', type: 'error', variant: 'compact' })
     }
     setProbing(false)
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '860px' }}>
-      {/* Retrieval preview */}
-      <div className="card-surface p-5">
-        <div className="text-[14px] font-semibold" style={{ color: 'var(--text-1)', marginBottom: '4px' }}>
-          Test retrieval
+    <div className="max-w-4xl space-y-8 pb-20">
+      {/* Search/Test Section */}
+      <section className="bg-card border rounded-xl overflow-hidden shadow-sm">
+        <div className="p-6 border-b bg-muted/20">
+           <h2 className="font-semibold flex items-center gap-2"><Search className="w-4 h-4 text-primary" /> Retrieval Testing</h2>
+           <p className="text-xs text-muted-foreground mt-1">Verify exactly which documentation the AI will reference for specific queries.</p>
         </div>
-        <div className="text-[12px]" style={{ color: 'var(--text-3)', marginBottom: '12px' }}>
-          Ask a question the way a customer would, and see exactly which excerpts the assistant would use.
+        <div className="p-6 space-y-4">
+           <div className="flex gap-2">
+              <input
+                className="input-field"
+                placeholder="Ask a test question..."
+                value={probe}
+                onChange={(e) => setProbe(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && runProbe()}
+              />
+              <button
+                onClick={runProbe}
+                disabled={probing || !probe.trim()}
+                className="btn-primary min-w-[100px]"
+              >
+                {probing ? <Loader2 className="w-4 h-4 animate-spin" /> : "Search"}
+              </button>
+           </div>
+
+           {hits && (
+             <div className="space-y-3 pt-2">
+                {hits.length === 0 ? (
+                  <div className="p-4 rounded-lg bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-900/30 text-amber-800 dark:text-amber-400 text-sm flex gap-3">
+                     <Info className="w-4 h-4 shrink-0 mt-0.5" />
+                     <p>No matches found. The AI would rely solely on its general knowledge for this query.</p>
+                  </div>
+                ) : (
+                  <div className="grid gap-3">
+                    {hits.map((h) => (
+                      <div key={h.id} className="p-4 rounded-lg border bg-muted/20 space-y-2">
+                         <div className="flex justify-between items-center">
+                            <h4 className="text-sm font-bold">{h.title}</h4>
+                            <span className="text-[10px] font-mono bg-primary/10 text-primary px-1.5 py-0.5 rounded uppercase tracking-widest">
+                               Rank {h.rank.toFixed(3)}
+                            </span>
+                         </div>
+                         <p className="text-xs text-muted-foreground leading-relaxed italic">
+                            "...{h.content}..."
+                         </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+             </div>
+           )}
         </div>
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <input
-            className="input-field"
-            placeholder="e.g. what are your viewing hours?"
-            value={probe}
-            onChange={(e) => setProbe(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && runProbe()}
-            style={{ flex: 1 }}
-          />
-          <button
-            onClick={runProbe}
-            disabled={probing || !probe.trim()}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-semibold text-white disabled:opacity-60"
-            style={{ background: 'var(--teal-600)', border: 'none', cursor: 'pointer' }}
-          >
-            {probing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
-            Search
-          </button>
+      </section>
+
+      {/* Documents List */}
+      <section className="bg-card border rounded-xl overflow-hidden shadow-sm">
+        <div className="p-6 border-b bg-muted/20 flex items-center justify-between">
+           <div>
+              <h2 className="font-semibold flex items-center gap-2"><FileText className="w-4 h-4 text-primary" /> Knowledge Repository</h2>
+              <p className="text-xs text-muted-foreground mt-1">Manage documents that ground the AI's responses.</p>
+           </div>
+           <button onClick={openNew} className="btn-primary h-9 px-4 text-xs">
+              <Plus className="w-4 h-4 mr-2" /> Add Document
+           </button>
         </div>
 
-        {hits && (
-          <div style={{ marginTop: '12px' }}>
-            {hits.length === 0 ? (
-              <div className="text-[12.5px]" style={{ color: '#b45309' }}>
-                No matches — the assistant would answer without knowledge grounding. Consider adding a document that
-                covers this question.
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {hits.map((h) => (
-                  <div
-                    key={h.id}
-                    style={{ padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-raised)', border: '1px solid var(--border)' }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px' }}>
-                      <span className="text-[12.5px] font-semibold" style={{ color: 'var(--text-1)' }}>
-                        {h.title}
-                      </span>
-                      <span className="text-[10.5px]" style={{ color: 'var(--text-4)' }}>
-                        relevance {h.rank.toFixed(3)}
-                      </span>
-                    </div>
-                    <div className="text-[12px]" style={{ color: 'var(--text-3)', marginTop: '4px', lineHeight: 1.5 }}>
-                      {h.content.slice(0, 220)}
-                      {h.content.length > 220 ? '…' : ''}
-                    </div>
+        <div className="p-6">
+           {loading ? (
+             <div className="flex justify-center py-12">
+                <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
+             </div>
+           ) : docs.length === 0 && !creating ? (
+             <div className="text-center py-12 space-y-4">
+                <div className="w-16 h-16 bg-muted rounded-full flex items-center justify-center mx-auto text-muted-foreground">
+                   <BookOpen className="w-8 h-8" />
+                </div>
+                <div>
+                   <p className="font-medium text-muted-foreground">No documents added yet</p>
+                   <p className="text-xs text-muted-foreground/60 max-w-[200px] mx-auto mt-1">Upload FAQs or policy documents to train your AI.</p>
+                </div>
+             </div>
+           ) : (
+             <div className="grid gap-4">
+                {docs.map((doc) => (
+                  <div key={doc.id} className="flex items-start gap-4 p-4 rounded-xl border bg-card hover:border-primary/50 transition-colors group">
+                     <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center text-muted-foreground group-hover:bg-primary/10 group-hover:text-primary transition-colors">
+                        <FileText className="w-5 h-5" />
+                     </div>
+                     <div className="flex-1 min-w-0">
+                        <h3 className="text-sm font-bold truncate">{doc.title}</h3>
+                        <p className="text-xs text-muted-foreground line-clamp-1 mt-1">{doc.content}</p>
+                        <div className="flex items-center gap-3 mt-3">
+                           <span className="text-[10px] font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded">
+                              {doc.chunk_count} Chunks
+                           </span>
+                           <span className="text-[10px] text-muted-foreground">
+                              Updated {format(new Date(doc.updated_at), 'MMM d, yyyy')}
+                           </span>
+                        </div>
+                     </div>
+                     <div className="flex gap-1">
+                        <button onClick={() => openEdit(doc)} className="p-2 hover:bg-muted rounded-md text-muted-foreground transition-colors">
+                           <Pencil className="w-4 h-4" />
+                        </button>
+                        <button onClick={() => remove(doc)} className="p-2 hover:bg-destructive/10 rounded-md text-destructive transition-colors">
+                           <Trash2 className="w-4 h-4" />
+                        </button>
+                     </div>
                   </div>
                 ))}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Documents */}
-      <div className="card-surface p-5">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-          <div>
-            <div className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>
-              Documents
-            </div>
-            <div className="text-[12px]" style={{ color: 'var(--text-3)' }}>
-              FAQs, policies, neighbourhood guides — anything the assistant should know.
-            </div>
-          </div>
-          <button
-            onClick={openNew}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12.5px] font-semibold text-white"
-            style={{ background: 'var(--teal-600)', border: 'none', cursor: 'pointer' }}
-          >
-            <Plus className="w-4 h-4" /> Add document
-          </button>
+             </div>
+           )}
         </div>
+      </section>
 
-        {(creating || editing) && (
-          <div
-            style={{
-              border: '1px solid var(--border)',
-              borderRadius: '10px',
-              padding: '14px',
-              marginBottom: '14px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '10px',
-              background: 'var(--bg-raised)',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span className="text-[13px] font-semibold" style={{ color: 'var(--text-1)' }}>
-                {editing ? 'Edit document' : 'New document'}
-              </span>
-              <button onClick={close} style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}>
-                <X className="w-4 h-4" style={{ color: 'var(--text-3)' }} />
-              </button>
-            </div>
-            <input className="input-field" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
-            <textarea
-              className="input-field"
-              rows={8}
-              placeholder="Paste the content. It is chunked and indexed automatically."
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              style={{ resize: 'vertical', fontFamily: 'inherit' }}
-            />
-            <button
-              onClick={save}
-              disabled={saving}
-              className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-[13px] font-semibold text-white disabled:opacity-60"
-              style={{ background: 'var(--teal-600)', border: 'none', cursor: 'pointer', alignSelf: 'flex-start' }}
-            >
-              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-              {editing ? 'Update' : 'Add'} document
-            </button>
-          </div>
-        )}
-
-        {loading ? (
-          <div style={{ display: 'flex', justifyContent: 'center', padding: '30px' }}>
-            <Loader2 className="w-5 h-5 animate-spin" style={{ color: 'var(--text-3)' }} />
-          </div>
-        ) : docs.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '36px 20px' }}>
-            <BookOpen className="w-9 h-9 mx-auto" style={{ color: 'var(--text-4)' }} />
-            <p className="text-[13px]" style={{ color: 'var(--text-3)', marginTop: '10px', lineHeight: 1.6 }}>
-              No documents yet. Add your FAQs or policies so the assistant answers from your own content instead of
-              guessing.
-            </p>
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            {docs.map((doc) => (
-              <div
-                key={doc.id}
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '12px',
-                  padding: '12px 14px',
-                  borderRadius: '10px',
-                  border: '1px solid var(--border)',
-                }}
-              >
-                <BookOpen className="w-4 h-4 shrink-0" style={{ color: 'var(--teal-600)', marginTop: '2px' }} />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="text-[13px] font-semibold" style={{ color: 'var(--text-1)' }}>
-                    {doc.title}
-                  </div>
-                  <div
-                    className="text-[12px]"
-                    style={{
-                      color: 'var(--text-3)',
-                      marginTop: '3px',
-                      lineHeight: 1.5,
-                      display: '-webkit-box',
-                      WebkitLineClamp: 2,
-                      WebkitBoxOrient: 'vertical',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    {doc.content}
-                  </div>
-                  <div className="text-[10.5px]" style={{ color: 'var(--text-4)', marginTop: '5px' }}>
-                    {doc.chunk_count} chunk{doc.chunk_count === 1 ? '' : 's'} · updated{' '}
-                    {format(new Date(doc.updated_at), 'MMM d, yyyy')}
-                  </div>
-                </div>
-                <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
-                  <IconBtn onClick={() => openEdit(doc)} label="Edit">
-                    <Pencil className="w-3.5 h-3.5" style={{ color: 'var(--text-3)' }} />
-                  </IconBtn>
-                  <IconBtn onClick={() => remove(doc)} label="Delete">
-                    <Trash2 className="w-3.5 h-3.5" style={{ color: '#dc2626' }} />
-                  </IconBtn>
-                </div>
+      {/* Modal / Overlay for Edit/New */}
+      {(creating || editing) && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm">
+           <div className="bg-card border rounded-2xl shadow-2xl w-full max-w-2xl animate-in zoom-in-95 duration-200 overflow-hidden">
+              <div className="p-6 border-b flex items-center justify-between bg-muted/20">
+                 <h3 className="font-bold">{editing ? 'Edit Document' : 'New Document'}</h3>
+                 <button onClick={close} className="p-1 hover:bg-muted rounded-full"><X className="w-5 h-5" /></button>
               </div>
-            ))}
-          </div>
-        )}
-      </div>
+              <div className="p-6 space-y-6">
+                 <div className="space-y-2">
+                    <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Document Title</label>
+                    <input 
+                      className="input-field" 
+                      placeholder="e.g. Refund Policy or Neighborhood Guide" 
+                      value={title} 
+                      onChange={(e) => setTitle(e.target.value)} 
+                    />
+                 </div>
+                 <div className="space-y-2">
+                    <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Content</label>
+                    <textarea 
+                      className="input-field min-h-[300px] resize-y font-sans leading-relaxed" 
+                      placeholder="Paste your source text here..." 
+                      value={content} 
+                      onChange={(e) => setContent(e.target.value)} 
+                    />
+                    <p className="text-[10px] text-muted-foreground italic">Documents are automatically split into manageable chunks for the AI's context window.</p>
+                 </div>
+              </div>
+              <div className="p-6 border-t flex justify-end gap-3 bg-muted/20">
+                 <button onClick={close} className="btn-secondary">Cancel</button>
+                 <button onClick={save} disabled={saving} className="btn-primary min-w-[120px]">
+                    {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Check className="w-4 h-4 mr-2" />}
+                    {editing ? 'Update' : 'Save'} Document
+                 </button>
+              </div>
+           </div>
+        </div>
+      )}
     </div>
-  )
-}
-
-function IconBtn({ children, onClick, label }: { children: React.ReactNode; onClick: () => void; label: string }) {
-  return (
-    <button
-      onClick={onClick}
-      aria-label={label}
-      title={label}
-      style={{
-        width: 30,
-        height: 30,
-        borderRadius: '7px',
-        border: '1px solid var(--border)',
-        background: 'var(--bg-surface)',
-        cursor: 'pointer',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      {children}
-    </button>
   )
 }
