@@ -14,7 +14,7 @@ import {
 import SitePreview from './site-preview'
 
 interface Business { id: string; slug: string; name: string }
-interface Agent { id: string; name: string; description: string | null }
+interface Agent { id: string; name: string; description: string | null; is_active: boolean }
 
 function Section({ title, children, defaultOpen = false }: { title: string; children: React.ReactNode; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen)
@@ -71,7 +71,7 @@ export default function WebsiteBuilderPage() {
 
     const [listingsRes, agentsRes, siteRes] = await Promise.all([
       supabase.from('listings').select('*').eq('business_id', biz.id).eq('is_active', true).eq('is_featured', true).order('created_at', { ascending: false }),
-      supabase.from('agents').select('id, name, description').eq('business_id', biz.id).eq('is_active', true),
+      supabase.from('agents').select('id, name, description, is_active').eq('business_id', biz.id).eq('is_active', true),
       supabase.from('websites').select('*').eq('business_id', biz.id).single(),
     ])
 

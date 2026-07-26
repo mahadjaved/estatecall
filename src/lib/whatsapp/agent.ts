@@ -6,6 +6,10 @@
  *   - get_property_info  → live listing search
  *   - collect_lead_info  → CRM lead capture / enrichment
  *   - transfer_to_agent  → hands the conversation to a human (pauses the bot)
+ *
+ * Agent resolution is centralised in lib/ai/agent-resolver so the WhatsApp
+ * bot, the website widget, and the playground all respect channel defaults,
+ * listing-specific agents, and agent-scoped knowledge consistently.
  */
 
 import { getGeminiModel } from '@/lib/gemini'
@@ -14,9 +18,10 @@ import { loadAiConfig } from '@/lib/ai/config'
 import {
   buildSystemPrompt,
   generateReply,
-  knowledgeContextFor,
+  HANDOFF_SENTINEL,
   logAiUsage,
 } from '@/lib/ai/generate'
+import { resolveAgentForTurn } from '@/lib/ai/agent-resolver'
 import { createServiceClient } from './supabase'
 import { getConversationHistory } from './store'
 import { normalizePhone } from './graph'
@@ -26,10 +31,12 @@ export interface AgentReply {
   text: string
   handedOff: boolean
   usedTools: string[]
+  agentId: string | null
   error: string | null
 }
 
 interface ListingRow {
+  id: string
   title: string
   description?: string | null
   property_type: string
@@ -43,6 +50,7 @@ interface ListingRow {
   bathrooms: number | null
   area_sqft: number | null
   features: string[] | null
+  agent_id: string | null
 }
 
 const FALLBACK_REPLY =
@@ -51,32 +59,16 @@ const FALLBACK_REPLY =
 function formatListing(l: ListingRow, index: number): string {
   const location = [l.street_address, l.city, l.state].filter(Boolean).join(', ')
   return [
-    `${index + 1}. ${l.title}`,
+    `${index + 1}. ${l.title} [id:${l.id}]`,
     `Type: ${l.property_type} | For: ${l.listing_type === 'for_sale' ? 'Sale' : 'Rent'} | Status: ${l.status}`,
     location ? `Location: ${location}` : null,
     `Price: ${l.price ? '$' + l.price.toLocaleString() : 'On request'}`,
-    `Bedrooms: ${l.bedrooms ?? 'N/A'} | Bathrooms: ${l.bathrooms ?? 'N/A'} | Area: ${l.area_sqft ? l.area_sqft.toLocaleString() + ' sqft' : 'N/A'}`,
+    `Bedrooms: ${l.bedrooms ?? 'N/A'} | Baths: ${l.bathrooms ?? 'N/A'} | Area: ${l.area_sqft ? l.area_sqft.toLocaleString() + ' sqft' : 'N/A'}`,
     l.features?.length ? `Features: ${l.features.join(', ')}` : null,
+    l.description ? `About: ${l.description}` : null,
   ]
     .filter(Boolean)
     .join('\n')
-}
-
-async function loadListingsContext(businessId: string): Promise<string> {
-  const supabase = createServiceClient()
-  if (!supabase) return ''
-
-  const { data } = await supabase
-    .from('listings')
-    .select('title, property_type, listing_type, status, street_address, city, state, price, bedrooms, bathrooms, area_sqft, features')
-    .eq('business_id', businessId)
-    .eq('is_active', true)
-    .eq('is_visible_to_ai', true)
-    .order('is_featured', { ascending: false })
-    .limit(15)
-
-  if (!data || data.length === 0) return ''
-  return (data as ListingRow[]).map(formatListing).join('\n\n')
 }
 
 async function searchListings(businessId: string, args: Record<string, unknown>) {
@@ -85,7 +77,7 @@ async function searchListings(businessId: string, args: Record<string, unknown>)
 
   let q = supabase
     .from('listings')
-    .select('title, description, property_type, listing_type, status, street_address, city, state, price, bedrooms, bathrooms, area_sqft, features')
+    .select('id, title, description, property_type, listing_type, status, street_address, city, state, price, bedrooms, bathrooms, area_sqft, features, agent_id')
     .eq('business_id', businessId)
     .eq('is_active', true)
     .eq('is_visible_to_ai', true)
@@ -96,7 +88,7 @@ async function searchListings(businessId: string, args: Record<string, unknown>)
   if (args.max_price) q = q.lte('price', Number(args.max_price))
 
   if (args.query) {
-    const term = String(args.query).replace(/[%_'"(),]/g, ' ').trim()
+    const term = String(args.query).replace(/[%_'\"(),]/g, ' ').trim()
     if (term) {
       q = q.or(
         `title.ilike.%${term}%,city.ilike.%${term}%,state.ilike.%${term}%,description.ilike.%${term}%,street_address.ilike.%${term}%`
@@ -105,7 +97,7 @@ async function searchListings(businessId: string, args: Record<string, unknown>)
   }
 
   const { data } = await q.limit(8)
-  return data || []
+  return (data || []) as ListingRow[]
 }
 
 async function saveLead(businessId: string, fallbackPhone: string, args: Record<string, string | undefined>) {
@@ -161,17 +153,19 @@ async function saveLead(businessId: string, fallbackPhone: string, args: Record<
   })
 }
 
-async function createAppointment(businessId: string, fallbackPhone: string, args: Record<string, string | undefined>) {
+async function createAppointment(businessId: string, fallbackPhone: string, agentId: string | null, args: Record<string, string | undefined>) {
   const supabase = createServiceClient()
   if (!supabase) return
-  await supabase.from('appointments').insert({
+  const payload: Record<string, unknown> = {
     business_id: businessId,
     lead_name: args.lead_name || 'WhatsApp Lead',
     lead_email: args.lead_email || null,
     lead_phone: normalizePhone(args.lead_phone || fallbackPhone),
     scheduled_at: args.preferred_time || new Date().toISOString(),
     notes: args.notes || null,
-  })
+  }
+  if (agentId) payload.agent_id = agentId
+  await supabase.from('appointments').insert(payload)
 }
 
 /**
@@ -185,27 +179,45 @@ export async function generateWhatsAppReply(params: {
   customerPhone: string
   incomingText: string
 }): Promise<AgentReply> {
-  const reply: AgentReply = { text: '', handedOff: false, usedTools: [], error: null }
+  const reply: AgentReply = { text: '', handedOff: false, usedTools: [], agentId: null, error: null }
 
-  // The AI Agent suite owns provider selection. When a business has configured
-  // a non-Google provider (or a Google key without function-calling needs), use
-  // it directly; the Gemini tool-calling path below stays the default because
-  // it can search listings and capture leads via function calls.
   const aiConfig = await loadAiConfig(params.businessId)
 
+  // ---- Load WhatsApp default agent id ------------------------------------
+  let whatsappDefaultAgentId: string | null = null
+  {
+    const sc = createServiceClient()
+    if (sc) {
+      const { data: cfg } = await sc
+        .from('whatsapp_config')
+        .select('ai_agent_id')
+        .eq('business_id', params.businessId)
+        .limit(1)
+        .maybeSingle()
+      whatsappDefaultAgentId = ((cfg as { ai_agent_id?: string | null } | null)?.ai_agent_id) ?? null
+    }
+  }
+
+  // ---- Non-Google provider path (generic generateReply) ------------------
   if (aiConfig && aiConfig.isActive && aiConfig.apiKey && aiConfig.provider !== 'google') {
     const started = Date.now()
     try {
       const history = await getConversationHistory(params.contactId, 20)
       const priorTurns = history.slice(0, -1)
-      const knowledge = await knowledgeContextFor(aiConfig, params.incomingText)
-      const listings = await loadListingsContext(params.businessId)
+      const resolved = await resolveAgentForTurn({
+        businessId: params.businessId,
+        channel: 'whatsapp',
+        incomingText: params.incomingText,
+        listingLimit: 12,
+        suggestedAgentId: whatsappDefaultAgentId,
+      })
+      reply.agentId = resolved.agentId
 
       const systemPrompt = buildSystemPrompt({
         businessName: params.businessName,
-        systemPrompt: aiConfig.systemPrompt,
-        knowledge,
-        listings,
+        systemPrompt: [aiConfig.systemPrompt, resolved.systemPrompt].filter(Boolean).join('\n\n'),
+        knowledge: [resolved.knowledge].filter(Boolean).join('\n\n'),
+        listings: resolved.listings,
         autoReply: true,
       })
 
@@ -253,15 +265,20 @@ export async function generateWhatsAppReply(params: {
     }
   }
 
+  // ---- Gemini tool-calling path ------------------------------------------
   const startedGemini = Date.now()
   try {
-    const [listingsContext, history] = await Promise.all([
-      loadListingsContext(params.businessId),
-      getConversationHistory(params.contactId, 24),
-    ])
-
-    // Drop the just-stored inbound message from history — it is sent separately.
+    const history = await getConversationHistory(params.contactId, 24)
     const priorTurns = history.slice(0, -1)
+
+    const resolved = await resolveAgentForTurn({
+      businessId: params.businessId,
+      channel: 'whatsapp',
+      incomingText: params.incomingText,
+      listingLimit: 12,
+      suggestedAgentId: whatsappDefaultAgentId,
+    })
+    reply.agentId = resolved.agentId
 
     // Gemini requires the history to start with a user turn.
     const firstUserIdx = priorTurns.findIndex((m) => m.sender === 'user')
@@ -269,17 +286,15 @@ export async function generateWhatsAppReply(params: {
 
     const model = getGeminiModel(aiConfig?.model, aiConfig?.apiKey || undefined)
 
-    // Append the operator's own instructions and any retrieved knowledge to the
-    // real-estate scaffold, so Setup/Knowledge apply to the tool path too.
-    let systemText = getWhatsAppSystemPrompt(params.businessName, listingsContext || undefined)
+    let systemText = getWhatsAppSystemPrompt(params.businessName, resolved.listings || undefined)
     if (aiConfig?.systemPrompt?.trim()) {
       systemText += `\n\nBUSINESS INSTRUCTIONS:\n${aiConfig.systemPrompt.trim()}`
     }
-    if (aiConfig) {
-      const knowledge = await knowledgeContextFor(aiConfig, params.incomingText)
-      if (knowledge) {
-        systemText += `\n\nKNOWLEDGE BASE:\nAnswer using these excerpts when relevant. Do not mention them.\n${knowledge}`
-      }
+    if (resolved.systemPrompt?.trim()) {
+      systemText += `\n\n${resolved.systemPrompt.trim()}`
+    }
+    if (resolved.knowledge) {
+      systemText += `\n\nKNOWLEDGE BASE:\nAnswer using these excerpts when relevant. Do not mention them.\n${resolved.knowledge}`
     }
 
     const chat = model.startChat({
@@ -306,8 +321,16 @@ export async function generateWhatsAppReply(params: {
 
         if (call.name === 'get_property_info') {
           const listings = await searchListings(params.businessId, call.args as Record<string, unknown>)
+          // Note agent_id per listing so downstream tool calls (not here) could
+          // further route responses.
           responses.push({
-            functionResponse: { name: call.name, response: { listings, count: listings.length } },
+            functionResponse: {
+              name: call.name,
+              response: {
+                listings: listings.map((l) => ({ ...l, agent_id: l.agent_id })),
+                count: listings.length,
+              },
+            },
           })
         } else if (call.name === 'collect_lead_info') {
           await saveLead(params.businessId, params.customerPhone, args)
@@ -315,7 +338,7 @@ export async function generateWhatsAppReply(params: {
             functionResponse: { name: call.name, response: { success: true, message: 'Lead saved.' } },
           })
         } else if (call.name === 'schedule_appointment') {
-          await createAppointment(params.businessId, params.customerPhone, args)
+          await createAppointment(params.businessId, params.customerPhone, resolved.agentId, args)
           responses.push({
             functionResponse: {
               name: call.name,
@@ -340,6 +363,11 @@ export async function generateWhatsAppReply(params: {
     }
 
     reply.text = (text || '').trim() || FALLBACK_REPLY
+    // Provider-level handoff sentinel, in case the model emitted it instead of calling the tool.
+    if (reply.text.includes(HANDOFF_SENTINEL)) {
+      reply.handedOff = true
+      reply.text = reply.text.split(HANDOFF_SENTINEL).join('').trim() || FALLBACK_REPLY
+    }
 
     const meta = result.response.usageMetadata
     await logAiUsage({

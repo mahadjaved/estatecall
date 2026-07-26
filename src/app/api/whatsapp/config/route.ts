@@ -43,6 +43,7 @@ interface PatchBody {
   verify_token?: string | null
   is_active?: boolean
   auto_reply?: boolean
+  ai_agent_id?: string | null
 }
 
 export async function PATCH(request: NextRequest) {
@@ -71,6 +72,10 @@ export async function PATCH(request: NextRequest) {
   if (body.app_secret !== undefined) updates.app_secret = body.app_secret?.trim() || null
   if (body.is_active !== undefined) updates.is_active = Boolean(body.is_active)
   if (body.auto_reply !== undefined) updates.auto_reply = Boolean(body.auto_reply)
+  if (body.ai_agent_id !== undefined) {
+    const val = typeof body.ai_agent_id === 'string' ? body.ai_agent_id.trim() : body.ai_agent_id
+    updates.ai_agent_id = val || null
+  }
 
   // An empty string means "clear the token"; undefined means "leave unchanged".
   if (body.access_token !== undefined) updates.access_token = body.access_token?.trim() || null

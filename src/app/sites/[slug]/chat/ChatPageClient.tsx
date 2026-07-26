@@ -42,6 +42,7 @@ function ChatPageClient({ business, website }: { business: { name: string; slug:
           cardBg={dark ? '#1A1917' : '#FFFFFF'}
           textColor={text}
           font={website?.font || 'Inter'}
+          agentId={website?.agent_id || null}
           defaultOpen
           fullPage
         />

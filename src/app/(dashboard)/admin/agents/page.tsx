@@ -17,7 +17,7 @@ const TABS: Array<{ id: Tab; label: string; icon: typeof Bot }> = [
   { id: 'playground', label: 'Playground', icon: Sparkles },
   { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
   { id: 'usage', label: 'Usage', icon: BarChart3 },
-  { id: 'agents', label: 'Saved prompts', icon: Bot },
+  { id: 'agents', label: 'Saved Agents', icon: Bot },
 ]
 
 export default function AgentsPage() {

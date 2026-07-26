@@ -20,6 +20,7 @@ export interface WhatsAppConfig {
   webhook_url: string | null
   is_active: boolean
   auto_reply: boolean
+  ai_agent_id: string | null
   connection_status: 'disconnected' | 'connected' | 'error'
   last_error: string | null
   last_verified_at: string | null
@@ -39,6 +40,7 @@ export interface PublicWhatsAppConfig {
   webhook_url: string
   is_active: boolean
   auto_reply: boolean
+  ai_agent_id: string | null
   connection_status: 'disconnected' | 'connected' | 'error'
   last_error: string | null
   last_verified_at: string | null
