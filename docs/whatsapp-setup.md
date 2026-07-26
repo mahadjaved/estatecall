@@ -143,3 +143,46 @@ You can pause/resume the AI per conversation with the toggle in the chat header.
   keeps working after upgrading.
 - **Errors:** the last Graph API error is stored on `whatsapp_config.last_error`
   and surfaced as a banner at the top of the inbox.
+
+---
+
+## 7. CRM features in the inbox
+
+Ported from [wacrm](https://github.com/ArnasDon/wacrm) (MIT) and adapted to this
+project's `business_id` tenancy model and design system.
+
+| Feature | Where | Notes |
+| --- | --- | --- |
+| Conversation status | Thread header dropdown | `open` / `pending` / `closed`, with counts in the sidebar filter pills |
+| Status + unread filters | Left panel | All / Unread / Open / Pending / Closed |
+| Tags | Contact sidebar + filter row | Colour-coded, created inline, filterable; shown as dots on each row |
+| Internal notes | Contact sidebar | Private to your team, never sent to the customer |
+| Contact profile | Contact sidebar | Name, email, company — synced to the linked CRM lead |
+| Quick replies | Composer lightning button, or type `/` | Arrow keys + Enter to pick; managed inline |
+
+### Behaviour driven by the AI
+
+- When the AI calls `transfer_to_agent`, the thread is set to **pending** and the
+  bot is paused, so it lands in the human queue instead of going silent.
+- If a customer messages a **closed** conversation, it reopens automatically.
+- The unread badge is maintained by a database trigger: inbound messages
+  increment it, any outbound reply resets it to zero.
+
+### Contacts and Leads are one record
+
+`contacts.lead_id` links each WhatsApp contact to its CRM lead, and the
+migration backfills the link by matching normalised phone numbers. Editing a
+name or email in the contact sidebar updates the lead too, so the two lists stay
+in sync rather than drifting apart.
+
+### API
+
+| Route | Purpose |
+| --- | --- |
+| `GET/POST/DELETE /api/crm/tags` | Manage the business's tag vocabulary |
+| `POST/DELETE /api/crm/contacts/:id/tags` | Attach / detach a tag |
+| `GET/PATCH /api/crm/contacts/:id` | Full CRM record; update profile, status, assignment |
+| `POST/DELETE /api/crm/contacts/:id/notes` | Internal notes |
+| `GET/POST/DELETE /api/crm/quick-replies` | Saved snippets |
+
+`GET /api/whatsapp/conversations` also accepts `?status=` and `?tag=` filters.

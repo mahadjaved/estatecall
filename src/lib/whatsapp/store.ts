@@ -193,6 +193,17 @@ export async function setBotStatus(contactId: string, botStatus: 'active' | 'pau
   return !error
 }
 
+/**
+ * Move a conversation into the "pending" queue so it surfaces in the inbox
+ * filter for a human to pick up (used when the AI hands off).
+ */
+export async function markConversationPending(contactId: string): Promise<void> {
+  const supabase = createServiceClient()
+  if (!supabase) return
+  const { error } = await supabase.from('contacts').update({ status: 'pending' }).eq('id', contactId)
+  if (error) console.error('[whatsapp] failed to mark conversation pending:', error.message)
+}
+
 export async function markConversationRead(contactId: string): Promise<void> {
   const supabase = createServiceClient()
   if (!supabase) return
@@ -226,4 +237,12 @@ export async function ensureLead(businessId: string, phoneNumber: string, name?:
     phone,
     source: 'whatsapp',
   })
+}
+
+/** Reopen a closed conversation when the customer messages again. */
+export async function reopenConversation(contactId: string): Promise<void> {
+  const supabase = createServiceClient()
+  if (!supabase) return
+  const { error } = await supabase.from('contacts').update({ status: 'open' }).eq('id', contactId)
+  if (error) console.error('[whatsapp] failed to reopen conversation:', error.message)
 }

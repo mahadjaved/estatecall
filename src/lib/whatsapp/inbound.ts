@@ -19,7 +19,9 @@ import {
   applyDeliveryStatus,
   ensureLead,
   isDuplicateInbound,
+  markConversationPending,
   recordMessage,
+  reopenConversation,
   setBotStatus,
   upsertContact,
 } from './store'
@@ -161,6 +163,10 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
   })
 
   await ensureLead(config.business_id, customerPhone, profileName)
+
+  // A customer replying to a closed thread reopens it.
+  if (contact.status === 'closed') await reopenConversation(contact.id)
+
   summary.processed += 1
 
   // Reactions never warrant a reply.
@@ -195,8 +201,11 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
   if (sent.ok) summary.replies += 1
   else if (sent.error) summary.errors.push(sent.error)
 
-  // The AI asked for a human — stop auto-replying on this thread.
-  if (reply.handedOff) await setBotStatus(contact.id, 'paused')
+  // The AI asked for a human — stop auto-replying and queue it for an agent.
+  if (reply.handedOff) {
+    await setBotStatus(contact.id, 'paused')
+    await markConversationPending(contact.id)
+  }
 }
 
 /** Process a full webhook payload. Safe to call in the background. */

@@ -83,11 +83,18 @@ export interface StoredMessage {
   timestamp: string
 }
 
+export type ConversationStatus = 'open' | 'pending' | 'closed'
+
 export interface StoredContact {
   id: string
   business_id: string
   phone_number: string
   name: string | null
+  email: string | null
+  company: string | null
+  lead_id: string | null
+  status: ConversationStatus
+  assigned_to: string | null
   bot_status: 'active' | 'paused'
   unread_count: number
   last_message_at: string | null

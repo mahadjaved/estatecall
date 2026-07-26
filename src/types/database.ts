@@ -10,6 +10,11 @@ export interface Database {
           phone_number: string
           name: string | null
           bot_status: 'active' | 'paused'
+          email: string | null
+          company: string | null
+          lead_id: string | null
+          status: 'open' | 'pending' | 'closed'
+          assigned_to: string | null
           unread_count: number
           last_message_at: string | null
           last_inbound_at: string | null
@@ -21,6 +26,11 @@ export interface Database {
           phone_number: string
           name?: string | null
           bot_status?: 'active' | 'paused'
+          email?: string | null
+          company?: string | null
+          lead_id?: string | null
+          status?: 'open' | 'pending' | 'closed'
+          assigned_to?: string | null
           unread_count?: number
           last_message_at?: string | null
           last_inbound_at?: string | null
@@ -32,6 +42,11 @@ export interface Database {
           phone_number?: string
           name?: string | null
           bot_status?: 'active' | 'paused'
+          email?: string | null
+          company?: string | null
+          lead_id?: string | null
+          status?: 'open' | 'pending' | 'closed'
+          assigned_to?: string | null
           unread_count?: number
           last_message_at?: string | null
           last_inbound_at?: string | null

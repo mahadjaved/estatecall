@@ -15,10 +15,14 @@ import {
   Search,
   Send,
   Settings,
+  PanelRight,
+  Zap,
   X,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import SettingsPanel from './settings-panel'
+import ContactSidebar from './contact-sidebar'
+import QuickReplyPicker from './quick-replies'
 import {
   Avatar,
   Bubble,
@@ -31,7 +35,7 @@ import {
   groupByDay,
   isOutgoing,
 } from './ui'
-import type { Conversation, Message, PublicConfig } from './types'
+import type { Conversation, InboxFilter, Message, PublicConfig, Tag } from './types'
 
 export default function WhatsAppPage() {
   const [config, setConfig] = useState<PublicConfig | null>(null)
@@ -53,6 +57,12 @@ export default function WhatsAppPage() {
   const [composeText, setComposeText] = useState('')
   const [composeBusy, setComposeBusy] = useState(false)
   const [composeError, setComposeError] = useState<string | null>(null)
+
+  const [filter, setFilter] = useState<InboxFilter>('all')
+  const [tagFilter, setTagFilter] = useState<string | null>(null)
+  const [allTags, setAllTags] = useState<Tag[]>([])
+  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [quickOpen, setQuickOpen] = useState(false)
 
   const bottomRef = useRef<HTMLDivElement>(null)
   const activeIdRef = useRef<string | null>(null)
@@ -101,12 +111,21 @@ export default function WhatsAppPage() {
     setLoadingThread(false)
   }, [])
 
+  const loadTags = useCallback(async () => {
+    try {
+      const res = await fetch('/api/crm/tags')
+      if (res.ok) setAllTags((await res.json()).tags || [])
+    } catch {
+      /* tags are optional chrome */
+    }
+  }, [])
+
   useEffect(() => {
     ;(async () => {
-      await Promise.all([loadConfig(), loadConversations()])
+      await Promise.all([loadConfig(), loadConversations(), loadTags()])
       setLoading(false)
     })()
-  }, [loadConfig, loadConversations])
+  }, [loadConfig, loadConversations, loadTags])
 
   useEffect(() => {
     if (activeId) loadThread(activeId)
@@ -184,12 +203,25 @@ export default function WhatsAppPage() {
   const active = useMemo(() => conversations.find((c) => c.id === activeId) || null, [conversations, activeId])
 
   const filtered = useMemo(() => {
+    let list = conversations
+
+    if (filter === 'unread') list = list.filter((c) => c.unread_count > 0)
+    else if (filter !== 'all') list = list.filter((c) => (c.status || 'open') === filter)
+
+    if (tagFilter) list = list.filter((c) => (c.tags || []).some((t) => t.id === tagFilter))
+
     const q = search.trim().toLowerCase()
-    if (!q) return conversations
-    return conversations.filter(
-      (c) => (c.name || '').toLowerCase().includes(q) || c.phone_number.includes(q.replace(/\D/g, ''))
-    )
-  }, [conversations, search])
+    if (q) {
+      const digits = q.replace(/\D/g, '')
+      list = list.filter(
+        (c) =>
+          (c.name || '').toLowerCase().includes(q) ||
+          (c.email || '').toLowerCase().includes(q) ||
+          (digits.length > 0 && c.phone_number.includes(digits))
+      )
+    }
+    return list
+  }, [conversations, search, filter, tagFilter])
 
   const sendMessage = async () => {
     const content = draft.trim()
@@ -242,6 +274,19 @@ export default function WhatsAppPage() {
 
     setSending(false)
     loadConversations()
+  }
+
+  const patchConversation = useCallback((id: string, patch: Partial<Conversation>) => {
+    setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)))
+  }, [])
+
+  const setStatus = async (conversation: Conversation, status: 'open' | 'pending' | 'closed') => {
+    patchConversation(conversation.id, { status })
+    await fetch(`/api/crm/contacts/${conversation.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    })
   }
 
   const toggleBot = async (conversation: Conversation) => {
@@ -447,6 +492,66 @@ export default function WhatsAppPage() {
                 }}
               />
             </div>
+
+            {/* Status filters */}
+            <div style={{ display: 'flex', gap: '5px', marginTop: '8px', flexWrap: 'wrap' }}>
+              {(['all', 'unread', 'open', 'pending', 'closed'] as InboxFilter[]).map((f) => {
+                const active = filter === f
+                const count =
+                  f === 'unread'
+                    ? conversations.filter((c) => c.unread_count > 0).length
+                    : f === 'all'
+                      ? conversations.length
+                      : conversations.filter((c) => (c.status || 'open') === f).length
+                return (
+                  <button
+                    key={f}
+                    onClick={() => setFilter(f)}
+                    style={{
+                      padding: '3px 10px',
+                      borderRadius: '999px',
+                      border: `1px solid ${active ? WA.green : WA.border}`,
+                      background: active ? WA.green : 'transparent',
+                      color: active ? 'white' : WA.textSecondary,
+                      fontSize: '11.5px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      textTransform: 'capitalize',
+                    }}
+                  >
+                    {f}
+                    {count > 0 && <span style={{ opacity: 0.75 }}> {count}</span>}
+                  </button>
+                )
+              })}
+            </div>
+
+            {/* Tag filters */}
+            {allTags.length > 0 && (
+              <div style={{ display: 'flex', gap: '5px', marginTop: '6px', flexWrap: 'wrap' }}>
+                {allTags.map((tag) => {
+                  const active = tagFilter === tag.id
+                  return (
+                    <button
+                      key={tag.id}
+                      onClick={() => setTagFilter(active ? null : tag.id)}
+                      style={{
+                        padding: '2px 9px',
+                        borderRadius: '999px',
+                        border: `1px solid ${tag.color}`,
+                        background: active ? tag.color : `${tag.color}14`,
+                        color: active ? 'white' : tag.color,
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {tag.name}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           </div>
 
           <div style={{ flex: 1, overflowY: 'auto' }}>
@@ -522,6 +627,25 @@ export default function WhatsAppPage() {
                           {preview?.content || 'No messages yet'}
                         </span>
                         <span style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                          {(conversation.tags || []).slice(0, 2).map((tag) => (
+                            <span
+                              key={tag.id}
+                              title={tag.name}
+                              style={{
+                                width: 8,
+                                height: 8,
+                                borderRadius: '50%',
+                                background: tag.color,
+                                flexShrink: 0,
+                              }}
+                            />
+                          ))}
+                          {conversation.status === 'closed' && (
+                            <span style={{ fontSize: '10px', color: WA.textSecondary, fontWeight: 600 }}>Closed</span>
+                          )}
+                          {conversation.status === 'pending' && (
+                            <span style={{ fontSize: '10px', color: '#b45309', fontWeight: 600 }}>Pending</span>
+                          )}
                           {conversation.bot_status === 'paused' && <BotOff className="w-3.5 h-3.5" style={{ color: '#f59e0b' }} />}
                           {conversation.unread_count > 0 && (
                             <span
@@ -640,6 +764,26 @@ export default function WhatsAppPage() {
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
+                  <select
+                    value={active.status || 'open'}
+                    onChange={(e) => setStatus(active, e.target.value as 'open' | 'pending' | 'closed')}
+                    title="Conversation status"
+                    style={{
+                      padding: '5px 8px',
+                      borderRadius: '7px',
+                      border: `1px solid ${WA.border}`,
+                      background: 'white',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      color: WA.textPrimary,
+                      cursor: 'pointer',
+                      outline: 'none',
+                    }}
+                  >
+                    <option value="open">Open</option>
+                    <option value="pending">Pending</option>
+                    <option value="closed">Closed</option>
+                  </select>
                   {active.bot_status === 'active' ? (
                     <Bot className="w-4 h-4" style={{ color: WA.green }} />
                   ) : (
@@ -649,6 +793,9 @@ export default function WhatsAppPage() {
                     {active.bot_status === 'active' ? 'AI replying' : 'You are replying'}
                   </span>
                   <Switch size="sm" checked={active.bot_status === 'active'} onChange={() => toggleBot(active)} />
+                  <IconButton title={sidebarOpen ? 'Hide contact details' : 'Show contact details'} onClick={() => setSidebarOpen((v) => !v)}>
+                    <PanelRight className="w-5 h-5" style={{ color: sidebarOpen ? WA.green : WA.icon }} />
+                  </IconButton>
                 </div>
               </div>
 
@@ -724,14 +871,48 @@ export default function WhatsAppPage() {
               )}
 
               {/* Composer */}
-              <div style={{ padding: '9px 16px', background: WA.panel, display: 'flex', alignItems: 'flex-end', gap: '10px' }}>
+              <div style={{ padding: '9px 16px', background: WA.panel, display: 'flex', alignItems: 'flex-end', gap: '10px', position: 'relative' }}>
+                <QuickReplyPicker
+                  open={quickOpen}
+                  filter={draft.startsWith('/') ? draft : ''}
+                  onSelect={(bodyText) => {
+                    setDraft(bodyText)
+                    setQuickOpen(false)
+                  }}
+                  onClose={() => setQuickOpen(false)}
+                />
+                <button
+                  type="button"
+                  title="Quick replies"
+                  onClick={() => setQuickOpen((v) => !v)}
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: '50%',
+                    border: 'none',
+                    background: quickOpen ? '#dcfce7' : 'transparent',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <Zap className="w-5 h-5" style={{ color: quickOpen ? WA.greenDark : WA.icon }} />
+                </button>
                 <textarea
                   rows={1}
-                  placeholder="Type a message"
+                  placeholder="Type a message, or / for quick replies"
                   value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    setDraft(v)
+                    // Typing "/" at the start opens the quick-reply picker.
+                    if (v.startsWith('/')) setQuickOpen(true)
+                    else if (quickOpen && !v.startsWith('/')) setQuickOpen(false)
+                  }}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
+                    if (e.key === 'Enter' && !e.shiftKey && !quickOpen) {
                       e.preventDefault()
                       sendMessage()
                     }
@@ -777,6 +958,16 @@ export default function WhatsAppPage() {
             </>
           )}
         </div>
+
+        {/* Contact / CRM sidebar */}
+        {active && sidebarOpen && (
+          <ContactSidebar
+            key={active.id}
+            conversation={active}
+            onClose={() => setSidebarOpen(false)}
+            onUpdated={(patch) => patchConversation(active.id, patch)}
+          />
+        )}
       </div>
 
       {/* New chat modal */}

@@ -40,6 +40,12 @@ export interface Conversation {
   business_id: string
   phone_number: string
   name: string | null
+  email: string | null
+  company: string | null
+  lead_id: string | null
+  status: 'open' | 'pending' | 'closed'
+  assigned_to: string | null
+  tags: { id: string; name: string; color: string }[]
   bot_status: 'active' | 'paused'
   unread_count: number
   last_message_at: string | null
@@ -59,3 +65,38 @@ export interface TestCheck {
   ok: boolean
   detail: string
 }
+
+export interface Tag {
+  id: string
+  name: string
+  color: string
+}
+
+export interface ContactNote {
+  id: string
+  contact_id: string
+  business_id: string
+  author_id: string | null
+  body: string
+  created_at: string
+}
+
+export interface QuickReply {
+  id: string
+  business_id: string
+  shortcut: string
+  body: string
+  created_at: string
+}
+
+export interface LeadRef {
+  id: string
+  name: string
+  email: string | null
+  phone: string | null
+  source: string | null
+  notes: string | null
+}
+
+export type ConversationStatus = 'open' | 'pending' | 'closed'
+export type InboxFilter = ConversationStatus | 'all' | 'unread'
