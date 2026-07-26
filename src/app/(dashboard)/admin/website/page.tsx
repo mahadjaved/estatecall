@@ -8,8 +8,8 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import {
-  WEBSITE_TEMPLATES, WEBSITE_FONTS,
-  type Website, type WebsiteSection, type WebsiteTestimonial, type Listing,
+  WEBSITE_TEMPLATES, WEBSITE_FONTS, ACCENT_PRESETS,
+  type Website, type WebsiteSection, type WebsiteTestimonial, type WebsiteStat, type WebsiteSocial, type Listing,
 } from '@/types'
 import SitePreview from './site-preview'
 
@@ -99,11 +99,46 @@ export default function WebsiteBuilderPage() {
     setSaving(true)
     const supabase = createClient()
     const { id, ...data } = website
-    await supabase.from('websites').update(data).eq('id', id)
+    let { error } = await supabase.from('websites').update(data).eq('id', id)
+    if (error) {
+      // Graceful fallback: if the luxury-fields migration has not been
+      // applied yet, retry without the new columns so saving still works.
+      const { hero_image_url, stats, social, ...legacy } = data as Record<string, unknown>
+      const res = await supabase.from('websites').update(legacy).eq('id', id)
+      error = res.error
+    }
     setSaving(false)
-    setSaved(true)
-    setTimeout(() => setSaved(false), 2000)
+    if (!error) {
+      setSaved(true)
+      setTimeout(() => setSaved(false), 2000)
+    }
   }
+
+  const handleHeroUpload = async (file: File) => {
+    if (!business || !website) return
+    setUploadingLogo(true)
+    const supabase = createClient()
+    const ext = file.name.split('.').pop() ?? 'jpg'
+    const path = `sites/${business.id}/hero.${ext}`
+    const { error } = await supabase.storage.from('listings').upload(path, file, { upsert: true })
+    if (!error) {
+      const { data: urlData } = supabase.storage.from('listings').getPublicUrl(path)
+      update('hero_image_url', urlData.publicUrl)
+    }
+    setUploadingLogo(false)
+  }
+
+  const stats = (website?.stats || []) as WebsiteStat[]
+  const addStat = () => update('stats', [...stats, { value: '', label: '' }])
+  const updateStat = (index: number, key: keyof WebsiteStat, value: string) => {
+    const items = [...stats]
+    items[index] = { ...items[index], [key]: value }
+    update('stats', items)
+  }
+  const removeStat = (index: number) => update('stats', stats.filter((_, i) => i !== index))
+
+  const social = (website?.social || {}) as WebsiteSocial
+  const updateSocial = (key: keyof WebsiteSocial, value: string) => update('social', { ...social, [key]: value })
 
   const checkSlug = async (slug: string) => {
     setSlugInput(slug)
@@ -216,37 +251,53 @@ export default function WebsiteBuilderPage() {
         <Section title="Design" defaultOpen>
           <div>
             <FieldLabel>Template</FieldLabel>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {WEBSITE_TEMPLATES.map((t) => (
-                <button key={t.value} onClick={() => update('template', t.value)} className={`p-3 rounded-lg border text-center transition-all ${website.template === t.value ? 'ring-2' : ''}`} style={{ borderColor: website.template === t.value ? 'var(--teal-500)' : 'var(--border)' }}>
-                  <div className="w-full h-8 rounded mb-2" style={{ background: t.value === 'clarity' ? '#fff' : t.value === 'pulse' ? '#1a1a1a' : '#f5f0eb' }} />
+                <button key={t.value} onClick={() => update('template', t.value)} className="p-3 rounded-lg border text-left transition-all" style={{ borderColor: website.template === t.value ? 'var(--teal-500)' : 'var(--border)', boxShadow: website.template === t.value ? '0 0 0 1px var(--teal-500)' : 'none' }}>
+                  <div className="w-full h-10 rounded mb-2 flex items-end p-1.5 gap-1" style={{ background: t.value === 'atelier' ? '#FAFAF8' : '#121110', border: '1px solid var(--border)' }}>
+                    <span className="h-1.5 w-6 rounded-full" style={{ background: t.value === 'atelier' ? '#1C1B19' : '#F2EFE9' }} />
+                    <span className="h-1.5 w-3 rounded-full" style={{ background: '#9A7B4F' }} />
+                  </div>
                   <div className="text-[11px] font-semibold" style={{ color: 'var(--text-1)' }}>{t.label}</div>
-                  <div className="text-[9px]" style={{ color: 'var(--text-4)' }}>{t.desc}</div>
+                  <div className="text-[9px] leading-tight mt-0.5" style={{ color: 'var(--text-4)' }}>{t.desc}</div>
                 </button>
               ))}
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <FieldLabel>Primary Color</FieldLabel>
-              <div className="flex items-center gap-2">
-                <input type="color" value={website.primary_color} onChange={(e) => update('primary_color', e.target.value)} className="w-8 h-8 rounded border cursor-pointer" />
-                <input className="flex-1 text-[12px] px-2 py-1.5 rounded border font-mono" style={{ borderColor: 'var(--border)' }} value={website.primary_color} onChange={(e) => update('primary_color', e.target.value)} />
-              </div>
+          <div>
+            <FieldLabel>Accent Tone</FieldLabel>
+            <div className="flex flex-wrap gap-2">
+              {ACCENT_PRESETS.map((preset) => (
+                <button
+                  key={preset.value}
+                  title={preset.label}
+                  onClick={() => update('primary_color', preset.value)}
+                  className="w-7 h-7 rounded-full border transition-transform hover:scale-110"
+                  style={{ background: preset.value, borderColor: website.primary_color.toLowerCase() === preset.value.toLowerCase() ? 'var(--teal-500)' : 'var(--border)', boxShadow: website.primary_color.toLowerCase() === preset.value.toLowerCase() ? '0 0 0 2px var(--bg-surface), 0 0 0 3.5px var(--teal-500)' : 'none' }}
+                />
+              ))}
+              <label className="w-7 h-7 rounded-full border border-dashed flex items-center justify-center cursor-pointer relative overflow-hidden" style={{ borderColor: 'var(--border)' }} title="Custom color">
+                <span className="text-[10px]" style={{ color: 'var(--text-4)' }}>+</span>
+                <input type="color" value={website.primary_color} onChange={(e) => update('primary_color', e.target.value)} className="absolute inset-0 opacity-0 cursor-pointer" />
+              </label>
             </div>
-            <div>
-              <FieldLabel>Secondary Color</FieldLabel>
-              <div className="flex items-center gap-2">
-                <input type="color" value={website.secondary_color} onChange={(e) => update('secondary_color', e.target.value)} className="w-8 h-8 rounded border cursor-pointer" />
-                <input className="flex-1 text-[12px] px-2 py-1.5 rounded border font-mono" style={{ borderColor: 'var(--border)' }} value={website.secondary_color} onChange={(e) => update('secondary_color', e.target.value)} />
-              </div>
-            </div>
+            <p className="text-[10px] mt-1.5" style={{ color: 'var(--text-4)' }}>
+              {ACCENT_PRESETS.find((p) => p.value.toLowerCase() === website.primary_color.toLowerCase())?.label || 'Custom'} — used sparingly across the site.
+            </p>
           </div>
           <div>
-            <FieldLabel>Font</FieldLabel>
+            <FieldLabel>Body Font</FieldLabel>
             <select value={website.font} onChange={(e) => update('font', e.target.value)} className="w-full text-[12px] px-3 py-2 rounded-lg border outline-none" style={{ borderColor: 'var(--border)', color: 'var(--text-1)' }}>
               {WEBSITE_FONTS.map((f) => <option key={f} value={f}>{f}</option>)}
             </select>
+            <p className="text-[10px] mt-1.5" style={{ color: 'var(--text-4)' }}>Headlines are automatically set in a paired editorial serif.</p>
+          </div>
+          <div>
+            <FieldLabel>Secondary Color (details)</FieldLabel>
+            <div className="flex items-center gap-2">
+              <input type="color" value={website.secondary_color} onChange={(e) => update('secondary_color', e.target.value)} className="w-8 h-8 rounded border cursor-pointer" />
+              <input className="flex-1 text-[12px] px-2 py-1.5 rounded border font-mono" style={{ borderColor: 'var(--border)' }} value={website.secondary_color} onChange={(e) => update('secondary_color', e.target.value)} />
+            </div>
           </div>
         </Section>
 
@@ -302,17 +353,53 @@ export default function WebsiteBuilderPage() {
 
         <Section title="Hero Section">
           <div>
+            <FieldLabel>Hero Image</FieldLabel>
+            {website.hero_image_url ? (
+              <div className="relative group">
+                <img src={website.hero_image_url} alt="Hero" className="w-full h-28 object-cover rounded-lg border" style={{ borderColor: 'var(--border)' }} />
+                <button onClick={() => update('hero_image_url', null)} className="absolute top-1.5 right-1.5 p-1.5 rounded-lg bg-black/50 hover:bg-red-500/80 transition-colors"><X className="w-3.5 h-3.5 text-white" /></button>
+              </div>
+            ) : (
+              <label className="flex flex-col items-center justify-center w-full h-24 rounded-lg border-2 border-dashed cursor-pointer hover:bg-[var(--bg-raised)] transition-colors" style={{ borderColor: 'var(--border)' }}>
+                {uploadingLogo ? <Loader2 className="w-5 h-5 animate-spin" style={{ color: 'var(--text-4)' }} /> : <Upload className="w-5 h-5" style={{ color: 'var(--text-4)' }} />}
+                <span className="text-[11px] mt-1" style={{ color: 'var(--text-4)' }}>Click to upload a full-bleed photo</span>
+                <span className="text-[10px]" style={{ color: 'var(--text-4)' }}>Architectural shots work best · a curated fallback is used if empty</span>
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleHeroUpload(f) }} />
+              </label>
+            )}
+            <TextInput value={website.hero_image_url || ''} onChange={(v) => update('hero_image_url', v)} placeholder="…or paste an image URL" />
+          </div>
+          <div>
             <FieldLabel>Badge Text</FieldLabel>
-            <TextInput value={website.hero_badge || ''} onChange={(v) => update('hero_badge', v)} placeholder="Trusted by thousands" />
+            <TextInput value={website.hero_badge || ''} onChange={(v) => update('hero_badge', v)} placeholder="Boutique real estate practice" />
           </div>
           <div>
             <FieldLabel>Heading</FieldLabel>
-            <TextInput value={website.hero_heading || ''} onChange={(v) => update('hero_heading', v)} placeholder="Premium Real Estate, Exceptional Service" />
+            <TextInput value={website.hero_heading || ''} onChange={(v) => update('hero_heading', v)} placeholder="Considered properties, quietly found." />
           </div>
           <div>
             <FieldLabel>Subheading</FieldLabel>
-            <TextArea value={website.hero_subheading || ''} onChange={(v) => update('hero_subheading', v)} placeholder="We help buyers, sellers..." rows={3} />
+            <TextArea value={website.hero_subheading || ''} onChange={(v) => update('hero_subheading', v)} placeholder="A boutique practice representing exceptional homes…" rows={3} />
           </div>
+        </Section>
+
+        <Section title="Stats Strip">
+          <p className="text-[10px]" style={{ color: 'var(--text-4)' }}>Shown in the About section. Defaults are used if left empty.</p>
+          {stats.map((stat, i) => (
+            <div key={i} className="p-3 rounded-lg border space-y-2" style={{ borderColor: 'var(--border)' }}>
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold" style={{ color: 'var(--text-3)' }}>Stat {i + 1}</span>
+                <button onClick={() => removeStat(i)} className="p-1 rounded hover:bg-red-50"><Trash2 className="w-3 h-3 text-red-400" /></button>
+              </div>
+              <TextInput value={stat.value} onChange={(v) => updateStat(i, 'value', v)} placeholder="15+" />
+              <TextInput value={stat.label} onChange={(v) => updateStat(i, 'label', v)} placeholder="Years of Practice" />
+            </div>
+          ))}
+          {stats.length < 4 && (
+            <button onClick={addStat} className="flex items-center gap-1.5 text-[12px] font-medium" style={{ color: 'var(--teal-600)' }}>
+              <Plus className="w-3.5 h-3.5" /> Add Stat
+            </button>
+          )}
         </Section>
 
         <Section title="About Section">
@@ -428,11 +515,31 @@ export default function WebsiteBuilderPage() {
             <TextInput value={website.footer_text || ''} onChange={(v) => update('footer_text', v)} placeholder="All rights reserved" />
           </div>
         </Section>
+
+        <Section title="Social Links">
+          <p className="text-[10px]" style={{ color: 'var(--text-4)' }}>Thin-line icons appear in the footer when a URL is provided.</p>
+          <div>
+            <FieldLabel>Instagram URL</FieldLabel>
+            <TextInput value={social.instagram || ''} onChange={(v) => updateSocial('instagram', v)} placeholder="https://instagram.com/…" />
+          </div>
+          <div>
+            <FieldLabel>Facebook URL</FieldLabel>
+            <TextInput value={social.facebook || ''} onChange={(v) => updateSocial('facebook', v)} placeholder="https://facebook.com/…" />
+          </div>
+          <div>
+            <FieldLabel>LinkedIn URL</FieldLabel>
+            <TextInput value={social.linkedin || ''} onChange={(v) => updateSocial('linkedin', v)} placeholder="https://linkedin.com/company/…" />
+          </div>
+          <div>
+            <FieldLabel>YouTube URL</FieldLabel>
+            <TextInput value={social.youtube || ''} onChange={(v) => updateSocial('youtube', v)} placeholder="https://youtube.com/…" />
+          </div>
+        </Section>
       </div>
 
       <div className="flex-1 flex flex-col min-h-0">
         <div className="px-4 py-2 border-b text-[11px] flex items-center gap-2 shrink-0" style={{ borderColor: 'var(--border)', background: 'var(--bg-raised)', color: 'var(--text-4)' }}>
-          <Globe className="w-3 h-3" /> Preview - {WEBSITE_TEMPLATES.find((t) => t.value === website.template)?.label} template
+          <Globe className="w-3 h-3" /> Preview — {WEBSITE_TEMPLATES.find((t) => t.value === website.template)?.label || (website.template === 'pulse' ? 'Noir' : 'Atelier')} template
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto">
           <SitePreview website={website} businessName={business.name} businessSlug={business.slug} listings={listings} />

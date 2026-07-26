@@ -1,27 +1,78 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
-import { createClient } from '@/lib/supabase/client'
 import { useChat } from '@/hooks/useChat'
-import { Send, MessageCircle, X, Calendar, Loader2, CheckCircle2, Plus } from 'lucide-react'
-import type { Business, Website } from '@/types'
+import { Send, X, Calendar, Loader2, CheckCircle2, Plus, Sparkles } from 'lucide-react'
+
+/**
+ * AI Concierge — the chat widget, rendered in the Atelier design language.
+ * Quiet, precise chrome: hairline borders, matte surfaces, a single accent.
+ * All conversational logic (email gate, booking confirmation) is unchanged.
+ */
 
 function formatMessage(text: string) {
-  return text.replace(/\*\*/g, '').replace(/\*/g, '').replace(/#{1,6}\s/g, '').replace(/`{1,3}[^`]*`{1,3}/g, (m) => m.replace(/`/g, '')).replace(/^\s*[-*]\s+/gm, '').replace(/\n{3,}/g, '\n\n').trim()
+  return text
+    .replace(/\*\*/g, '')
+    .replace(/\*/g, '')
+    .replace(/#{1,6}\s/g, '')
+    .replace(/`{1,3}[^`]*`{1,3}/g, (m) => m.replace(/`/g, ''))
+    .replace(/^\s*[-*]\s+/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
 }
 
-function EmailGate({ onEmailSubmit, businessName, primaryColor }: { onEmailSubmit: (email: string) => void; businessName: string; primaryColor: string }) {
+interface ChromeTokens {
+  dark: boolean
+  accent: string
+  headerBg: string
+  panelBg: string
+  chatBg: string
+  text: string
+  muted: string
+  faint: string
+  hairline: string
+  serifStack: string
+}
+
+function getChrome(isPulse: boolean, primaryColor: string, cardBg: string, textColor: string): ChromeTokens {
+  return isPulse
+    ? {
+        dark: true,
+        accent: primaryColor,
+        headerBg: '#0D0C0B',
+        panelBg: cardBg || '#1A1917',
+        chatBg: '#121110',
+        text: textColor || '#F2EFE9',
+        muted: '#A8A29A',
+        faint: '#6E6A63',
+        hairline: '#2A2825',
+        serifStack: "'Cormorant Garamond', 'Playfair Display', serif",
+      }
+    : {
+        dark: false,
+        accent: primaryColor,
+        headerBg: '#141310',
+        panelBg: cardBg || '#FFFFFF',
+        chatBg: '#F6F5F2',
+        text: textColor || '#1C1B19',
+        muted: '#6B675F',
+        faint: '#9B958A',
+        hairline: '#E7E4DD',
+        serifStack: "'Cormorant Garamond', 'Playfair Display', serif",
+      }
+}
+
+/* ------------------------------------------------------------------ */
+/* Email gate                                                          */
+/* ------------------------------------------------------------------ */
+
+function EmailGate({ onEmailSubmit, businessName, chrome }: { onEmailSubmit: (email: string) => void; businessName: string; chrome: ChromeTokens }) {
   const [email, setEmail] = useState('')
   const [error, setError] = useState('')
 
   function handleSubmit() {
     const trimmed = email.trim()
-    if (!trimmed) {
-      setError('Please enter your email address')
-      return
-    }
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    if (!emailRegex.test(trimmed)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
       setError('Please enter a valid email address')
       return
     }
@@ -30,40 +81,64 @@ function EmailGate({ onEmailSubmit, businessName, primaryColor }: { onEmailSubmi
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '32px 24px', textAlign: 'center', flex: 1 }}>
-      <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: primaryColor, display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '16px' }}>
-        <MessageCircle size={24} color="#fff" />
-      </div>
-      <h3 style={{ fontSize: '16px', fontWeight: 600, margin: '0 0 8px 0', color: '#1a1a1a' }}>Welcome to {businessName}</h3>
-      <p style={{ fontSize: '13px', color: '#666', margin: '0 0 20px 0', lineHeight: '1.5' }}>Enter your email to start chatting with our AI assistant</p>
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '40px 28px', textAlign: 'center', flex: 1, background: chrome.panelBg }}>
+      <span
+        style={{
+          width: '44px', height: '44px', borderRadius: '2px', border: `1px solid ${chrome.accent}`,
+          display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '20px',
+        }}
+      >
+        <Sparkles size={18} strokeWidth={1.25} color={chrome.accent} />
+      </span>
+      <h3 style={{ fontSize: '22px', fontWeight: 500, margin: '0 0 8px 0', color: chrome.text, fontFamily: chrome.serifStack }}>
+        The Concierge
+      </h3>
+      <p style={{ fontSize: '12.5px', color: chrome.muted, margin: '0 0 24px 0', lineHeight: '1.7', maxWidth: '240px' }}>
+        Leave your email and our AI assistant will attend to you immediately.
+      </p>
       <input
         type="email"
         placeholder="your@email.com"
         value={email}
         onChange={(e) => { setEmail(e.target.value); setError('') }}
         onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
+        aria-label="Email address"
         style={{
-          width: '100%', maxWidth: '260px', fontSize: '13px', padding: '10px 14px',
-          borderRadius: '8px', border: error ? '1px solid #ef4444' : '1px solid #ddd',
-          outline: 'none', marginBottom: '8px', boxSizing: 'border-box',
+          width: '100%', maxWidth: '260px', fontSize: '13px', padding: '10px 2px',
+          background: 'transparent', color: chrome.text,
+          border: 'none', borderBottom: `1px solid ${error ? '#B0655F' : chrome.hairline}`,
+          outline: 'none', marginBottom: '10px', boxSizing: 'border-box',
         }}
       />
-      {error && <p style={{ fontSize: '11px', color: '#ef4444', margin: '0 0 8px 0' }}>{error}</p>}
+      {error && <p style={{ fontSize: '11px', color: '#B0655F', margin: '0 0 10px 0' }}>{error}</p>}
       <button
         onClick={handleSubmit}
         style={{
-          width: '100%', maxWidth: '260px', padding: '10px 0', borderRadius: '8px',
-          border: 'none', background: primaryColor, color: '#fff', fontSize: '13px',
-          fontWeight: 600, cursor: 'pointer',
+          width: '100%', maxWidth: '260px', padding: '12px 0', borderRadius: '2px',
+          border: 'none', background: chrome.dark ? '#F2EFE9' : '#1C1B19',
+          color: chrome.dark ? '#121110' : '#FAFAF8', fontSize: '11px',
+          fontWeight: 500, letterSpacing: '0.18em', textTransform: 'uppercase', cursor: 'pointer',
+          transition: 'background .3s ease, color .3s ease',
         }}
-      >Continue</button>
+        onMouseEnter={(e) => { e.currentTarget.style.background = chrome.accent; e.currentTarget.style.color = '#fff' }}
+        onMouseLeave={(e) => { e.currentTarget.style.background = chrome.dark ? '#F2EFE9' : '#1C1B19'; e.currentTarget.style.color = chrome.dark ? '#121110' : '#FAFAF8' }}
+      >
+        Continue
+      </button>
+      <p style={{ fontSize: '10px', color: chrome.faint, margin: '18px 0 0 0', letterSpacing: '0.08em' }}>
+        {businessName} · available 24 / 7
+      </p>
     </div>
   )
 }
 
-function BookingForm({ data, onConfirm, onCancel, isSubmitting }: {
+/* ------------------------------------------------------------------ */
+/* Booking confirmation card                                           */
+/* ------------------------------------------------------------------ */
+
+function BookingForm({ data, onConfirm, onCancel, isSubmitting, chrome }: {
   data: { lead_name: string; lead_email: string; lead_phone: string; preferred_time: string; notes?: string }
-  onConfirm: () => void; onCancel: () => void; isSubmitting: boolean
+  onConfirm: () => void; onCancel: () => void; isSubmitting: boolean; chrome: ChromeTokens
 }) {
   const date = new Date(data.preferred_time)
   const rows: [string, string][] = [
@@ -74,17 +149,20 @@ function BookingForm({ data, onConfirm, onCancel, isSubmitting }: {
     ['Time', date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })],
   ]
   if (data.notes) rows.push(['Notes', data.notes])
+
   return (
-    <div style={{ padding: '12px', maxWidth: '90%', borderRadius: '12px', borderTopLeftRadius: '4px', background: '#f0fdf4', border: '1px solid #bbf7d0' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '10px' }}>
-        <Calendar size={14} color="#16a34a" />
-        <span style={{ fontSize: '12px', fontWeight: 600, color: '#166534' }}>Confirm Your Booking</span>
+    <div style={{ padding: '16px', maxWidth: '92%', borderRadius: '2px', background: chrome.panelBg, border: `1px solid ${chrome.hairline}`, boxShadow: '0 8px 30px -18px rgba(28,27,25,0.25)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', paddingBottom: '10px', borderBottom: `1px solid ${chrome.hairline}` }}>
+        <Calendar size={13} strokeWidth={1.5} color={chrome.accent} />
+        <span style={{ fontSize: '11px', fontWeight: 500, letterSpacing: '0.18em', textTransform: 'uppercase', color: chrome.accent }}>
+          Confirm your viewing
+        </span>
       </div>
-      <div style={{ marginBottom: '12px' }}>
+      <div style={{ marginBottom: '14px' }}>
         {rows.map(([label, value]) => (
-          <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', fontSize: '11px' }}>
-            <span style={{ color: '#666' }}>{label}</span>
-            <span style={{ fontWeight: 500, color: '#1a1a1a', textAlign: 'right', maxWidth: '60%', wordBreak: 'break-word' }}>{value}</span>
+          <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', padding: '4px 0', fontSize: '11.5px' }}>
+            <span style={{ color: chrome.faint, textTransform: 'uppercase', letterSpacing: '0.1em', fontSize: '9.5px' }}>{label}</span>
+            <span style={{ fontWeight: 500, color: chrome.text, textAlign: 'right', maxWidth: '62%', wordBreak: 'break-word' }}>{value}</span>
           </div>
         ))}
       </div>
@@ -94,26 +172,35 @@ function BookingForm({ data, onConfirm, onCancel, isSubmitting }: {
           disabled={isSubmitting}
           style={{
             flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
-            padding: '8px 0', borderRadius: '8px', fontSize: '12px', fontWeight: 600,
-            color: '#fff', background: '#16a34a', border: 'none', cursor: isSubmitting ? 'not-allowed' : 'pointer',
-            opacity: isSubmitting ? 0.5 : 1,
+            padding: '10px 0', borderRadius: '2px', fontSize: '10.5px', fontWeight: 500,
+            letterSpacing: '0.16em', textTransform: 'uppercase',
+            color: chrome.dark ? '#121110' : '#FAFAF8', background: chrome.dark ? '#F2EFE9' : '#1C1B19',
+            border: 'none', cursor: isSubmitting ? 'not-allowed' : 'pointer', opacity: isSubmitting ? 0.5 : 1,
           }}
         >
-          {isSubmitting ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <CheckCircle2 size={14} />} Book Viewing
+          {isSubmitting ? <Loader2 size={13} style={{ animation: 'spin 1s linear infinite' }} /> : <CheckCircle2 size={13} strokeWidth={1.5} />}
+          Book viewing
         </button>
         <button
           onClick={onCancel}
           disabled={isSubmitting}
           style={{
-            padding: '8px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 500,
-            color: '#666', background: '#fff', border: '1px solid #ddd', cursor: isSubmitting ? 'not-allowed' : 'pointer',
-            opacity: isSubmitting ? 0.5 : 1,
+            padding: '10px 14px', borderRadius: '2px', fontSize: '10.5px', fontWeight: 500,
+            letterSpacing: '0.16em', textTransform: 'uppercase',
+            color: chrome.muted, background: 'transparent', border: `1px solid ${chrome.hairline}`,
+            cursor: isSubmitting ? 'not-allowed' : 'pointer', opacity: isSubmitting ? 0.5 : 1,
           }}
-        >Cancel</button>
+        >
+          Cancel
+        </button>
       </div>
     </div>
   )
 }
+
+/* ------------------------------------------------------------------ */
+/* Widget                                                              */
+/* ------------------------------------------------------------------ */
 
 interface Props {
   businessName: string
@@ -152,18 +239,25 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
   const [bookingSubmitting, setBookingSubmitting] = useState(false)
   const [bookingError, setBookingError] = useState('')
   const messagesEndRef = useRef<HTMLDivElement>(null)
-  const p = primaryColor
-  const s = secondaryColor
+  const chrome = getChrome(isPulse, primaryColor, cardBg, textColor)
 
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages, bookingData, bookingError, bookingSuccess])
-
   useEffect(() => { setBookingError('') }, [messages])
 
   useEffect(() => {
-    if (open && !visitorEmail && !fullPage) {
-      setShowEmailGate(true)
-    }
+    if (open && !visitorEmail && !fullPage) setShowEmailGate(true)
   }, [open, visitorEmail, fullPage])
+
+  // Allow any page to open the concierge programmatically
+  // (e.g. "Schedule a viewing" on a property page).
+  useEffect(() => {
+    const onOpen = () => {
+      if (!visitorEmail && !fullPage) setShowEmailGate(true)
+      setOpen(true)
+    }
+    window.addEventListener('estatecall-open-chat', onOpen)
+    return () => window.removeEventListener('estatecall-open-chat', onOpen)
+  }, [visitorEmail, fullPage])
 
   function handleEmailSubmit(email: string) {
     storeEmail(businessSlug, email)
@@ -188,7 +282,7 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
       if (res.ok) {
         setBookingSuccess(true)
         clearBookingData()
-        setTimeout(() => setBookingSuccess(false), 3000)
+        setTimeout(() => setBookingSuccess(false), 3500)
       } else {
         setBookingError(body.error || 'Booking failed. Please try again.')
       }
@@ -200,147 +294,172 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
 
   function handleOpen() {
     if (!open) {
-      if (!visitorEmail && !fullPage) {
-        setShowEmailGate(true)
-      }
+      if (!visitorEmail && !fullPage) setShowEmailGate(true)
       setOpen(true)
     } else {
       setOpen(false)
     }
   }
 
-  const showChat = visitorEmail || fullPage
+  const showChat = Boolean(visitorEmail) || fullPage
+
+  const launcherBg = chrome.dark ? '#F2EFE9' : '#141310'
+  const launcherIcon = chrome.dark ? '#121110' : '#FAFAF8'
 
   return (
-    <div style={fullPage ? { position: 'fixed', inset: 0, zIndex: 2147483647, fontFamily: font } : { position: 'fixed', bottom: '20px', right: '20px', zIndex: 2147483647, fontFamily: font }}>
+    <div style={fullPage ? { position: 'fixed', inset: 0, zIndex: 2147483647, fontFamily: `'${font}', system-ui, sans-serif` } : { position: 'fixed', bottom: '24px', right: '24px', zIndex: 2147483647, fontFamily: `'${font}', system-ui, sans-serif` }}>
       {!fullPage && (
         <button
           onClick={handleOpen}
+          aria-label={open ? 'Close concierge chat' : 'Open concierge chat'}
           style={{
-            width: '56px', height: '56px', borderRadius: '50%', border: 'none', cursor: 'pointer',
-            background: p, display: 'flex', alignItems: 'center', justifyContent: 'center',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.25)', transition: 'transform 0.2s',
+            width: '58px', height: '58px', borderRadius: '50%', cursor: 'pointer',
+            background: launcherBg, border: `1px solid ${chrome.accent}`,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            boxShadow: '0 14px 40px -14px rgba(20,19,16,0.45)',
+            transition: 'transform .3s ease, box-shadow .3s ease',
           }}
-          onMouseEnter={(e) => { (e.target as HTMLElement).style.transform = 'scale(1.05)' }}
-          onMouseLeave={(e) => { (e.target as HTMLElement).style.transform = 'scale(1)' }}
+          onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 18px 46px -14px rgba(20,19,16,0.55)' }}
+          onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 14px 40px -14px rgba(20,19,16,0.45)' }}
         >
-          {open ? <X size={24} color="#fff" /> : <MessageCircle size={24} color="#fff" />}
+          {open ? <X size={20} strokeWidth={1.5} color={launcherIcon} /> : <Sparkles size={20} strokeWidth={1.25} color={launcherIcon} />}
         </button>
       )}
 
       {open && (
-        <div style={fullPage ? {
-          width: '100%', height: '100%', overflow: 'hidden', display: 'flex', flexDirection: 'column',
-          background: cardBg, border: 'none', borderRadius: 0,
-        } : {
-          position: 'absolute', bottom: '70px', right: '0', width: '360px', height: '520px',
-          borderRadius: '16px', overflow: 'hidden', display: 'flex', flexDirection: 'column',
-          boxShadow: '0 12px 40px rgba(0,0,0,0.2)', background: cardBg,
-          border: fullPage ? 'none' : `1px solid ${isPulse ? '#333' : '#e5e5e5'}`,
-        }}>
-          <div style={{ padding: '16px', background: p, display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: 'rgba(255,255,255,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <MessageCircle size={16} color="#fff" />
-            </div>
+        <div
+          className="site-fade-up"
+          style={fullPage ? {
+            width: '100%', height: '100%', overflow: 'hidden', display: 'flex', flexDirection: 'column',
+            background: chrome.panelBg, border: 'none', borderRadius: 0,
+          } : {
+            position: 'absolute', bottom: '74px', right: '0', width: '372px', maxWidth: 'calc(100vw - 40px)', height: '560px', maxHeight: 'calc(100vh - 120px)',
+            borderRadius: '4px', overflow: 'hidden', display: 'flex', flexDirection: 'column',
+            boxShadow: '0 30px 80px -30px rgba(20,19,16,0.45)', background: chrome.panelBg,
+            border: `1px solid ${chrome.hairline}`,
+          }}
+        >
+          {/* Header — always matte dark for quiet contrast */}
+          <div style={{ padding: '18px 20px', background: chrome.headerBg, display: 'flex', alignItems: 'center', gap: '12px', borderBottom: `1px solid ${chrome.accent}33` }}>
+            <span style={{ width: '34px', height: '34px', borderRadius: '2px', border: '1px solid rgba(194,168,120,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <Sparkles size={15} strokeWidth={1.25} color="#C2A878" />
+            </span>
             <div style={{ flex: 1 }}>
-              <p style={{ fontSize: '13px', fontWeight: 600, color: '#fff', margin: 0 }}>Chat with {businessName}</p>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#4ade80' }} />
-                <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.7)' }}>Online</span>
+              <p style={{ fontSize: '14px', fontWeight: 500, color: '#F2EFE9', margin: 0, fontFamily: chrome.serifStack }}>
+                The Concierge
+              </p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
+                <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: '#9DB08A' }} />
+                <span style={{ fontSize: '10px', color: '#8A857C', letterSpacing: '0.14em', textTransform: 'uppercase' }}>
+                  {businessName} · Online
+                </span>
               </div>
             </div>
             {showChat && messages.length > 0 && (
               <button
                 onClick={clearMessages}
                 title="New conversation"
-                style={{ background: 'rgba(255,255,255,0.15)', border: 'none', cursor: 'pointer', padding: '6px', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                aria-label="Start a new conversation"
+                style={{ background: 'transparent', border: '1px solid rgba(242,239,233,0.2)', cursor: 'pointer', padding: '7px', borderRadius: '2px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
               >
-                <Plus size={14} color="rgba(255,255,255,0.8)" />
+                <Plus size={13} strokeWidth={1.5} color="rgba(242,239,233,0.7)" />
               </button>
             )}
             {!fullPage && (
-              <button onClick={() => setOpen(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '4px', borderRadius: '8px' }}>
-                <X size={16} color="rgba(255,255,255,0.7)" />
+              <button onClick={() => setOpen(false)} aria-label="Close chat" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '4px', borderRadius: '2px' }}>
+                <X size={15} strokeWidth={1.5} color="rgba(242,239,233,0.7)" />
               </button>
             )}
           </div>
 
-          {!showChat ? (
-            <EmailGate onEmailSubmit={handleEmailSubmit} businessName={businessName} primaryColor={primaryColor} />
+          {!showChat || (!visitorEmail && !fullPage) ? (
+            <EmailGate onEmailSubmit={handleEmailSubmit} businessName={businessName} chrome={chrome} />
           ) : (
             <>
-              <div style={{ flex: 1, padding: '16px', overflow: 'auto', display: 'flex', flexDirection: 'column', gap: '12px', background: fullPage ? '#f8f8f8' : (isPulse ? '#111' : '#f8f8f8') }}>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: p, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                    <MessageCircle size={12} color="#fff" />
+              <div style={{ flex: 1, padding: '18px', overflow: 'auto', display: 'flex', flexDirection: 'column', gap: '14px', background: chrome.chatBg }}>
+                {/* Greeting */}
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <div style={{ width: '26px', height: '26px', borderRadius: '2px', background: chrome.headerBg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <Sparkles size={11} strokeWidth={1.25} color="#C2A878" />
                   </div>
-                  <div style={{ borderRadius: '12px', borderTopLeftRadius: '4px', padding: '8px 12px', maxWidth: '80%', background: cardBg, boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
-                    <p style={{ fontSize: '12px', lineHeight: '1.5', whiteSpace: 'pre-wrap', color: textColor, margin: 0 }}>Hi! I&apos;m the AI assistant for {businessName}. How can I help you today?</p>
+                  <div style={{ borderRadius: '2px', borderTopLeftRadius: '0', padding: '10px 14px', maxWidth: '82%', background: chrome.panelBg, border: `1px solid ${chrome.hairline}` }}>
+                    <p style={{ fontSize: '12.5px', lineHeight: '1.65', whiteSpace: 'pre-wrap', color: chrome.text, margin: 0 }}>
+                      Good day — I&rsquo;m the AI concierge for {businessName}. How may I be of assistance?
+                    </p>
                   </div>
                 </div>
 
                 {messages.map((msg: { role: string; parts: string }, i: number) => (
-                  <div key={i} style={{ display: 'flex', gap: '8px', flexDirection: msg.role === 'user' ? 'row-reverse' : 'row' }}>
+                  <div key={i} style={{ display: 'flex', gap: '10px', flexDirection: msg.role === 'user' ? 'row-reverse' : 'row' }}>
                     {msg.role !== 'user' && (
-                      <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: p, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                        <MessageCircle size={12} color="#fff" />
+                      <div style={{ width: '26px', height: '26px', borderRadius: '2px', background: chrome.headerBg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                        <Sparkles size={11} strokeWidth={1.25} color="#C2A878" />
                       </div>
                     )}
-                    <div style={{
-                      borderRadius: '12px', padding: '8px 12px', maxWidth: '80%',
-                      ...(msg.role === 'user'
-                        ? { borderTopRightRadius: '4px', background: p, color: '#fff' }
-                        : { borderTopLeftRadius: '4px', background: cardBg, color: textColor }),
-                      boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
-                    }}>
-                      <p style={{ fontSize: '12px', lineHeight: '1.5', whiteSpace: 'pre-wrap', margin: 0 }}>{formatMessage(msg.parts)}</p>
+                    <div
+                      style={{
+                        borderRadius: '2px', padding: '10px 14px', maxWidth: '82%',
+                        ...(msg.role === 'user'
+                          ? { borderTopRightRadius: '0', background: chrome.dark ? '#F2EFE9' : '#1C1B19', color: chrome.dark ? '#121110' : '#FAFAF8' }
+                          : { borderTopLeftRadius: '0', background: chrome.panelBg, color: chrome.text, border: `1px solid ${chrome.hairline}` }),
+                      }}
+                    >
+                      <p style={{ fontSize: '12.5px', lineHeight: '1.65', whiteSpace: 'pre-wrap', margin: 0 }}>{formatMessage(msg.parts)}</p>
                     </div>
                   </div>
                 ))}
 
                 {bookingData && (
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: p, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      <MessageCircle size={12} color="#fff" />
+                  <div style={{ display: 'flex', gap: '10px' }}>
+                    <div style={{ width: '26px', height: '26px', borderRadius: '2px', background: chrome.headerBg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <Sparkles size={11} strokeWidth={1.25} color="#C2A878" />
                     </div>
-                    <BookingForm data={bookingData} onConfirm={handleBookingConfirm} onCancel={() => clearBookingData()} isSubmitting={bookingSubmitting} />
+                    <BookingForm data={bookingData} onConfirm={handleBookingConfirm} onCancel={() => clearBookingData()} isSubmitting={bookingSubmitting} chrome={chrome} />
                   </div>
                 )}
 
                 {bookingSuccess && (
-                  <div style={{ borderRadius: '12px', borderTopLeftRadius: '4px', padding: '10px 14px', maxWidth: '80%', background: '#f0fdf4', border: '1px solid #bbf7d0' }}>
-                    <p style={{ fontSize: '12px', fontWeight: 500, color: '#166534', margin: 0 }}>Appointment booked! A confirmation email has been sent.</p>
+                  <div style={{ borderRadius: '2px', padding: '12px 14px', maxWidth: '82%', background: chrome.panelBg, border: `1px solid ${chrome.accent}55` }}>
+                    <p style={{ fontSize: '12.5px', color: chrome.text, margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <CheckCircle2 size={14} strokeWidth={1.5} color={chrome.accent} />
+                      Your viewing is arranged. A confirmation has been sent to your email.
+                    </p>
                   </div>
                 )}
 
                 {bookingError && (
-                  <div style={{ borderRadius: '12px', borderTopLeftRadius: '4px', padding: '10px 14px', maxWidth: '80%', background: '#fef2f2', border: '1px solid #fecaca' }}>
-                    <p style={{ fontSize: '12px', fontWeight: 500, color: '#991b1b', margin: 0 }}>{bookingError}</p>
+                  <div style={{ borderRadius: '2px', padding: '12px 14px', maxWidth: '82%', background: chrome.panelBg, border: '1px solid #C98B8B' }}>
+                    <p style={{ fontSize: '12.5px', color: '#B0655F', margin: 0 }}>{bookingError}</p>
                   </div>
                 )}
 
                 {isLoading && (
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: p, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      <MessageCircle size={12} color="#fff" />
+                  <div style={{ display: 'flex', gap: '10px' }}>
+                    <div style={{ width: '26px', height: '26px', borderRadius: '2px', background: chrome.headerBg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <Sparkles size={11} strokeWidth={1.25} color="#C2A878" />
                     </div>
-                    <div style={{ borderRadius: '12px', borderTopLeftRadius: '4px', padding: '10px 12px', background: cardBg, boxShadow: '0 1px 3px rgba(0,0,0,0.06)', display: 'flex', gap: '6px' }}>
-                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: p, animation: 'bounce 1s infinite 0ms' }} />
-                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: p, animation: 'bounce 1s infinite 150ms' }} />
-                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: p, animation: 'bounce 1s infinite 300ms' }} />
+                    <div style={{ borderRadius: '2px', padding: '14px 16px', background: chrome.panelBg, border: `1px solid ${chrome.hairline}`, display: 'flex', gap: '6px' }}>
+                      {[0, 150, 300].map((d) => (
+                        <span key={d} style={{ width: '5px', height: '5px', borderRadius: '50%', background: chrome.accent, animation: `siteDot 1.2s ease ${d}ms infinite` }} />
+                      ))}
                     </div>
                   </div>
                 )}
 
-                {error && <div style={{ padding: '8px 12px', borderRadius: '8px', fontSize: '11px', background: '#fef2f2', color: '#dc2626' }}>{error}</div>}
+                {error && (
+                  <div style={{ padding: '10px 14px', borderRadius: '2px', fontSize: '11.5px', background: chrome.panelBg, border: '1px solid #C98B8B', color: '#B0655F' }}>
+                    {error}
+                  </div>
+                )}
                 <div ref={messagesEndRef} />
               </div>
 
-              <div style={{ padding: '12px', borderTop: `1px solid ${fullPage ? '#e5e5e5' : (isPulse ? '#333' : '#e5e5e5')}`, background: cardBg }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div style={{ padding: '14px', borderTop: `1px solid ${chrome.hairline}`, background: chrome.panelBg }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                   <input
-                    style={{ flex: 1, fontSize: '12px', padding: '8px 12px', borderRadius: '8px', border: `1px solid ${fullPage ? '#ddd' : (isPulse ? '#333' : '#ddd')}`, outline: 'none', color: textColor, background: fullPage ? '#fff' : (isPulse ? '#111' : '#fff') }}
-                    placeholder="Type a message..."
+                    style={{ flex: 1, fontSize: '12.5px', padding: '10px 2px', background: 'transparent', borderBottom: `1px solid ${chrome.hairline}`, outline: 'none', color: chrome.text }}
+                    placeholder="Write a message…"
+                    aria-label="Write a message"
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleSend()}
@@ -349,16 +468,27 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
                   <button
                     onClick={handleSend}
                     disabled={isLoading || !input.trim()}
-                    style={{ width: '36px', height: '36px', borderRadius: '8px', border: 'none', background: p, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: isLoading || !input.trim() ? 0.4 : 1, flexShrink: 0 }}
+                    aria-label="Send message"
+                    style={{
+                      width: '38px', height: '38px', borderRadius: '2px',
+                      border: `1px solid ${chrome.hairline}`, background: input.trim() && !isLoading ? (chrome.dark ? '#F2EFE9' : '#1C1B19') : 'transparent',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
+                      opacity: isLoading || !input.trim() ? 0.4 : 1, flexShrink: 0, transition: 'background .3s ease, opacity .3s ease',
+                    }}
                   >
-                    <Send size={14} color="#fff" />
+                    <Send size={14} strokeWidth={1.5} color={input.trim() && !isLoading ? (chrome.dark ? '#121110' : '#FAFAF8') : chrome.muted} />
                   </button>
                 </div>
+                <p style={{ margin: '10px 0 0 0', fontSize: '9.5px', letterSpacing: '0.14em', textTransform: 'uppercase', color: chrome.faint, textAlign: 'center' }}>
+                  Powered by EstateCall · AI concierge
+                </p>
               </div>
             </>
           )}
         </div>
       )}
+
+      <style dangerouslySetInnerHTML={{ __html: '@keyframes siteDot { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }' }} />
     </div>
   )
 }

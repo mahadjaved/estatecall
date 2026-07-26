@@ -21,3 +21,26 @@
   - Wired triggers into existing paths: inbound.ts (new_message_received, first_inbound_message, new_contact_created, keyword_match, ai_handoff), crm/contacts/[id] (conversation_assigned), crm/contacts/[id]/tags (tag_added), book-appointment (appointment_booked)
   - Automations that reply suppress the AI auto-reply for that inbound, so customers never get two answers
   - docs/automations.md
+[2026-07-26 15:30:00] Redesigned the custom website (public /sites/[slug] site) with the "Atelier" quiet-luxury design system:
+  - New shared component library in src/components/site/ (theme tokens, SiteHeader, SiteFooter, primitives: SectionHeading/Eyebrow/ListingCard/Reveal/FaqItem, buttons)
+  - Homepage rebuilt from scratch (src/components/site/SiteHome.tsx, used by /sites/[slug], the "/" SiteRenderer, and the builder live preview):
+    full-bleed hero with minimal property search bar, featured-listings carousel, about + stats strip + values,
+    editorial numbered services list, testimonials grid, team, partners wordmark strip, FAQ accordion,
+    contact section with concierge CTA, newsletter footer with thin-line social icons
+  - Subpages redesigned to the same system: property listings (refined filters sidebar, grid/list toggle,
+    keyless Google-map view, URL-driven filters from hero search), property detail (gallery + thumbnails +
+    lightbox, key-stats bar, features checklist, details table, virtual-tour + map embeds, sticky agent card,
+    similar listings), listing quick-view modal, client portal (appointments, support tickets, login, signup),
+    full-page chat, branded 404
+  - AI chatbot redesigned as "The Concierge": quiet launcher, matte-dark header, hairline-bordered panels,
+    thin-line icons; pages can open it via the estatecall-open-chat event
+  - Sticky nav: transparent over hero, solid + hairline on scroll; mobile full-screen menu
+  - Typography: editorial serif headlines auto-paired with the chosen body font; 8px spacing grid;
+    sharp 2px radii; hairline borders; single muted accent used sparingly
+  - Two restrained variants: Atelier (warm-white gallery) and Noir (editorial dark); legacy clarity/serenity/pulse
+    sites auto-map to the new variants via migration
+  - Builder (admin/website) stays fully customizable and gains new options: hero image (upload or URL),
+    accent tone presets, template picker, stats strip editor, social links; save gracefully degrades if the
+    new columns are not yet migrated
+  - Migration: supabase/migrations/add_website_luxury_fields.sql (hero_image_url, stats, social columns;
+    new defaults; template + stock-color upgrades)
