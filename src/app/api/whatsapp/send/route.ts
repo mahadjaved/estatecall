@@ -1,107 +1,110 @@
-import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+/**
+ * POST /api/whatsapp/send
+ *
+ * Sends an outbound message from the dashboard inbox (human agent reply).
+ * Accepts either an existing `contactId` or a raw `to` phone number, in which
+ * case the contact is created on the fly.
+ */
 
-interface WhatsAppConfig {
-  id: string
-  business_id: string
-  phone_number_id: string
-  access_token: string
-  is_active: boolean
+import { NextRequest, NextResponse } from 'next/server'
+import { getAuthedBusiness } from '@/lib/whatsapp/auth'
+import { ensureConfigRow, getWebhookUrl } from '@/lib/whatsapp/config'
+import { normalizePhone } from '@/lib/whatsapp/graph'
+import { sendAndRecordText, sendAndRecordTemplate } from '@/lib/whatsapp/outbound'
+import { createServiceClient } from '@/lib/whatsapp/supabase'
+import { ensureLead, markConversationRead, upsertContact } from '@/lib/whatsapp/store'
+import type { StoredContact } from '@/lib/whatsapp/types'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+interface SendBody {
+  contactId?: string
+  to?: string
+  content?: string
+  templateName?: string
+  templateLanguage?: string
+  templateParameters?: string[]
 }
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
+  const auth = await getAuthedBusiness()
+  if (!auth) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+
+  let body: SendBody
   try {
-    const { contactId, content } = await request.json()
-
-    if (!contactId || typeof contactId !== 'string') {
-      return NextResponse.json({ error: 'contactId is required' }, { status: 400 })
-    }
-
-    if (!content || typeof content !== 'string' || content.trim() === '') {
-      return NextResponse.json({ error: 'content is required' }, { status: 400 })
-    }
-
-    const supabase = await createClient()
-
-    if (!supabase) {
-      return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
-    }
-
-    const { data: contact, error: contactError } = await supabase
-      .from('contacts')
-      .select('id, business_id, phone_number, name')
-      .eq('id', contactId)
-      .single()
-
-    if (contactError || !contact) {
-      return NextResponse.json({ error: 'Contact not found' }, { status: 404 })
-    }
-
-    const { data: whatsappConfig, error: configError } = await supabase
-      .from('whatsapp_config')
-      .select('*')
-      .eq('business_id', contact.business_id)
-      .eq('is_active', true)
-      .single()
-
-    if (configError || !whatsappConfig) {
-      return NextResponse.json({ error: 'WhatsApp configuration not found for this business' }, { status: 404 })
-    }
-
-    const config = whatsappConfig as WhatsAppConfig
-    let waMessageId: string | null = null
-
-    if (config.access_token && config.phone_number_id) {
-      try {
-        const response = await fetch(`https://graph.facebook.com/v18.0/${config.phone_number_id}/messages`, {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${config.access_token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            messaging_product: 'whatsapp',
-            to: contact.phone_number,
-            type: 'text',
-            text: { body: content },
-          }),
-        })
-
-        const result = await response.json()
-
-        if (result.messages && result.messages[0]?.id) {
-          waMessageId = result.messages[0].id
-        }
-
-        if (!response.ok) {
-          console.error('WhatsApp API send error:', response.status, JSON.stringify(result))
-        }
-      } catch (err) {
-        console.error('WhatsApp API call failed:', err)
-      }
-    }
-
-    const { data: message, error: msgError } = await supabase
-      .from('messages')
-      .insert({
-        contact_id: contactId,
-        business_id: contact.business_id,
-        sender: 'agent',
-        content,
-        wa_message_id: waMessageId,
-        status: waMessageId ? 'sent' : 'failed',
-      })
-      .select()
-      .single()
-
-    if (msgError) {
-      console.error('Failed to save message:', msgError)
-      return NextResponse.json({ error: 'Failed to save message' }, { status: 500 })
-    }
-
-    return NextResponse.json({ message }, { status: 200 })
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Internal server error'
-    return NextResponse.json({ error: message }, { status: 500 })
+    body = (await request.json()) as SendBody
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
   }
+
+  const content = (body.content || '').trim()
+  if (!content && !body.templateName) {
+    return NextResponse.json({ error: 'Message content is required' }, { status: 400 })
+  }
+
+  const supabase = createServiceClient()
+  if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
+
+  // Resolve the contact, scoped to the caller's business.
+  let contact: StoredContact | null = null
+
+  if (body.contactId) {
+    const { data } = await supabase
+      .from('contacts')
+      .select('*')
+      .eq('id', body.contactId)
+      .eq('business_id', auth.businessId)
+      .limit(1)
+      .maybeSingle()
+    contact = (data as StoredContact) || null
+    if (!contact) return NextResponse.json({ error: 'Contact not found' }, { status: 404 })
+  } else if (body.to) {
+    const phone = normalizePhone(body.to)
+    if (phone.length < 8) return NextResponse.json({ error: 'Invalid phone number' }, { status: 400 })
+    contact = await upsertContact({ businessId: auth.businessId, phoneNumber: phone })
+    if (contact) await ensureLead(auth.businessId, phone)
+  }
+
+  if (!contact) return NextResponse.json({ error: 'contactId or to is required' }, { status: 400 })
+
+  const config = await ensureConfigRow(auth.businessId, getWebhookUrl(request.nextUrl.origin))
+  if (!config) return NextResponse.json({ error: 'WhatsApp is not configured' }, { status: 503 })
+
+  const result = body.templateName
+    ? await sendAndRecordTemplate(config, {
+        contactId: contact.id,
+        to: contact.phone_number,
+        templateName: body.templateName,
+        languageCode: body.templateLanguage,
+        bodyParameters: body.templateParameters,
+        transcriptText: content || undefined,
+      })
+    : await sendAndRecordText(config, {
+        contactId: contact.id,
+        to: contact.phone_number,
+        content,
+        sender: 'agent',
+      })
+
+  await markConversationRead(contact.id)
+
+  if (!result.ok) {
+    return NextResponse.json(
+      {
+        error: result.error || 'Failed to send message',
+        errorCode: result.errorCode,
+        messages: result.messages,
+        contact,
+      },
+      { status: 502 }
+    )
+  }
+
+  return NextResponse.json({
+    success: true,
+    contact,
+    messages: result.messages,
+    message: result.messages[result.messages.length - 1] || null,
+  })
 }

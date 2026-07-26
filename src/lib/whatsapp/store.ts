@@ -1,0 +1,229 @@
+/**
+ * Persistence layer for WhatsApp conversations.
+ *
+ * Tables used (see supabase/migrations/rebuild_whatsapp.sql):
+ *  - contacts  : one row per (business, phone number)
+ *  - messages  : full transcript, inbound + outbound, with delivery status
+ */
+
+import { createServiceClient } from './supabase'
+import { normalizePhone } from './graph'
+import type { MessageSender, MessageStatus, StoredContact, StoredMessage } from './types'
+
+export interface UpsertContactInput {
+  businessId: string
+  phoneNumber: string
+  name?: string | null
+}
+
+/** Find-or-create the contact, keeping the WhatsApp profile name fresh. */
+export async function upsertContact({ businessId, phoneNumber, name }: UpsertContactInput): Promise<StoredContact | null> {
+  const supabase = createServiceClient()
+  if (!supabase) return null
+
+  const phone = normalizePhone(phoneNumber)
+
+  const { data: existing } = await supabase
+    .from('contacts')
+    .select('*')
+    .eq('business_id', businessId)
+    .eq('phone_number', phone)
+    .limit(1)
+    .maybeSingle()
+
+  if (existing) {
+    const contact = existing as StoredContact
+    if (name && name !== contact.name) {
+      const { data: updated } = await supabase
+        .from('contacts')
+        .update({ name })
+        .eq('id', contact.id)
+        .select('*')
+        .single()
+      return (updated as StoredContact) || contact
+    }
+    return contact
+  }
+
+  const { data: created, error } = await supabase
+    .from('contacts')
+    .insert({ business_id: businessId, phone_number: phone, name: name || null, bot_status: 'active' })
+    .select('*')
+    .single()
+
+  if (error) {
+    // Lost a race with a concurrent webhook delivery — re-read.
+    const { data: raced } = await supabase
+      .from('contacts')
+      .select('*')
+      .eq('business_id', businessId)
+      .eq('phone_number', phone)
+      .limit(1)
+      .maybeSingle()
+    if (raced) return raced as StoredContact
+    console.error('[whatsapp] failed to upsert contact:', error.message)
+    return null
+  }
+
+  return created as StoredContact
+}
+
+export interface RecordMessageInput {
+  contactId: string
+  businessId: string
+  sender: MessageSender
+  content: string
+  messageType?: string
+  mediaUrl?: string | null
+  waMessageId?: string | null
+  status?: MessageStatus
+  errorMessage?: string | null
+  timestamp?: string
+}
+
+/**
+ * Insert a message. Meta retries webhook deliveries, so inbound messages are
+ * de-duplicated on `wa_message_id` (unique index) — a duplicate returns the
+ * existing row instead of erroring.
+ */
+export async function recordMessage(input: RecordMessageInput): Promise<StoredMessage | null> {
+  const supabase = createServiceClient()
+  if (!supabase) return null
+
+  const row = {
+    contact_id: input.contactId,
+    business_id: input.businessId,
+    sender: input.sender,
+    content: input.content,
+    message_type: input.messageType || 'text',
+    media_url: input.mediaUrl ?? null,
+    wa_message_id: input.waMessageId ?? null,
+    status: input.status || 'sent',
+    error_message: input.errorMessage ?? null,
+    ...(input.timestamp ? { timestamp: input.timestamp } : {}),
+  }
+
+  const { data, error } = await supabase.from('messages').insert(row).select('*').single()
+
+  if (error) {
+    if (input.waMessageId) {
+      const { data: existing } = await supabase
+        .from('messages')
+        .select('*')
+        .eq('wa_message_id', input.waMessageId)
+        .limit(1)
+        .maybeSingle()
+      if (existing) return existing as StoredMessage
+    }
+    console.error('[whatsapp] failed to record message:', error.message)
+    return null
+  }
+
+  return data as StoredMessage
+}
+
+/** True when this Meta message id has already been processed (retry protection). */
+export async function isDuplicateInbound(waMessageId: string): Promise<boolean> {
+  const supabase = createServiceClient()
+  if (!supabase || !waMessageId) return false
+
+  const { data } = await supabase
+    .from('messages')
+    .select('id')
+    .eq('wa_message_id', waMessageId)
+    .limit(1)
+    .maybeSingle()
+
+  return Boolean(data)
+}
+
+/** Apply a delivery-status webhook (`sent` → `delivered` → `read`, or `failed`). */
+export async function applyDeliveryStatus(
+  waMessageId: string,
+  status: MessageStatus,
+  errorMessage?: string | null
+): Promise<void> {
+  const supabase = createServiceClient()
+  if (!supabase) return
+
+  const rank: Record<string, number> = { pending: 0, sent: 1, delivered: 2, read: 3, failed: 4 }
+
+  const { data: existing } = await supabase
+    .from('messages')
+    .select('id, status')
+    .eq('wa_message_id', waMessageId)
+    .limit(1)
+    .maybeSingle()
+
+  if (!existing) return
+  const current = (existing as { id: string; status: MessageStatus }).status
+  // Never regress a status (webhooks can arrive out of order).
+  if (status !== 'failed' && (rank[status] ?? 0) <= (rank[current] ?? 0)) return
+
+  await supabase
+    .from('messages')
+    .update({ status, ...(errorMessage ? { error_message: errorMessage } : {}) })
+    .eq('id', (existing as { id: string }).id)
+}
+
+/** Conversation history for the AI, oldest first. */
+export async function getConversationHistory(
+  contactId: string,
+  limit = 30
+): Promise<Array<{ sender: MessageSender; content: string }>> {
+  const supabase = createServiceClient()
+  if (!supabase) return []
+
+  const { data } = await supabase
+    .from('messages')
+    .select('sender, content, timestamp')
+    .eq('contact_id', contactId)
+    .neq('content', '')
+    .order('timestamp', { ascending: false })
+    .limit(limit)
+
+  if (!data) return []
+  return (data as Array<{ sender: MessageSender; content: string }>).slice().reverse()
+}
+
+export async function setBotStatus(contactId: string, botStatus: 'active' | 'paused'): Promise<boolean> {
+  const supabase = createServiceClient()
+  if (!supabase) return false
+  const { error } = await supabase.from('contacts').update({ bot_status: botStatus }).eq('id', contactId)
+  return !error
+}
+
+export async function markConversationRead(contactId: string): Promise<void> {
+  const supabase = createServiceClient()
+  if (!supabase) return
+  await supabase.from('contacts').update({ unread_count: 0 }).eq('id', contactId)
+}
+
+/** Ensure a WhatsApp sender exists in the CRM leads table. */
+export async function ensureLead(businessId: string, phoneNumber: string, name?: string | null): Promise<void> {
+  const supabase = createServiceClient()
+  if (!supabase) return
+
+  const phone = normalizePhone(phoneNumber)
+  const { data: existing } = await supabase
+    .from('leads')
+    .select('id, name')
+    .eq('business_id', businessId)
+    .eq('phone', phone)
+    .limit(1)
+    .maybeSingle()
+
+  if (existing) {
+    if (name && (existing as { name: string }).name === 'WhatsApp Lead') {
+      await supabase.from('leads').update({ name }).eq('id', (existing as { id: string }).id)
+    }
+    return
+  }
+
+  await supabase.from('leads').insert({
+    business_id: businessId,
+    name: name || 'WhatsApp Lead',
+    phone,
+    source: 'whatsapp',
+  })
+}

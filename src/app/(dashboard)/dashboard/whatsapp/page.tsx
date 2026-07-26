@@ -1,678 +1,898 @@
 'use client'
 
-import { useState, useEffect, useCallback, useRef } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { motion } from 'framer-motion'
 import {
-  MessageCircle,
-  Search,
-  Settings,
-  Send,
+  AlertTriangle,
   ArrowLeft,
-  Phone,
-  MoreVertical,
   Bot,
   BotOff,
-  Check,
-  CheckCheck,
   Loader2,
-  Copy,
+  MessageCircle,
+  MessageSquarePlus,
+  Phone,
+  RefreshCw,
+  Search,
+  Send,
+  Settings,
   X,
-  ChevronRight,
-  ExternalLink,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { format } from 'date-fns'
-
-interface ContactWithMessage {
-  id: string
-  business_id: string
-  phone_number: string
-  name: string | null
-  bot_status: 'active' | 'paused'
-  created_at: string
-  last_message: {
-    content: string
-    sender: string
-    status: string
-    timestamp: string
-  } | null
-}
-
-interface Message {
-  id: string
-  contact_id: string
-  business_id: string
-  sender: 'user' | 'bot' | 'agent'
-  content: string
-  wa_message_id: string | null
-  status: 'sent' | 'delivered' | 'read'
-  timestamp: string
-}
-
-interface WhatsAppConfig {
-  id: string
-  business_id: string
-  is_active: boolean
-  auto_reply: boolean
-  phone_number_id: string | null
-  access_token: string | null
-  webhook_url: string | null
-  verify_token: string | null
-}
-
-function timeAgo(date: string) {
-  const seconds = Math.floor((Date.now() - new Date(date).getTime()) / 1000)
-  if (seconds < 60) return 'now'
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h`
-  const days = Math.floor(hours / 24)
-  if (days < 7) return `${days}d`
-  return format(new Date(date), 'M/d/yy')
-}
-
-function groupMessagesByDate(messages: Message[]) {
-  const groups: { date: string; messages: Message[] }[] = []
-  let currentDate = ''
-  for (const msg of messages) {
-    const msgDate = format(new Date(msg.timestamp), 'MMMM d, yyyy')
-    if (msgDate !== currentDate) {
-      currentDate = msgDate
-      groups.push({ date: msgDate, messages: [] })
-    }
-    groups[groups.length - 1].messages.push(msg)
-  }
-  return groups
-}
-
-function MessageStatus({ status }: { status: string }) {
-  if (status === 'read') return <CheckCheck className="w-3.5 h-3.5" style={{ color: '#53bdeb' }} />
-  if (status === 'delivered') return <CheckCheck className="w-3.5 h-3.5" style={{ color: '#8696a0' }} />
-  return <Check className="w-3.5 h-3.5" style={{ color: '#8696a0' }} />
-}
-
-function Toggle({ value, onChange, label, description }: { value: boolean; onChange: (v: boolean) => void; label: string; description: string }) {
-  return (
-    <div className="flex items-center justify-between">
-      <div>
-        <div className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>{label}</div>
-        <div className="text-[12px]" style={{ color: 'var(--text-3)' }}>{description}</div>
-      </div>
-      <button
-        onClick={() => onChange(!value)}
-        style={{
-          width: '44px', height: '24px', borderRadius: '12px', border: 'none',
-          background: value ? '#25D366' : '#d1d5db',
-          cursor: 'pointer', position: 'relative', transition: 'background 0.2s', flexShrink: 0,
-        }}
-      >
-        <div style={{
-          width: '20px', height: '20px', borderRadius: '50%', background: 'white',
-          position: 'absolute', top: '2px',
-          left: value ? '22px' : '2px',
-          transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
-        }} />
-      </button>
-    </div>
-  )
-}
-
-function ContactAvatar({ name, phone, size = 49 }: { name?: string | null; phone: string; size?: number }) {
-  const initial = (name || phone || '?').charAt(0).toUpperCase()
-  const hue = (phone.charCodeAt(0) * 37) % 360
-  return (
-    <div style={{
-      width: size, height: size, borderRadius: '50%', flexShrink: 0,
-      background: `hsl(${hue}, 50%, 65%)`,
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      fontSize: size * 0.35, fontWeight: 400, color: 'white',
-    }}>
-      {initial}
-    </div>
-  )
-}
-
-function MessageBubble({ msg, isOutgoing }: { msg: Message; isOutgoing: boolean }) {
-  return (
-    <div style={{ display: 'flex', justifyContent: isOutgoing ? 'flex-end' : 'flex-start', marginBottom: '2px' }}>
-      <div style={{ maxWidth: '65%', position: 'relative' }}>
-        <div style={{
-          padding: '6px 7px 8px 9px', borderRadius: '8px',
-          background: isOutgoing ? '#d9fdd3' : 'white',
-          boxShadow: '0 1px 0.5px rgba(11,20,26,0.13)',
-          borderTopRightRadius: isOutgoing ? '0' : '8px',
-          borderTopLeftRadius: isOutgoing ? '8px' : '0',
-        }}>
-          {!isOutgoing && (
-            <svg viewBox="0 0 8 13" style={{ position: 'absolute', top: 0, left: '-8px', width: '8px', height: '13px' }}>
-              <path d="M5.188 0H0v13a.6.6 0 0 0 .6.6H5.188a.6.6 0 0 0 .6-.6V.6a.6.6 0 0 0-.6-.6z" fill="white" />
-            </svg>
-          )}
-          {isOutgoing && (
-            <svg viewBox="0 0 8 13" style={{ position: 'absolute', top: 0, right: '-8px', width: '8px', height: '13px' }}>
-              <path d="M2.812 0H8v13a.6.6 0 0 1-.6.6H2.812a.6.6 0 0 1-.6-.6V.6c0-.331.269-.6.6-.6z" fill="#d9fdd3" />
-            </svg>
-          )}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            {(msg.sender === 'bot' || msg.sender === 'agent') && (
-              <span style={{ fontSize: '11px', color: msg.sender === 'bot' ? '#25D366' : '#00a884', fontWeight: 600 }}>
-                {msg.sender === 'bot' ? 'AI Assistant' : 'You'}
-              </span>
-            )}
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '6px' }}>
-              <span style={{ fontSize: '14.2px', color: '#111b21', lineHeight: '19px', wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>
-                {msg.content}
-              </span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: '3px', flexShrink: 0, marginLeft: '4px', paddingBottom: '1px' }}>
-                <span style={{ fontSize: '11px', color: '#667781', whiteSpace: 'nowrap' }}>
-                  {format(new Date(msg.timestamp), 'h:mm a')}
-                </span>
-                {isOutgoing && <MessageStatus status={msg.status} />}
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
+import SettingsPanel from './settings-panel'
+import {
+  Avatar,
+  Bubble,
+  CHAT_BACKGROUND,
+  MessageTicks,
+  Switch,
+  WA,
+  conversationTime,
+  formatPhone,
+  groupByDay,
+  isOutgoing,
+} from './ui'
+import type { Conversation, Message, PublicConfig } from './types'
 
 export default function WhatsAppPage() {
-  const [config, setConfig] = useState<WhatsAppConfig | null>(null)
-  const [contacts, setContacts] = useState<ContactWithMessage[]>([])
+  const [config, setConfig] = useState<PublicConfig | null>(null)
   const [loading, setLoading] = useState(true)
-  const [search, setSearch] = useState('')
-  const [activeContactId, setActiveContactId] = useState<string | null>(null)
-  const [messages, setMessages] = useState<Message[]>([])
-  const [messagesLoading, setMessagesLoading] = useState(false)
-  const [inputText, setInputText] = useState('')
-  const [sending, setSending] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
-  const [showMenu, setShowMenu] = useState(false)
-  const [copiedWebhook, setCopiedWebhook] = useState(false)
-  const [businessId, setBusinessId] = useState<string | null>(null)
-  const [phoneNumberIdInput, setPhoneNumberIdInput] = useState('')
-  const [accessTokenInput, setAccessTokenInput] = useState('')
-  const [savingCredentials, setSavingCredentials] = useState(false)
-  const [credentialsSaved, setCredentialsSaved] = useState(false)
-  const [configLoaded, setConfigLoaded] = useState(false)
-  const messagesEndRef = useRef<HTMLDivElement>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
 
-  const fetchConfig = useCallback(async () => {
-    const supabase = createClient()
-    if (!supabase) { setConfigLoaded(true); return }
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) { setConfigLoaded(true); return }
-    const { data: business } = await supabase
-      .from('businesses').select('id').eq('user_id', user.id).limit(1).single()
-    if (!business) { setConfigLoaded(true); return }
-    setBusinessId(business.id)
-    const { data } = await supabase
-      .from('whatsapp_config').select('*').eq('business_id', business.id).limit(1).single()
-    if (data) {
-      const cfg = data as WhatsAppConfig
-      if (!cfg.webhook_url) {
-        const webhookUrl = `${window.location.origin}/api/whatsapp/`
-        await supabase.from('whatsapp_config').update({ webhook_url: webhookUrl }).eq('id', cfg.id)
-        cfg.webhook_url = webhookUrl
-      }
-      setConfig(cfg)
-    } else {
-      const webhookUrl = `${window.location.origin}/api/whatsapp/`
-      const { data: newConfig } = await supabase
-        .from('whatsapp_config')
-        .insert({ business_id: business.id, is_active: false, auto_reply: true, webhook_url: webhookUrl })
-        .select('*').single()
-      if (newConfig) setConfig(newConfig as WhatsAppConfig)
-    }
-    setConfigLoaded(true)
-  }, [])
+  const [conversations, setConversations] = useState<Conversation[]>([])
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [messages, setMessages] = useState<Message[]>([])
+  const [loadingThread, setLoadingThread] = useState(false)
 
-  const fetchContacts = useCallback(async () => {
-    if (!businessId) return
+  const [search, setSearch] = useState('')
+  const [draft, setDraft] = useState('')
+  const [sending, setSending] = useState(false)
+  const [sendError, setSendError] = useState<string | null>(null)
+
+  const [composeOpen, setComposeOpen] = useState(false)
+  const [composePhone, setComposePhone] = useState('')
+  const [composeText, setComposeText] = useState('')
+  const [composeBusy, setComposeBusy] = useState(false)
+  const [composeError, setComposeError] = useState<string | null>(null)
+
+  const bottomRef = useRef<HTMLDivElement>(null)
+  const activeIdRef = useRef<string | null>(null)
+  activeIdRef.current = activeId
+
+  /* ---------------------------------------------------------------- */
+  /* Data loading                                                      */
+  /* ---------------------------------------------------------------- */
+
+  const loadConfig = useCallback(async () => {
     try {
-      const res = await fetch(`/api/contacts?business_id=${businessId}`)
+      const res = await fetch('/api/whatsapp/config')
       if (res.ok) {
         const data = await res.json()
-        setContacts(data.contacts || [])
+        setConfig(data.config as PublicConfig)
       }
-    } catch (err) {
-      console.error('Failed to fetch contacts:', err)
+    } catch {
+      /* handled by the banner below */
     }
-  }, [businessId])
+  }, [])
 
-  useEffect(() => { fetchConfig() }, [fetchConfig])
-  useEffect(() => { if (businessId) { setLoading(false); fetchContacts() } }, [businessId, fetchContacts])
+  const loadConversations = useCallback(async () => {
+    try {
+      const res = await fetch('/api/whatsapp/conversations')
+      if (res.ok) {
+        const data = await res.json()
+        setConversations((data.conversations || []) as Conversation[])
+      }
+    } catch {
+      /* keep previous list */
+    }
+  }, [])
+
+  const loadThread = useCallback(async (contactId: string) => {
+    setLoadingThread(true)
+    try {
+      const res = await fetch(`/api/whatsapp/conversations/${contactId}`)
+      if (res.ok) {
+        const data = await res.json()
+        setMessages((data.messages || []) as Message[])
+        setConversations((prev) => prev.map((c) => (c.id === contactId ? { ...c, unread_count: 0 } : c)))
+      }
+    } catch {
+      setMessages([])
+    }
+    setLoadingThread(false)
+  }, [])
 
   useEffect(() => {
+    ;(async () => {
+      await Promise.all([loadConfig(), loadConversations()])
+      setLoading(false)
+    })()
+  }, [loadConfig, loadConversations])
+
+  useEffect(() => {
+    if (activeId) loadThread(activeId)
+    else setMessages([])
+  }, [activeId, loadThread])
+
+  /* Realtime: new messages + contact changes stream straight into the UI. */
+  useEffect(() => {
+    const businessId = config?.business_id
     if (!businessId) return
     const supabase = createClient()
     if (!supabase) return
+
     const channel = supabase
-      .channel('messages-realtime')
-      .on('postgres_changes',
+      .channel(`whatsapp-inbox-${businessId}`)
+      .on(
+        'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'messages', filter: `business_id=eq.${businessId}` },
         (payload: { new: Record<string, unknown> }) => {
-          const newMsg = payload.new
-          const msg: Message = {
-            id: newMsg.id as string,
-            contact_id: newMsg.contact_id as string,
-            business_id: newMsg.business_id as string,
-            sender: newMsg.sender as Message['sender'],
-            content: newMsg.content as string,
-            wa_message_id: (newMsg.wa_message_id as string) || null,
-            status: newMsg.status as Message['status'],
-            timestamp: newMsg.timestamp as string,
+          const message = payload.new as unknown as Message
+          if (message.contact_id === activeIdRef.current) {
+            setMessages((prev) => (prev.some((m) => m.id === message.id) ? prev : [...prev, message]))
           }
-          if (msg.contact_id === activeContactId) {
-            setMessages(prev => [...prev, msg])
-          }
-          setContacts(prev =>
-            prev.map(c =>
-              c.id === msg.contact_id
-                ? { ...c, last_message: { content: msg.content, sender: msg.sender, status: msg.status, timestamp: msg.timestamp } }
-                : c
-            ).sort((a, b) => new Date(b.last_message?.timestamp || b.created_at).getTime() - new Date(a.last_message?.timestamp || a.created_at).getTime())
-          )
+          loadConversations()
         }
       )
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'messages', filter: `business_id=eq.${businessId}` },
+        (payload: { new: Record<string, unknown> }) => {
+          const message = payload.new as unknown as Message
+          setMessages((prev) => prev.map((m) => (m.id === message.id ? { ...m, ...message } : m)))
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'contacts', filter: `business_id=eq.${businessId}` },
+        () => loadConversations()
+      )
       .subscribe()
-    return () => { supabase.removeChannel(channel) }
-  }, [businessId, activeContactId])
 
-  const fetchMessages = useCallback(async (contactId: string) => {
-    setMessagesLoading(true)
-    try {
-      const res = await fetch(`/api/contacts/${contactId}/messages`)
-      if (res.ok) {
-        const data = await res.json()
-        setMessages(data.messages || [])
+    return () => {
+      supabase.removeChannel(channel)
+    }
+  }, [config?.business_id, loadConversations])
+
+  /* Polling safety net for deployments without Supabase realtime enabled. */
+  useEffect(() => {
+    const timer = setInterval(() => {
+      loadConversations()
+      if (activeIdRef.current) {
+        fetch(`/api/whatsapp/conversations/${activeIdRef.current}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (!data) return
+            setMessages((prev) => {
+              const next = (data.messages || []) as Message[]
+              return next.length === prev.length && next[next.length - 1]?.id === prev[prev.length - 1]?.id ? prev : next
+            })
+          })
+          .catch(() => {})
       }
-    } catch (err) { console.error('Failed to fetch messages:', err) }
-    setMessagesLoading(false)
-  }, [])
-
-  useEffect(() => { if (activeContactId) fetchMessages(activeContactId); else setMessages([]) }, [activeContactId, fetchMessages])
-  useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages])
+    }, 15000)
+    return () => clearInterval(timer)
+  }, [loadConversations])
 
   useEffect(() => {
-    const handleClick = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setShowMenu(false)
-    }
-    document.addEventListener('mousedown', handleClick)
-    return () => document.removeEventListener('mousedown', handleClick)
-  }, [])
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages])
+
+  /* ---------------------------------------------------------------- */
+  /* Actions                                                           */
+  /* ---------------------------------------------------------------- */
+
+  const active = useMemo(() => conversations.find((c) => c.id === activeId) || null, [conversations, activeId])
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    if (!q) return conversations
+    return conversations.filter(
+      (c) => (c.name || '').toLowerCase().includes(q) || c.phone_number.includes(q.replace(/\D/g, ''))
+    )
+  }, [conversations, search])
 
   const sendMessage = async () => {
-    if (!activeContactId || inputText.trim() === '' || sending) return
+    const content = draft.trim()
+    if (!content || !activeId || sending) return
+
     setSending(true)
-    const content = inputText.trim()
-    setInputText('')
+    setSendError(null)
+    setDraft('')
+
+    const optimistic: Message = {
+      id: `pending-${Date.now()}`,
+      contact_id: activeId,
+      business_id: config?.business_id || '',
+      sender: 'agent',
+      content,
+      message_type: 'text',
+      media_url: null,
+      wa_message_id: null,
+      status: 'pending',
+      error_message: null,
+      timestamp: new Date().toISOString(),
+    }
+    setMessages((prev) => [...prev, optimistic])
+
     try {
-      const optimisticMsg: Message = {
-        id: `temp-${Date.now()}`, contact_id: activeContactId, business_id: businessId!,
-        sender: 'agent', content, wa_message_id: null, status: 'sent', timestamp: new Date().toISOString(),
-      }
-      setMessages(prev => [...prev, optimisticMsg])
       const res = await fetch('/api/whatsapp/send', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contactId: activeContactId, content }),
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contactId: activeId, content }),
       })
-      if (res.ok) {
-        const data = await res.json()
-        if (data.message) setMessages(prev => prev.map(m => m.id === optimisticMsg.id ? data.message as Message : m))
-      } else {
-        setMessages(prev => prev.filter(m => m.id !== optimisticMsg.id))
-      }
-    } catch { setMessages(prev => prev.filter(m => !m.id.startsWith('temp-'))) }
+      const data = await res.json()
+
+      setMessages((prev) => {
+        const withoutOptimistic = prev.filter((m) => m.id !== optimistic.id)
+        const stored = (data.messages || []) as Message[]
+        if (stored.length === 0) {
+          return res.ok ? withoutOptimistic : [...withoutOptimistic, { ...optimistic, status: 'failed', error_message: data.error }]
+        }
+        const seen = new Set(withoutOptimistic.map((m) => m.id))
+        return [...withoutOptimistic, ...stored.filter((m) => !seen.has(m.id))]
+      })
+
+      if (!res.ok) setSendError(data.error || 'Failed to send message')
+    } catch {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === optimistic.id ? { ...m, status: 'failed', error_message: 'Network error' } : m))
+      )
+      setSendError('Network error — message not sent')
+    }
+
     setSending(false)
-    fetchContacts()
+    loadConversations()
   }
 
-  const toggleBotStatus = async (contactId: string, currentStatus: string) => {
-    const newStatus = currentStatus === 'active' ? 'paused' : 'active'
+  const toggleBot = async (conversation: Conversation) => {
+    const next = conversation.bot_status === 'active' ? 'paused' : 'active'
+    setConversations((prev) => prev.map((c) => (c.id === conversation.id ? { ...c, bot_status: next } : c)))
+    await fetch(`/api/whatsapp/conversations/${conversation.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bot_status: next }),
+    })
+  }
+
+  const startConversation = async () => {
+    const phone = composePhone.replace(/\D/g, '')
+    const text = composeText.trim()
+    if (phone.length < 8 || !text) {
+      setComposeError('Enter a full phone number with country code and a message.')
+      return
+    }
+
+    setComposeBusy(true)
+    setComposeError(null)
     try {
-      const res = await fetch(`/api/contacts/${contactId}/bot-status`, {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bot_status: newStatus }),
+      const res = await fetch('/api/whatsapp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: phone, content: text }),
       })
-      if (res.ok) setContacts(prev => prev.map(c => c.id === contactId ? { ...c, bot_status: newStatus as 'active' | 'paused' } : c))
-    } catch (err) { console.error('Failed to update bot_status:', err) }
+      const data = await res.json()
+      if (!res.ok) {
+        setComposeError(data.error || 'Failed to send')
+      } else {
+        setComposeOpen(false)
+        setComposePhone('')
+        setComposeText('')
+        await loadConversations()
+        if (data.contact?.id) setActiveId(data.contact.id)
+      }
+    } catch {
+      setComposeError('Network error')
+    }
+    setComposeBusy(false)
   }
 
-  const updateConfig = async (updates: Partial<WhatsAppConfig>) => {
-    if (!config) return false
-    try {
-      const res = await fetch('/api/whatsapp/config', {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ configId: config.id, updates: { ...updates, webhook_url: updates.webhook_url || config.webhook_url || `${window.location.origin}/api/whatsapp/` } }),
-      })
-      if (!res.ok) return false
-      const { config: updatedConfig } = await res.json()
-      if (updatedConfig) setConfig(updatedConfig as WhatsAppConfig)
-      return true
-    } catch { return false }
-  }
+  /* ---------------------------------------------------------------- */
+  /* Render                                                            */
+  /* ---------------------------------------------------------------- */
 
-  const saveCredentials = async () => {
-    setSavingCredentials(true); setCredentialsSaved(false)
-    const success = await updateConfig({ phone_number_id: phoneNumberIdInput || null, access_token: accessTokenInput || null })
-    if (success) { setCredentialsSaved(true); setTimeout(() => setCredentialsSaved(false), 3000) }
-    setSavingCredentials(false)
-  }
-
-  const copyWebhook = () => {
-    if (config?.webhook_url) { navigator.clipboard.writeText(config.webhook_url); setCopiedWebhook(true); setTimeout(() => setCopiedWebhook(false), 2000) }
-  }
-
-  const filteredContacts = contacts.filter(c => {
-    if (!search) return true
-    const q = search.toLowerCase()
-    return (c.name || c.phone_number).toLowerCase().includes(q) || c.phone_number.includes(q)
-  })
-
-  const activeContact = contacts.find(c => c.id === activeContactId) ?? null
-  const messageGroups = groupMessagesByDate(messages)
-
-  if (loading || !configLoaded) {
+  if (loading) {
     return (
       <div style={{ height: 'calc(100vh - 8rem)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <Loader2 className="w-6 h-6 animate-spin" style={{ color: '#25D366' }} />
+        <Loader2 className="w-6 h-6 animate-spin" style={{ color: WA.green }} />
       </div>
     )
   }
 
-  if (showSettings) {
-    return (
-      <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="animate-fade-in" style={{ height: 'calc(100vh - 8rem)', display: 'flex', flexDirection: 'column' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '20px' }}>
-          <button onClick={() => setShowSettings(false)} className="flex items-center justify-center shrink-0 w-9 h-9 rounded-lg border cursor-pointer" style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}>
-            <ArrowLeft className="w-4 h-4" style={{ color: 'var(--text-2)' }} />
-          </button>
-          <div>
-            <h1 className="text-xl font-bold" style={{ color: 'var(--text-1)' }}>WhatsApp Settings</h1>
-            <p className="text-sm mt-0.5" style={{ color: 'var(--text-3)' }}>Configure your WhatsApp integration</p>
-          </div>
-        </div>
-
-        <div style={{ maxWidth: '640px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div className="card-surface p-5">
-            <Toggle
-              value={config?.is_active ?? false}
-              onChange={v => updateConfig({ is_active: v })}
-              label="Connection Status"
-              description="Enable or disable WhatsApp messaging"
-            />
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '12px' }}>
-              <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: config?.is_active ? '#25D366' : '#ef4444' }} />
-              <span className="text-[12px]" style={{ color: 'var(--text-3)' }}>
-                {config?.is_active ? 'Connected and active' : 'Disconnected'}
-              </span>
-            </div>
-          </div>
-
-          <div className="card-surface p-5">
-            <Toggle
-              value={config?.auto_reply ?? false}
-              onChange={v => updateConfig({ auto_reply: v })}
-              label="Auto-Reply"
-              description="Automatically respond to incoming messages with AI"
-            />
-          </div>
-
-          <div className="card-surface p-5">
-            <div className="text-[14px] font-semibold" style={{ color: 'var(--text-1)', marginBottom: '12px' }}>Webhook URL</div>
-            <div className="text-[12px]" style={{ color: 'var(--text-3)', marginBottom: '12px' }}>
-              Configure this URL in your Meta Developer Console under WhatsApp &gt; Configuration &gt; Webhook
-            </div>
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <div style={{ flex: 1, padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-raised)', border: '1px solid var(--border)', fontSize: '12px', fontFamily: 'monospace', color: 'var(--text-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {config?.webhook_url || 'Not configured'}
-              </div>
-              <button onClick={copyWebhook} disabled={!config?.webhook_url} style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--border)', background: copiedWebhook ? '#dcfce7' : 'var(--bg-raised)', cursor: config?.webhook_url ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                {copiedWebhook ? <Check className="w-4 h-4" style={{ color: '#16a34a' }} /> : <Copy className="w-4 h-4" style={{ color: 'var(--text-3)' }} />}
-              </button>
-            </div>
-          </div>
-
-          <div className="card-surface p-5">
-            <div className="text-[14px] font-semibold" style={{ color: 'var(--text-1)', marginBottom: '12px' }}>API Credentials</div>
-            <div className="text-[12px]" style={{ color: 'var(--text-3)', marginBottom: '16px' }}>
-              Enter your Meta WhatsApp Business API credentials from the Meta Developer Console.
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div>
-                <label className="text-[12px] font-medium" style={{ color: 'var(--text-2)', display: 'block', marginBottom: '4px' }}>Phone Number ID</label>
-                <input type="text" placeholder="e.g. 1234567890" value={phoneNumberIdInput} onChange={e => setPhoneNumberIdInput(e.target.value)} className="input-field" />
-              </div>
-              <div>
-                <label className="text-[12px] font-medium" style={{ color: 'var(--text-2)', display: 'block', marginBottom: '4px' }}>Access Token</label>
-                <input type="password" placeholder="Enter your permanent access token" value={accessTokenInput} onChange={e => setAccessTokenInput(e.target.value)} className="input-field" />
-              </div>
-              <button onClick={saveCredentials} disabled={savingCredentials} style={{ padding: '10px 20px', borderRadius: '8px', border: 'none', background: credentialsSaved ? '#16a34a' : '#25D366', color: 'white', fontSize: '13px', fontWeight: 600, cursor: savingCredentials ? 'not-allowed' : 'pointer', opacity: savingCredentials ? 0.7 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', transition: 'background 0.2s' }}>
-                {savingCredentials ? <Loader2 className="w-4 h-4 animate-spin" /> : credentialsSaved ? <Check className="w-4 h-4" /> : null}
-                {savingCredentials ? 'Saving...' : credentialsSaved ? 'Saved!' : 'Save Credentials'}
-              </button>
-            </div>
-          </div>
-
-          {!config?.phone_number_id && !config?.access_token && (
-            <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '12px', padding: '16px' }}>
-              <div className="text-[13px] font-semibold" style={{ color: '#92400e', marginBottom: '8px' }}>Setup Instructions</div>
-              <ol className="text-[12px]" style={{ color: '#78350f', paddingLeft: '16px', margin: 0, lineHeight: '1.8' }}>
-                <li>Go to <a href="https://developers.facebook.com/" target="_blank" rel="noopener noreferrer" style={{ color: '#2563eb' }}>Meta Developers Console</a></li>
-                <li>Create a new app or use an existing one with WhatsApp Business API product</li>
-                <li>Navigate to WhatsApp &gt; Getting Started to find your Phone Number ID</li>
-                <li>Generate a Permanent Access Token from System Users or use a temporary token for testing</li>
-                <li>Set up the webhook URL above in WhatsApp &gt; Configuration</li>
-                <li>Subscribe to messages and message_deliveries webhook fields</li>
-              </ol>
-            </div>
-          )}
-        </div>
-      </motion.div>
-    )
+  if (showSettings && config) {
+    return <SettingsPanel config={config} onBack={() => setShowSettings(false)} onSaved={setConfig} />
   }
 
+  const notConnected = !config || config.connection_status !== 'connected' || !config.is_active
+  const groups = groupByDay(messages)
+
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="animate-fade-in" style={{ height: 'calc(100vh - 8rem)', display: 'flex', flexDirection: 'column' }}>
-      <div style={{ flex: 1, display: 'flex', gap: 0, minHeight: 0, borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--border)' }}>
-        {/* Left Panel - Contacts */}
-        <div style={{ width: '340px', minWidth: '300px', display: 'flex', flexDirection: 'column', background: 'white', borderRight: '1px solid #e9edef' }}>
-          {/* Header */}
-          <div style={{ padding: '10px 16px', background: '#f0f2f5', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e9edef', minHeight: '59px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <MessageCircle className="w-5 h-5" style={{ color: '#54656f' }} />
-              <span className="text-[16px] font-bold" style={{ color: '#111b21' }}>WhatsApp</span>
-              <div style={{ width: '10px', height: '10px', borderRadius: '50%', background: config?.is_active ? '#25D366' : '#ef4444', flexShrink: 0 }} />
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      style={{ height: 'calc(100vh - 8rem)', display: 'flex', flexDirection: 'column', gap: '12px' }}
+    >
+      {notConnected && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            padding: '10px 14px',
+            borderRadius: '10px',
+            background: '#fffbeb',
+            border: '1px solid #fde68a',
+          }}
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0" style={{ color: '#b45309' }} />
+          <span className="text-[12.5px]" style={{ color: '#92400e', flex: 1 }}>
+            {config?.last_error
+              ? `WhatsApp error: ${config.last_error}`
+              : !config?.has_access_token || !config?.phone_number_id
+                ? 'WhatsApp is not connected yet. Add your Meta Phone Number ID and access token to start sending and receiving messages.'
+                : !config?.is_active
+                  ? 'The WhatsApp channel is switched off. Turn it on in settings to receive messages.'
+                  : 'WhatsApp connection needs attention.'}
+          </span>
+          <button
+            onClick={() => setShowSettings(true)}
+            style={{
+              padding: '6px 12px',
+              borderRadius: '7px',
+              border: 'none',
+              background: '#b45309',
+              color: 'white',
+              fontSize: '12px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            Open settings
+          </button>
+        </div>
+      )}
+
+      <div
+        style={{
+          flex: 1,
+          display: 'flex',
+          minHeight: 0,
+          borderRadius: '12px',
+          overflow: 'hidden',
+          border: '1px solid var(--border)',
+          boxShadow: '0 1px 3px rgba(11,20,26,0.08)',
+        }}
+      >
+        {/* Sidebar */}
+        <div
+          style={{
+            width: '360px',
+            minWidth: '300px',
+            display: 'flex',
+            flexDirection: 'column',
+            background: 'white',
+            borderRight: `1px solid ${WA.border}`,
+          }}
+        >
+          <div
+            style={{
+              padding: '10px 16px',
+              background: WA.panel,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              minHeight: '60px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+              <MessageCircle className="w-5 h-5 shrink-0" style={{ color: WA.icon }} />
+              <div style={{ minWidth: 0 }}>
+                <div className="text-[15px] font-bold" style={{ color: WA.textPrimary }}>
+                  WhatsApp
+                </div>
+                <div
+                  className="text-[11px]"
+                  style={{ color: WA.textSecondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                >
+                  {config?.display_phone_number || 'Not connected'}
+                </div>
+              </div>
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  background: config?.connection_status === 'connected' ? WA.green : '#ef4444',
+                  flexShrink: 0,
+                }}
+              />
             </div>
-            <button onClick={() => setShowSettings(true)} className="flex items-center justify-center w-8 h-8 rounded-full border-none cursor-pointer" style={{ background: 'transparent' }}
-              onMouseEnter={e => (e.currentTarget.style.background = '#e4e6e8')} onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
-              <Settings className="w-5 h-5" style={{ color: '#54656f' }} />
-            </button>
+            <div style={{ display: 'flex', gap: '2px' }}>
+              <IconButton title="New chat" onClick={() => setComposeOpen(true)}>
+                <MessageSquarePlus className="w-5 h-5" style={{ color: WA.icon }} />
+              </IconButton>
+              <IconButton title="Refresh" onClick={loadConversations}>
+                <RefreshCw className="w-4 h-4" style={{ color: WA.icon }} />
+              </IconButton>
+              <IconButton title="Settings" onClick={() => setShowSettings(true)}>
+                <Settings className="w-5 h-5" style={{ color: WA.icon }} />
+              </IconButton>
+            </div>
           </div>
 
-          {/* Search */}
-          <div style={{ padding: '8px 12px', background: 'white', borderBottom: '1px solid #e9edef' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '0 12px', height: '35px', borderRadius: '8px', background: '#f0f2f5' }}>
-              <Search className="w-3.5 h-3.5" style={{ color: '#54656f' }} />
-              <input type="text" placeholder="Search or start new chat" value={search} onChange={e => setSearch(e.target.value)}
-                style={{ flex: 1, border: 'none', outline: 'none', background: 'transparent', fontSize: '13px', color: '#111b21', lineHeight: '20px' }} />
+          <div style={{ padding: '8px 12px', borderBottom: `1px solid ${WA.border}` }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                padding: '0 12px',
+                height: '36px',
+                borderRadius: '8px',
+                background: WA.panel,
+              }}
+            >
+              <Search className="w-4 h-4 shrink-0" style={{ color: WA.icon }} />
+              <input
+                placeholder="Search name or number"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                style={{
+                  flex: 1,
+                  border: 'none',
+                  outline: 'none',
+                  background: 'transparent',
+                  fontSize: '13.5px',
+                  color: WA.textPrimary,
+                }}
+              />
             </div>
           </div>
 
-          {/* Contact List */}
           <div style={{ flex: 1, overflowY: 'auto' }}>
-            {filteredContacts.length === 0 ? (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: '8px', padding: '40px 16px' }}>
-                <MessageCircle className="w-10 h-10" style={{ color: '#d1d7db' }} />
-                <p className="text-[13px]" style={{ color: '#667781', textAlign: 'center' }}>
-                  {search ? 'No conversations found' : 'No conversations yet'}
+            {filtered.length === 0 ? (
+              <div style={{ padding: '48px 24px', textAlign: 'center' }}>
+                <MessageCircle className="w-10 h-10 mx-auto" style={{ color: '#d1d7db' }} />
+                <p className="text-[13px]" style={{ color: WA.textSecondary, marginTop: '12px', lineHeight: 1.6 }}>
+                  {search
+                    ? 'No conversations match your search.'
+                    : 'No conversations yet. Once someone messages your WhatsApp number, the chat appears here.'}
                 </p>
-                {!search && <p className="text-[12px]" style={{ color: '#8696a0', textAlign: 'center' }}>Messages from WhatsApp will appear here</p>}
               </div>
             ) : (
-              <AnimatePresence>
-                {filteredContacts.map(contact => {
-                  const isSelected = contact.id === activeContactId
-                  const displayName = contact.name || contact.phone_number
-                  const lastMsgTime = contact.last_message?.timestamp || contact.created_at
-                  return (
-                    <motion.div key={contact.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                      onClick={() => setActiveContactId(contact.id)}
-                      style={{ display: 'flex', alignItems: 'center', padding: '10px 16px', gap: '14px', cursor: 'pointer', background: isSelected ? '#f0f2f5' : 'white', borderBottom: '1px solid #f0f2f5', transition: 'background 0.1s' }}
-                      onMouseEnter={e => { if (!isSelected) e.currentTarget.style.background = '#f5f6f6' }}
-                      onMouseLeave={e => { if (!isSelected) e.currentTarget.style.background = 'white' }}>
-                      <ContactAvatar name={contact.name} phone={contact.phone_number} />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-                          <span style={{ fontSize: '16px', color: '#111b21', fontWeight: isSelected ? 600 : 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displayName}</span>
-                          <span style={{ fontSize: '12px', color: '#667781', whiteSpace: 'nowrap', flexShrink: 0 }}>{timeAgo(lastMsgTime)}</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
-                          {contact.last_message && (
-                            <span style={{ fontSize: '12px', color: contact.last_message.sender === 'user' ? '#667781' : '#25D366', fontWeight: 500, flexShrink: 0 }}>
-                              {contact.last_message.sender === 'user' ? '' : contact.last_message.sender === 'bot' ? 'AI: ' : 'You: '}
+              filtered.map((conversation) => {
+                const selected = conversation.id === activeId
+                const preview = conversation.last_message
+                return (
+                  <button
+                    key={conversation.id}
+                    onClick={() => setActiveId(conversation.id)}
+                    style={{
+                      width: '100%',
+                      display: 'flex',
+                      gap: '13px',
+                      alignItems: 'center',
+                      padding: '10px 14px',
+                      border: 'none',
+                      borderBottom: `1px solid ${WA.border}`,
+                      background: selected ? '#f0f2f5' : 'white',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <Avatar name={conversation.name} phone={conversation.phone_number} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', alignItems: 'baseline' }}>
+                        <span
+                          style={{
+                            fontSize: '15px',
+                            color: WA.textPrimary,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {conversation.name || formatPhone(conversation.phone_number)}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: '11.5px',
+                            color: conversation.unread_count > 0 ? WA.green : WA.textSecondary,
+                            flexShrink: 0,
+                          }}
+                        >
+                          {conversationTime(preview?.timestamp || conversation.last_message_at)}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', alignItems: 'center', marginTop: '2px' }}>
+                        <span
+                          style={{
+                            fontSize: '13px',
+                            color: WA.textSecondary,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            minWidth: 0,
+                          }}
+                        >
+                          {preview && isOutgoing(preview.sender) && <MessageTicks status={preview.status} />}
+                          {preview?.content || 'No messages yet'}
+                        </span>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                          {conversation.bot_status === 'paused' && <BotOff className="w-3.5 h-3.5" style={{ color: '#f59e0b' }} />}
+                          {conversation.unread_count > 0 && (
+                            <span
+                              style={{
+                                minWidth: 20,
+                                height: 20,
+                                borderRadius: 10,
+                                background: WA.green,
+                                color: 'white',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                padding: '0 6px',
+                              }}
+                            >
+                              {conversation.unread_count}
                             </span>
                           )}
-                          <span style={{ fontSize: '13px', color: '#667781', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
-                            {contact.last_message ? contact.last_message.content : contact.phone_number}
-                          </span>
-                          {contact.bot_status === 'paused' && (
-                            <span style={{ fontSize: '10px', padding: '1px 6px', borderRadius: '4px', background: '#fef3c7', color: '#92400e', fontWeight: 600, flexShrink: 0 }}>Paused</span>
-                          )}
-                        </div>
+                        </span>
                       </div>
-                    </motion.div>
-                  )
-                })}
-              </AnimatePresence>
+                    </div>
+                  </button>
+                )
+              })
             )}
           </div>
         </div>
 
-        {/* Right Panel - Chat */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: '#e5ddd5', backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='60'%3E%3Cg fill-rule='evenodd'%3E%3Cg fill='%23d9cfc1' fill-opacity='0.15'%3E%3Cpath d='m36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm-15 21v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")`, minWidth: 0 }}>
-          {!activeContact ? (
-            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: '16px', background: '#f0f2f5', borderBottom: '6px solid #25D366' }}>
-              <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: '#dfe5e7', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <MessageCircle className="w-10 h-10" style={{ color: '#cfd4d6' }} />
+        {/* Thread */}
+        <div
+          style={{
+            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            minWidth: 0,
+            background: WA.chatBg,
+            backgroundImage: CHAT_BACKGROUND,
+          }}
+        >
+          {!active ? (
+            <div
+              style={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '18px',
+                background: '#f7f8fa',
+                borderBottom: `6px solid ${WA.green}`,
+                padding: '24px',
+              }}
+            >
+              <div
+                style={{
+                  width: 90,
+                  height: 90,
+                  borderRadius: '50%',
+                  background: '#dfe5e7',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <MessageCircle className="w-11 h-11" style={{ color: '#cfd4d6' }} />
               </div>
-              <div style={{ textAlign: 'center' }}>
-                <p className="text-[28px] font-light" style={{ color: '#41525d', marginBottom: '8px' }}>WhatsApp Web</p>
-                <p className="text-[13px]" style={{ color: '#667781', maxWidth: '450px', lineHeight: '1.6' }}>
-                  Send and receive messages from your WhatsApp Business account. Select a conversation to start chatting.
+              <div style={{ textAlign: 'center', maxWidth: '460px' }}>
+                <p className="text-[28px] font-light" style={{ color: '#41525d', marginBottom: '10px' }}>
+                  WhatsApp Web
+                </p>
+                <p className="text-[13.5px]" style={{ color: WA.textSecondary, lineHeight: 1.7 }}>
+                  Messages sent to your WhatsApp Business number land here in real time. The AI assistant replies
+                  automatically — pause it on any chat to take over yourself.
                 </p>
               </div>
             </div>
           ) : (
             <>
-              {/* Chat Header */}
-              <div style={{ padding: '10px 16px', background: '#f0f2f5', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e9edef', minHeight: '59px' }}>
+              {/* Thread header */}
+              <div
+                style={{
+                  padding: '9px 16px',
+                  background: WA.panel,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '12px',
+                  minHeight: '60px',
+                  borderBottom: `1px solid ${WA.border}`,
+                }}
+              >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-                  <button onClick={() => setActiveContactId(null)}
-                    style={{ display: 'none', width: '32px', height: '32px', borderRadius: '50%', border: 'none', background: 'transparent', cursor: 'pointer', alignItems: 'center', justifyContent: 'center' }}
-                    className="md:flex">
-                    <ArrowLeft className="w-5 h-5" style={{ color: '#54656f' }} />
-                  </button>
-                  <ContactAvatar name={activeContact.name} phone={activeContact.phone_number} size={40} />
+                  <IconButton title="Back" onClick={() => setActiveId(null)}>
+                    <ArrowLeft className="w-5 h-5" style={{ color: WA.icon }} />
+                  </IconButton>
+                  <Avatar name={active.name} phone={active.phone_number} size={40} />
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: '16px', color: '#111b21', fontWeight: 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {activeContact.name || activeContact.phone_number}
+                    <div
+                      style={{
+                        fontSize: '16px',
+                        color: WA.textPrimary,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {active.name || formatPhone(active.phone_number)}
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '1px' }}>
-                      <Phone className="w-3 h-3" style={{ color: '#667781' }} />
-                      <span style={{ fontSize: '12px', color: '#667781' }}>{activeContact.phone_number}</span>
-                      {activeContact.bot_status === 'paused' && (
-                        <span style={{ fontSize: '10px', padding: '1px 6px', borderRadius: '4px', background: '#fef3c7', color: '#92400e', fontWeight: 600, marginLeft: '4px' }}>Bot Paused</span>
-                      )}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                      <Phone className="w-3 h-3" style={{ color: WA.textSecondary }} />
+                      <span style={{ fontSize: '12px', color: WA.textSecondary }}>{formatPhone(active.phone_number)}</span>
                     </div>
                   </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                  {/* Bot Toggle */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginRight: '8px' }}>
-                    <span className="text-[11px]" style={{ color: '#667781', whiteSpace: 'nowrap' }}>
-                      {activeContact.bot_status === 'active' ? 'AI Bot' : 'Manual'}
-                    </span>
-                    <button onClick={() => toggleBotStatus(activeContact.id, activeContact.bot_status)}
-                      title={activeContact.bot_status === 'active' ? 'Pause AI Bot' : 'Resume AI Bot'}
-                      style={{ width: '38px', height: '20px', borderRadius: '10px', border: 'none', background: activeContact.bot_status === 'active' ? '#25D366' : '#d1d5db', cursor: 'pointer', position: 'relative', transition: 'background 0.2s' }}>
-                      <div style={{ width: '16px', height: '16px', borderRadius: '50%', background: 'white', position: 'absolute', top: '2px', left: activeContact.bot_status === 'active' ? '20px' : '2px', transition: 'left 0.2s', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 1px 2px rgba(0,0,0,0.2)' }}>
-                        {activeContact.bot_status === 'active' ? <Bot className="w-3 h-3" style={{ color: '#25D366' }} /> : <BotOff className="w-3 h-3" style={{ color: '#9ca3af' }} />}
-                      </div>
-                    </button>
-                  </div>
-                  {/* Menu */}
-                  <div ref={menuRef} style={{ position: 'relative' }}>
-                    <button onClick={() => setShowMenu(!showMenu)}
-                      className="flex items-center justify-center w-8 h-8 rounded-full border-none cursor-pointer" style={{ background: 'transparent' }}
-                      onMouseEnter={e => (e.currentTarget.style.background = '#e4e6e8')} onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
-                      <MoreVertical className="w-5 h-5" style={{ color: '#54656f' }} />
-                    </button>
-                    {showMenu && (
-                      <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} style={{ position: 'absolute', top: '100%', right: 0, marginTop: '4px', background: 'white', borderRadius: '8px', boxShadow: '0 2px 12px rgba(0,0,0,0.15)', border: '1px solid #e9edef', minWidth: '180px', zIndex: 100, padding: '4px 0' }}>
-                        <button onClick={() => { setShowMenu(false); setActiveContactId(null) }} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 16px', border: 'none', background: 'transparent', cursor: 'pointer', fontSize: '14px', color: '#3b4a54', textAlign: 'left' }}
-                          onMouseEnter={e => (e.currentTarget.style.background = '#f5f6f6')} onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
-                          <X className="w-4 h-4" style={{ color: '#8696a0' }} />
-                          Close Chat
-                        </button>
-                      </motion.div>
-                    )}
-                  </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
+                  {active.bot_status === 'active' ? (
+                    <Bot className="w-4 h-4" style={{ color: WA.green }} />
+                  ) : (
+                    <BotOff className="w-4 h-4" style={{ color: '#f59e0b' }} />
+                  )}
+                  <span className="text-[12px]" style={{ color: WA.textSecondary, whiteSpace: 'nowrap' }}>
+                    {active.bot_status === 'active' ? 'AI replying' : 'You are replying'}
+                  </span>
+                  <Switch size="sm" checked={active.bot_status === 'active'} onChange={() => toggleBot(active)} />
                 </div>
               </div>
 
-              {/* Messages Area */}
-              <div style={{ flex: 1, overflowY: 'auto', padding: '20px 60px', display: 'flex', flexDirection: 'column', gap: '2px', minHeight: 0 }}>
-                {messagesLoading ? (
-                  <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <Loader2 className="w-6 h-6 animate-spin" style={{ color: '#8696a0' }} />
+              {/* Messages */}
+              <div style={{ flex: 1, overflowY: 'auto', padding: '18px 6% 8px', minHeight: 0 }}>
+                {loadingThread ? (
+                  <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Loader2 className="w-6 h-6 animate-spin" style={{ color: WA.icon }} />
                   </div>
                 ) : messages.length === 0 ? (
-                  <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <div style={{ padding: '12px 16px', background: '#fdf4c5', borderRadius: '8px', boxShadow: '0 1px 0.5px rgba(11,20,26,0.13)' }}>
-                      <p className="text-[12px]" style={{ color: '#54656f', textAlign: 'center' }}>
-                        Messages are end-to-end encrypted. Send a message to start the conversation.
-                      </p>
+                  <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <div
+                      style={{
+                        padding: '10px 16px',
+                        background: '#ffeecd',
+                        borderRadius: '8px',
+                        fontSize: '12.5px',
+                        color: '#54656f',
+                        textAlign: 'center',
+                        maxWidth: '420px',
+                        lineHeight: 1.6,
+                      }}
+                    >
+                      No messages yet in this conversation.
                     </div>
                   </div>
                 ) : (
-                  messageGroups.map(group => (
-                    <div key={group.date}>
-                      <div style={{ display: 'flex', justifyContent: 'center', margin: '12px 0' }}>
-                        <div style={{ padding: '6px 12px', background: '#e2dfd0', borderRadius: '8px', boxShadow: '0 1px 0.5px rgba(11,20,26,0.13)' }}>
-                          <span style={{ fontSize: '12px', color: '#54656f', fontWeight: 500 }}>{group.date}</span>
-                        </div>
+                  groups.map((group) => (
+                    <div key={group.key}>
+                      <div style={{ display: 'flex', justifyContent: 'center', margin: '14px 0' }}>
+                        <span
+                          style={{
+                            padding: '5px 12px',
+                            background: '#ffffff',
+                            borderRadius: '7px',
+                            fontSize: '11.5px',
+                            fontWeight: 500,
+                            color: WA.textSecondary,
+                            boxShadow: '0 1px 0.5px rgba(11,20,26,0.13)',
+                          }}
+                        >
+                          {group.label}
+                        </span>
                       </div>
-                      {group.messages.map(msg => (
-                        <MessageBubble key={msg.id} msg={msg} isOutgoing={msg.sender === 'bot' || msg.sender === 'agent'} />
+                      {group.messages.map((message) => (
+                        <Bubble key={message.id} message={message} />
                       ))}
                     </div>
                   ))
                 )}
-                <div ref={messagesEndRef} />
+                <div ref={bottomRef} />
               </div>
 
-              {/* Input */}
-              <div style={{ padding: '10px 16px', background: '#f0f2f5', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div style={{ flex: 1, display: 'flex', alignItems: 'center', background: 'white', borderRadius: '8px', padding: '0 12px', height: '42px' }}>
-                  <input type="text" placeholder="Type a message" value={inputText}
-                    onChange={e => setInputText(e.target.value)}
-                    onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage() } }}
-                    style={{ flex: 1, border: 'none', outline: 'none', background: 'transparent', fontSize: '15px', color: '#111b21', lineHeight: '20px' }} />
+              {sendError && (
+                <div
+                  style={{
+                    padding: '8px 16px',
+                    background: '#fef2f2',
+                    borderTop: '1px solid #fecaca',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                  }}
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0" style={{ color: '#b91c1c' }} />
+                  <span className="text-[12px]" style={{ color: '#991b1b', flex: 1 }}>
+                    {sendError}
+                  </span>
+                  <button onClick={() => setSendError(null)} style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}>
+                    <X className="w-4 h-4" style={{ color: '#b91c1c' }} />
+                  </button>
                 </div>
-                <button onClick={sendMessage} disabled={inputText.trim() === '' || sending}
-                  style={{ width: '42px', height: '42px', borderRadius: '50%', border: 'none', background: inputText.trim() !== '' && !sending ? '#00a884' : '#d1d7db', cursor: inputText.trim() !== '' && !sending ? 'pointer' : 'default', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, transition: 'background 0.15s' }}>
-                  {sending ? <Loader2 className="w-5 h-5 animate-spin" style={{ color: 'white' }} /> : <Send className="w-5 h-5" style={{ color: inputText.trim() !== '' ? 'white' : '#8696a0', marginLeft: '2px' }} />}
+              )}
+
+              {/* Composer */}
+              <div style={{ padding: '9px 16px', background: WA.panel, display: 'flex', alignItems: 'flex-end', gap: '10px' }}>
+                <textarea
+                  rows={1}
+                  placeholder="Type a message"
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault()
+                      sendMessage()
+                    }
+                  }}
+                  style={{
+                    flex: 1,
+                    resize: 'none',
+                    maxHeight: '120px',
+                    padding: '11px 14px',
+                    borderRadius: '10px',
+                    border: 'none',
+                    outline: 'none',
+                    background: 'white',
+                    fontSize: '15px',
+                    lineHeight: '20px',
+                    color: WA.textPrimary,
+                    fontFamily: 'inherit',
+                  }}
+                />
+                <button
+                  onClick={sendMessage}
+                  disabled={!draft.trim() || sending}
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: '50%',
+                    border: 'none',
+                    background: draft.trim() && !sending ? WA.green : '#d1d7db',
+                    cursor: draft.trim() && !sending ? 'pointer' : 'default',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  {sending ? (
+                    <Loader2 className="w-5 h-5 animate-spin" style={{ color: 'white' }} />
+                  ) : (
+                    <Send className="w-5 h-5" style={{ color: draft.trim() ? 'white' : '#8696a0', marginLeft: 2 }} />
+                  )}
                 </button>
               </div>
             </>
           )}
         </div>
       </div>
+
+      {/* New chat modal */}
+      {composeOpen && (
+        <div
+          onClick={() => !composeBusy && setComposeOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(11,20,26,0.45)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 200,
+            padding: '20px',
+          }}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.97 }}
+            animate={{ opacity: 1, scale: 1 }}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '440px',
+              background: 'var(--bg-surface, white)',
+              borderRadius: '14px',
+              padding: '22px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '14px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h2 className="text-[16px] font-bold" style={{ color: 'var(--text-1)' }}>
+                New conversation
+              </h2>
+              <button onClick={() => setComposeOpen(false)} style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}>
+                <X className="w-5 h-5" style={{ color: 'var(--text-3)' }} />
+              </button>
+            </div>
+
+            <input
+              className="input-field"
+              placeholder="Phone number with country code, e.g. 15551234567"
+              value={composePhone}
+              onChange={(e) => setComposePhone(e.target.value)}
+            />
+            <textarea
+              className="input-field"
+              rows={4}
+              placeholder="Your message"
+              value={composeText}
+              onChange={(e) => setComposeText(e.target.value)}
+              style={{ resize: 'vertical', fontFamily: 'inherit' }}
+            />
+
+            <p className="text-[11.5px]" style={{ color: 'var(--text-3)', lineHeight: 1.6, margin: 0 }}>
+              WhatsApp only allows free-form messages within 24 hours of the customer&apos;s last message. Outside that
+              window Meta requires an approved message template.
+            </p>
+
+            {composeError && (
+              <div className="text-[12px]" style={{ color: '#b91c1c' }}>
+                {composeError}
+              </div>
+            )}
+
+            <button
+              onClick={startConversation}
+              disabled={composeBusy}
+              style={{
+                padding: '11px',
+                borderRadius: '9px',
+                border: 'none',
+                background: WA.green,
+                color: 'white',
+                fontSize: '13.5px',
+                fontWeight: 600,
+                cursor: composeBusy ? 'wait' : 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+              }}
+            >
+              {composeBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+              Send message
+            </button>
+          </motion.div>
+        </div>
+      )}
     </motion.div>
+  )
+}
+
+function IconButton({ children, onClick, title }: { children: React.ReactNode; onClick: () => void; title: string }) {
+  return (
+    <button
+      type="button"
+      title={title}
+      onClick={onClick}
+      style={{
+        width: 34,
+        height: 34,
+        borderRadius: '50%',
+        border: 'none',
+        background: 'transparent',
+        cursor: 'pointer',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+      onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(0,0,0,0.06)')}
+      onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+    >
+      {children}
+    </button>
   )
 }

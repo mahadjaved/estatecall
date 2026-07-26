@@ -10,7 +10,11 @@ const nextConfig = {
   },
   async rewrites() {
     return [
-      { source: '/api/whatsapp/', destination: '/api/whatsapp' },
+      // Backwards compatibility: the previous webhook path (and its trailing
+      // slash variant) still forwards to the new endpoint, so an already
+      // configured Meta callback URL keeps working after this upgrade.
+      { source: '/api/whatsapp', destination: '/api/whatsapp/webhook' },
+      { source: '/api/whatsapp/', destination: '/api/whatsapp/webhook' },
       { source: '/widget.js', destination: '/api/widget-script' },
     ];
   },
