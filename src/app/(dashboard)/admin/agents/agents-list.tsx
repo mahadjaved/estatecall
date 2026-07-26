@@ -15,6 +15,7 @@ import {
   Loader2,
   Power,
   PowerOff,
+  BookOpen,
 } from 'lucide-react'
 import { addToast } from '@/lib/toast-store'
 import { createClient } from '@/lib/supabase/client'
@@ -22,27 +23,37 @@ import { format } from 'date-fns'
 
 const agentSchema = z.object({
   name: z.string().min(1, 'Agent name is required'),
+  description: z.string().optional(),
   system_prompt: z.string().optional(),
 })
 
 type AgentForm = z.infer<typeof agentSchema>
 
+interface KnowledgeDoc {
+  id: string
+  title: string
+}
+
 interface Agent {
   id: string
   name: string
+  description: string | null
   is_active: boolean
   created_at: string
   system_prompt: string | null
+  knowledge_documents?: { id: string; title: string }[]
 }
 
 export default function AgentsList() {
   const [agents, setAgents] = useState<Agent[]>([])
+  const [allDocs, setAllDocs] = useState<KnowledgeDoc[]>([])
   const [loading, setLoading] = useState(true)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [actionMenuId, setActionMenuId] = useState<string | null>(null)
+  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([])
 
   const {
     register,
@@ -71,11 +82,19 @@ export default function AgentsList() {
 
     const { data } = await supabase
       .from('agents')
-      .select('*')
+      .select('*, knowledge_documents:ai_knowledge_documents(id, title)')
       .eq('business_id', business.id)
       .order('created_at', { ascending: false })
 
-    setAgents(data ?? [])
+    setAgents((data ?? []) as Agent[])
+
+    const { data: docs } = await supabase
+      .from('ai_knowledge_documents')
+      .select('id, title')
+      .eq('business_id', business.id)
+      .order('title')
+    setAllDocs((docs ?? []) as KnowledgeDoc[])
+
     setLoading(false)
   }, [])
 
@@ -85,15 +104,25 @@ export default function AgentsList() {
 
   const openCreate = () => {
     setEditingAgent(null)
-    reset({ name: '', system_prompt: '' })
+    reset({ name: '', description: '', system_prompt: '' })
+    setSelectedDocIds([])
     setDialogOpen(true)
   }
 
   const openEdit = (agent: Agent) => {
     setEditingAgent(agent)
-    reset({ name: agent.name, system_prompt: agent.system_prompt ?? '' })
+    reset({
+      name: agent.name,
+      description: agent.description ?? '',
+      system_prompt: agent.system_prompt ?? '',
+    })
+    setSelectedDocIds((agent.knowledge_documents || []).map((d) => d.id))
     setDialogOpen(true)
     setActionMenuId(null)
+  }
+
+  const toggleDoc = (docId: string) => {
+    setSelectedDocIds((prev) => (prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId]))
   }
 
   const onSubmit = async (data: AgentForm) => {
@@ -112,18 +141,27 @@ export default function AgentsList() {
 
       if (!business) { setError('No business found. Complete setup first.'); setSubmitting(false); return }
 
+      let agentId: string | null = null
       let result
       if (editingAgent) {
         result = await supabase
           .from('agents')
-          .update({ name: data.name, system_prompt: data.system_prompt || null })
+          .update({
+            name: data.name,
+            description: data.description || null,
+            system_prompt: data.system_prompt || null,
+          })
           .eq('id', editingAgent.id)
+          .select('id')
+          .single()
+        agentId = editingAgent.id
       } else {
         result = await supabase.from('agents').insert({
           business_id: business.id,
           name: data.name,
+          description: data.description || null,
           system_prompt: data.system_prompt || null,
-        })
+        }).select('id').single()
       }
 
       if (result.error) {
@@ -131,9 +169,66 @@ export default function AgentsList() {
         setSubmitting(false)
         return
       }
+      agentId = agentId || ((result.data as { id: string } | null)?.id ?? null)
+
+      // Sync knowledge document assignments for this agent.
+      if (agentId) {
+        // First, unassign any docs currently assigned to this agent that are no longer selected.
+        const { data: currentDocs } = await supabase
+          .from('ai_knowledge_documents')
+          .select('id')
+          .eq('agent_id', agentId)
+        const currentIds = ((currentDocs || []) as { id: string }[]).map((d) => d.id)
+        const toRemove = currentIds.filter((id) => !selectedDocIds.includes(id))
+        const toAdd = selectedDocIds.filter((id) => !currentIds.includes(id))
+        // Safety: ensure documents belong to this business.
+        if (toRemove.length) {
+          await supabase
+            .from('ai_knowledge_documents')
+            .update({ agent_id: null })
+            .in('id', toRemove)
+            .eq('business_id', business.id)
+        }
+        if (toAdd.length) {
+          await supabase
+            .from('ai_knowledge_documents')
+            .update({ agent_id: agentId })
+            .in('id', toAdd)
+            .eq('business_id', business.id)
+        }
+        // Backfill chunk.agent_id to mirror document.agent_id so retrieval works immediately.
+        if (toAdd.length || toRemove.length) {
+          const fallback = async () => {
+            if (toRemove.length) {
+              await (
+                supabase
+                  .from('ai_knowledge_chunks')
+                  .update({ agent_id: null })
+                  .in('document_id', toRemove) as unknown as Promise<{ error?: { message: string } | null }>
+              )
+            }
+            if (toAdd.length && agentId) {
+              await (
+                supabase
+                  .from('ai_knowledge_chunks')
+                  .update({ agent_id: agentId })
+                  .in('document_id', toAdd) as unknown as Promise<{ error?: { message: string } | null }>
+              )
+            }
+          }
+          try {
+            // Prefer the server-side helper (new in this migration); fall back to a manual sync if it's missing.
+            const res = await supabase.rpc('sync_agent_knowledge_chunks' as never) as unknown as { error?: { message: string } | null }
+            if (res?.error) await fallback()
+          } catch {
+            await fallback()
+          }
+        }
+      }
 
       setDialogOpen(false)
       reset()
+      setSelectedDocIds([])
       fetchAgents()
       addToast({ title: editingAgent ? 'Agent updated' : 'Agent created', type: 'success', variant: 'full' })
     } catch (err) {
@@ -165,8 +260,10 @@ export default function AgentsList() {
     <div className="space-y-6 animate-fade-in">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold" style={{ color: 'var(--text-1)' }}>Agents</h1>
-          <p className="text-sm mt-0.5" style={{ color: 'var(--text-3)' }}>Manage your AI calling agents</p>
+          <h1 className="text-xl font-bold" style={{ color: 'var(--text-1)' }}>Saved Agents</h1>
+          <p className="text-sm mt-0.5" style={{ color: 'var(--text-3)' }}>
+            Create AI agent personas, assign custom knowledge, and pick one for your website or WhatsApp.
+          </p>
         </div>
         <button onClick={openCreate} className="btn-primary">
           <Plus className="w-4 h-4" />
@@ -179,6 +276,7 @@ export default function AgentsList() {
           <thead>
             <tr className="border-b" style={{ borderColor: 'var(--border)' }}>
               <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Agent</th>
+              <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Knowledge</th>
               <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Status</th>
               <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Created</th>
               <th className="text-right px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Actions</th>
@@ -189,6 +287,7 @@ export default function AgentsList() {
               Array.from({ length: 3 }).map((_, i) => (
                 <tr key={i} className="border-b last:border-0" style={{ borderColor: 'var(--border)' }}>
                   <td className="px-5 py-3"><div className="w-32 h-4 rounded shimmer-bg" /></td>
+                  <td className="px-5 py-3"><div className="w-24 h-4 rounded shimmer-bg" /></td>
                   <td className="px-5 py-3"><div className="w-16 h-5 rounded shimmer-bg" /></td>
                   <td className="px-5 py-3"><div className="w-24 h-4 rounded shimmer-bg" /></td>
                   <td className="px-5 py-3"><div className="w-8 h-4 rounded shimmer-bg ml-auto" /></td>
@@ -196,10 +295,10 @@ export default function AgentsList() {
               ))
             ) : agents.length === 0 ? (
               <tr>
-                <td colSpan={4} className="px-5 py-12 text-center">
+                <td colSpan={5} className="px-5 py-12 text-center">
                   <Bot className="w-10 h-10 mx-auto mb-3" style={{ color: 'var(--text-4)' }} />
                   <p className="text-[13px] font-medium" style={{ color: 'var(--text-3)' }}>No agents yet</p>
-                  <p className="text-[12px] mt-1" style={{ color: 'var(--text-4)' }}>Create your first AI calling agent</p>
+                  <p className="text-[12px] mt-1" style={{ color: 'var(--text-4)' }}>Create your first saved AI agent</p>
                 </td>
               </tr>
             ) : (
@@ -210,8 +309,29 @@ export default function AgentsList() {
                       <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: 'var(--teal-50)' }}>
                         <Bot className="w-4 h-4" style={{ color: 'var(--teal-600)' }} />
                       </div>
-                      <span className="text-[13px] font-medium" style={{ color: 'var(--text-1)' }}>{agent.name}</span>
+                      <div>
+                        <span className="text-[13px] font-medium block" style={{ color: 'var(--text-1)' }}>{agent.name}</span>
+                        {agent.description && (
+                          <span className="text-[11px]" style={{ color: 'var(--text-3)' }}>{agent.description}</span>
+                        )}
+                      </div>
                     </div>
+                  </td>
+                  <td className="px-5 py-3">
+                    {(agent.knowledge_documents?.length ?? 0) > 0 ? (
+                      <div className="flex flex-wrap gap-1">
+                        {agent.knowledge_documents!.slice(0, 3).map((d) => (
+                          <span key={d.id} className="inline-flex items-center gap-1 text-[10.5px] px-2 py-0.5 rounded-full border" style={{ borderColor: 'var(--border)', color: 'var(--text-2)' }}>
+                            <BookOpen className="w-3 h-3" /> {d.title}
+                          </span>
+                        ))}
+                        {agent.knowledge_documents!.length > 3 && (
+                          <span className="text-[10.5px]" style={{ color: 'var(--text-3)' }}>+{agent.knowledge_documents!.length - 3} more</span>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-[11px]" style={{ color: 'var(--text-4)' }}>Business-wide only</span>
+                    )}
                   </td>
                   <td className="px-5 py-3">
                     <span className={`badge ${agent.is_active ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-50 text-slate-600 border-slate-200'}`}>
@@ -222,7 +342,7 @@ export default function AgentsList() {
                     {format(new Date(agent.created_at), 'MMM d, yyyy')}
                   </td>
                   <td className="px-5 py-3 text-right">
-                      <div className="relative inline-block" style={{ zIndex: actionMenuId === agent.id ? 50 : 1 }}>
+                    <div className="relative inline-block" style={{ zIndex: actionMenuId === agent.id ? 50 : 1 }}>
                       <button
                         onClick={() => setActionMenuId(actionMenuId === agent.id ? null : agent.id)}
                         className="p-1.5 rounded-lg hover:bg-[var(--bg-raised)] transition-colors"
@@ -290,7 +410,7 @@ export default function AgentsList() {
               exit={{ opacity: 0, scale: 0.95 }}
               className="fixed inset-0 z-50 flex items-center justify-center p-4"
             >
-              <div className="card-raised w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
+              <div className="card-raised w-full max-w-lg p-6 max-h-[85vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between mb-5">
                   <h2 className="text-[15px] font-semibold" style={{ color: 'var(--text-1)' }}>
                     {editingAgent ? 'Edit Agent' : 'Create Agent'}
@@ -309,8 +429,14 @@ export default function AgentsList() {
                     <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
                       Agent Name
                     </label>
-                    <input {...register('name')} placeholder="e.g. Sarah - Listing Agent" className="input-field" />
+                    <input {...register('name')} placeholder="e.g. Sarah - Luxury Specialist" className="input-field" />
                     {errors.name && <p className="text-[12px] text-red-500 mt-1">{errors.name.message}</p>}
+                  </div>
+                  <div>
+                    <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
+                      Description (optional)
+                    </label>
+                    <input {...register('description')} placeholder="Short tagline shown in selectors" className="input-field" />
                   </div>
                   <div>
                     <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
@@ -318,10 +444,41 @@ export default function AgentsList() {
                     </label>
                     <textarea
                       {...register('system_prompt')}
-                      placeholder="Instructions for the AI agent..."
-                      rows={4}
+                      placeholder="Instructions, tone, and speciality for this AI agent..."
+                      rows={5}
                       className="input-field resize-none"
                     />
+                  </div>
+                  <div>
+                    <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
+                      Knowledge documents
+                    </label>
+                    <p className="text-[11px] mb-2" style={{ color: 'var(--text-3)' }}>
+                      Attach documents from your knowledge base that this agent should use in addition to business-wide knowledge.
+                    </p>
+                    {allDocs.length === 0 ? (
+                      <p className="text-[12px] p-3 rounded-lg border" style={{ borderColor: 'var(--border)', color: 'var(--text-3)' }}>
+                        No knowledge documents yet — add one on the Knowledge tab first.
+                      </p>
+                    ) : (
+                      <div className="flex flex-col gap-2 max-h-48 overflow-y-auto p-2 rounded-lg border" style={{ borderColor: 'var(--border)' }}>
+                        {allDocs.map((doc) => {
+                          const checked = selectedDocIds.includes(doc.id)
+                          return (
+                            <label key={doc.id} className="flex items-center gap-2 text-[12px] cursor-pointer p-1.5 rounded hover:bg-[var(--bg-raised)]" style={{ color: 'var(--text-2)' }}>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleDoc(doc.id)}
+                                className="w-4 h-4 rounded accent-[var(--teal-600)]"
+                              />
+                              <BookOpen className="w-3.5 h-3.5" style={{ color: 'var(--teal-600)' }} />
+                              <span className="truncate">{doc.title}</span>
+                            </label>
+                          )
+                        })}
+                      </div>
+                    )}
                   </div>
                   <div className="flex justify-end gap-2 pt-2">
                     <button type="button" onClick={() => setDialogOpen(false)} className="btn-secondary">

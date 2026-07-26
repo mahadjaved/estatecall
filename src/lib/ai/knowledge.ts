@@ -69,16 +69,29 @@ export async function reindexDocument(documentId: string, businessId: string, co
   return chunks.length
 }
 
-/** Retrieve the most relevant chunks for a question. Never throws. */
-export async function searchKnowledge(businessId: string, query: string, limit = 4): Promise<KnowledgeHit[]> {
+/** Retrieve the most relevant chunks for a question. Never throws.
+ *
+ * When `agentId` is provided, results include both business-wide chunks
+ * (agent_id IS NULL) and chunks scoped to that specific agent.
+ */
+export async function searchKnowledge(
+  businessId: string,
+  query: string,
+  limit: number | { limit?: number; agentId?: string | null } = 4
+): Promise<KnowledgeHit[]> {
   const supabase = createServiceClient()
   if (!supabase || !query.trim()) return []
 
-  const { data, error } = await supabase.rpc('search_ai_knowledge', {
+  const opts = typeof limit === 'number' ? { limit, agentId: null as string | null } : { limit: limit.limit ?? 4, agentId: limit.agentId ?? null }
+
+  const rpcArgs: Record<string, unknown> = {
     target_business_id: businessId,
     query_text: query,
-    match_limit: limit,
-  })
+    match_limit: opts.limit,
+  }
+  if (opts.agentId) rpcArgs.target_agent_id = opts.agentId
+
+  const { data, error } = await supabase.rpc('search_ai_knowledge', rpcArgs)
 
   if (error) {
     console.error('[ai] knowledge search failed:', error.message)

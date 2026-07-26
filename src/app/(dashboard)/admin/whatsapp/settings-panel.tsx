@@ -1,10 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
-import { ArrowLeft, Check, Copy, ExternalLink, Loader2, RefreshCw, AlertTriangle, CheckCircle2, XCircle } from 'lucide-react'
+import { ArrowLeft, Check, Copy, ExternalLink, Loader2, RefreshCw, AlertTriangle, CheckCircle2, XCircle, Bot } from 'lucide-react'
 import { StatusPill, Switch, WA } from './ui'
-import type { PublicConfig, TestCheck } from './types'
+import type { AgentOption, PublicConfig, TestCheck } from './types'
 
 interface Props {
   config: PublicConfig
@@ -91,10 +91,29 @@ export default function SettingsPanel({ config, onBack, onSaved }: Props) {
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [agents, setAgents] = useState<AgentOption[]>([])
+  const [aiAgentId, setAiAgentId] = useState<string>(config.ai_agent_id || '')
 
   const [testing, setTesting] = useState(false)
   const [testTo, setTestTo] = useState('')
   const [checks, setChecks] = useState<TestCheck[] | null>(null)
+
+  useEffect(() => { setAiAgentId(config.ai_agent_id || '') }, [config.ai_agent_id])
+
+  useEffect(() => {
+    let cancelled = false
+    async function loadAgents() {
+      try {
+        const res = await fetch('/api/ai/agents')
+        if (res.ok) {
+          const data = await res.json()
+          if (!cancelled) setAgents((data.agents || []) as AgentOption[])
+        }
+      } catch { /* agents list is optional chrome */ }
+    }
+    loadAgents()
+    return () => { cancelled = true }
+  }, [])
 
   const patch = async (body: Record<string, unknown>) => {
     setError(null)
@@ -306,6 +325,51 @@ export default function SettingsPanel({ config, onBack, onSaved }: Props) {
                 </div>
               </div>
               <Switch checked={config.auto_reply} onChange={(v) => patch({ auto_reply: v })} />
+            </div>
+
+            <div style={{ borderTop: '1px solid var(--border)', paddingTop: '16px' }}>
+              <div className="text-[14px] font-semibold" style={{ color: 'var(--text-1)', marginBottom: '4px' }}>
+                <Bot className="w-4 h-4 inline mr-1.5" style={{ color: WA.green }} />
+                Default AI Agent
+              </div>
+              <div className="text-[12px]" style={{ color: 'var(--text-3)', marginBottom: '10px' }}>
+                Choose a Saved Agent to use as the persona for WhatsApp auto-replies.
+                When a customer asks about a listing that has its own assigned agent, the bot quietly switches to that specialist.
+              </div>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <select
+                  value={aiAgentId}
+                  onChange={(e) => setAiAgentId(e.target.value)}
+                  className="input-field"
+                  style={{ flex: 1 }}
+                >
+                  <option value="">Default assistant (from AI Setup)</option>
+                  {agents.map((a) => (
+                    <option key={a.id} value={a.id}>{a.name}{a.description ? ` — ${a.description}` : ''}</option>
+                  ))}
+                </select>
+                <button
+                  onClick={async () => {
+                    setSaving(true)
+                    const updated = await patch({ ai_agent_id: aiAgentId || null })
+                    setSaving(false)
+                    if (updated) {
+                      setSaved(true)
+                      setTimeout(() => setSaved(false), 1800)
+                    }
+                  }}
+                  disabled={saving}
+                  className="btn-primary"
+                  style={{ padding: '0 14px' }}
+                >
+                  {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Save'}
+                </button>
+              </div>
+              {agents.length === 0 && (
+                <p className="text-[11px] mt-2" style={{ color: 'var(--text-4)' }}>
+                  Create agents on the AI Agent → Saved Agents tab first.
+                </p>
+              )}
             </div>
           </div>
 

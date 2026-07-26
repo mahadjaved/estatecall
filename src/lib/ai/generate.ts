@@ -133,10 +133,18 @@ function unwrap(result: { text: string; usage: AiUsage | null }): [string, AiUsa
   return [result.text, result.usage]
 }
 
-/** Gather knowledge context for a question, honouring the config toggle. */
-export async function knowledgeContextFor(config: AiConfig, question: string): Promise<string> {
+/** Gather knowledge context for a question, honouring the config toggle.
+ *
+ * Pass `agentId` to also include agent-scoped knowledge documents alongside
+ * business-wide ones.
+ */
+export async function knowledgeContextFor(
+  config: AiConfig,
+  question: string,
+  agentId?: string | null
+): Promise<string> {
   if (!config.useKnowledgeBase) return ''
-  const hits = await searchKnowledge(config.businessId, question)
+  const hits = await searchKnowledge(config.businessId, question, { limit: 4, agentId: agentId ?? null })
   return formatKnowledgeContext(hits)
 }
 

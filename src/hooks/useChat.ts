@@ -109,7 +109,11 @@ function logConversation(slug: string, messages: ChatMessage[], visitorEmail?: s
   }).catch(() => {})
 }
 
-export function useChat(businessName?: string, businessSlug?: string, visitorEmail?: string) {
+export function useChat(businessName?: string, businessSlug?: string, visitorEmail?: string, options?: {
+  channel?: 'website' | 'widget' | 'whatsapp'
+  agentId?: string | null
+  contextListingId?: string | null
+}) {
   const [state, setState] = useState<ChatState>(() => {
     const saved = loadMessages(businessSlug)
     return {
@@ -160,6 +164,9 @@ export function useChat(businessName?: string, businessSlug?: string, visitorEma
           businessSlug,
           visitorEmail,
           timezone: getTimezone(),
+          channel: options?.channel || 'website',
+          suggestedAgentId: options?.agentId || null,
+          contextListingId: options?.contextListingId || null,
         }),
       })
 
@@ -188,7 +195,7 @@ export function useChat(businessName?: string, businessSlug?: string, visitorEma
         error: err instanceof Error ? err.message : 'Something went wrong',
       }))
     }
-  }, [businessName, businessSlug, visitorEmail])
+  }, [businessName, businessSlug, visitorEmail, options?.channel, options?.agentId, options?.contextListingId])
 
   const clearBookingData = useCallback(() => {
     setState((prev: ChatState) => ({ ...prev, bookingData: null }))

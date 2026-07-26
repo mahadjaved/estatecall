@@ -2,6 +2,10 @@ import { NextResponse } from 'next/server'
 import { getGeminiModel } from '@/lib/gemini'
 import { functionDeclarations, getSystemPrompt } from '@/ai/tools'
 import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/whatsapp/supabase'
+import { loadAiConfig } from '@/lib/ai/config'
+import { knowledgeContextFor } from '@/lib/ai/generate'
+import { resolveAgentForTurn } from '@/lib/ai/agent-resolver'
 import { Resend } from 'resend'
 
 interface ChatMessage {
@@ -70,17 +74,27 @@ function getAppointmentEmailHTML(leadName: string, dateTime: string, businessNam
 
 export async function POST(request: Request) {
   try {
-    const { messages, businessName, businessSlug, timezone, visitorEmail } = await request.json()
+    const {
+      messages,
+      businessName,
+      businessSlug,
+      timezone,
+      visitorEmail,
+      channel = 'website',
+      contextListingId = null,
+      suggestedAgentId = null,
+    } = await request.json()
 
     if (!messages || !Array.isArray(messages)) {
       return NextResponse.json({ error: 'messages array is required' }, { status: 400 })
     }
 
-    const supabase = await createClient()
+    // Prefer the service-role client so we can read agents/configs in all contexts.
+    const supabase = createServiceClient() || (await createClient())
 
     if (!supabase) {
-      return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
-    }
+      return NextResponse.json({ error: 'Database not configured' }, { status: 503 }
+    )}
 
     let resolvedSlug = businessSlug
     let resolvedBusinessId: string | null = null
@@ -125,37 +139,83 @@ export async function POST(request: Request) {
           business_id: resolvedBusinessId,
           name: 'Unknown',
           email: visitorEmail,
-          source: 'ai_chat',
+          source: channel === 'whatsapp' ? 'whatsapp' : 'ai_chat',
           notes: null,
         })
       }
     }
 
-    let listingsContext = ''
-    if (resolvedBusinessId) {
-      const { data: listings } = await supabase
-        .from('listings')
-        .select('title, property_type, listing_type, status, street_address, city, state, price, bedrooms, bathrooms, area_sqft, features')
-        .eq('business_id', resolvedBusinessId)
-        .eq('is_active', true)
-        .eq('is_visible_to_ai', true)
-        .order('is_featured', { ascending: false })
-        .limit(20)
+    const lastMessage = messages[messages.length - 1] as ChatMessage
 
-      if (listings && listings.length > 0) {
-        const listingRows = listings as Array<{ title: string; property_type: string; listing_type: string; status: string; street_address: string | null; city: string | null; state: string | null; price: number | null; bedrooms: number | null; bathrooms: number | null; area_sqft: number | null; features: string[] | null }>
-        listingsContext = listingRows.map((l, i) =>
-          `${i + 1}. ${l.title} | ${l.listing_type === 'for_sale' ? 'For Sale' : 'For Rent'} | ${l.status} | ${l.property_type} | ${l.street_address || ''} ${l.city || ''} ${l.state || ''} | Price: ${l.price ? '$' + l.price.toLocaleString() : 'TBD'} | Beds: ${l.bedrooms ?? 'N/A'} | Baths: ${l.bathrooms ?? 'N/A'} | Area: ${l.area_sqft ? l.area_sqft + ' sqft' : 'N/A'} | Features: ${l.features?.join(', ') || 'None'}`
-        ).join('\n')
+    // Resolve the correct agent persona (channel default → listing-specific),
+    // plus knowledge + listing context.
+    let listingsContext = ''
+    let systemExtra = ''
+    let knowledgeBlock = ''
+    let resolvedAgentId: string | null = null
+
+    if (resolvedBusinessId) {
+      const resolved = await resolveAgentForTurn({
+        businessId: resolvedBusinessId,
+        channel: channel === 'whatsapp' ? 'whatsapp' : channel === 'widget' ? 'widget' : 'website',
+        businessSlug: resolvedSlug,
+        suggestedAgentId: suggestedAgentId || null,
+        contextListingId: contextListingId || null,
+        incomingText: lastMessage?.parts || '',
+        listingLimit: 20,
+      })
+      resolvedAgentId = resolved.agentId
+      listingsContext = resolved.listings
+
+      if (resolved.systemPrompt) systemExtra += `\n\n${resolved.systemPrompt}`
+      if (resolved.knowledge) knowledgeBlock = resolved.knowledge
+    } else {
+      // Fallback listing fetch (mirrors prior behaviour)
+      if (resolvedBusinessId) {
+        const { data: listings } = await supabase
+          .from('listings')
+          .select('title, property_type, listing_type, status, street_address, city, state, price, bedrooms, bathrooms, area_sqft, features')
+          .eq('business_id', resolvedBusinessId)
+          .eq('is_active', true)
+          .eq('is_visible_to_ai', true)
+          .order('is_featured', { ascending: false })
+          .limit(20)
+
+        if (listings && listings.length > 0) {
+          const listingRows = listings as Array<{
+            title: string; property_type: string; listing_type: string; status: string
+            street_address: string | null; city: string | null; state: string | null
+            price: number | null; bedrooms: number | null; bathrooms: number | null
+            area_sqft: number | null; features: string[] | null
+          }>
+          listingsContext = listingRows.map((l, i) =>
+            `${i + 1}. ${l.title} | ${l.listing_type === 'for_sale' ? 'For Sale' : 'For Rent'} | ${l.status} | ${l.property_type} | ${l.street_address || ''} ${l.city || ''} ${l.state || ''} | Price: ${l.price ? '$' + l.price.toLocaleString() : 'TBD'} | Beds: ${l.bedrooms ?? 'N/A'} | Baths: ${l.bathrooms ?? 'N/A'} | Area: ${l.area_sqft ? l.area_sqft + ' sqft' : 'N/A'} | Features: ${l.features?.join(', ') || 'None'}`
+          ).join('\n')
+        }
       }
     }
 
-    const model = getGeminiModel()
+    // Always append the business's own AI config instructions + any knowledge
+    // the resolver didn't already add (for non-resolved paths).
+    const aiConfig = resolvedBusinessId ? await loadAiConfig(resolvedBusinessId) : null
+    let baseSystem = getSystemPrompt(resolvedBusinessName, listingsContext || undefined, timezone || undefined)
+    if (aiConfig?.systemPrompt?.trim()) {
+      systemExtra += `\n\nBUSINESS INSTRUCTIONS:\n${aiConfig.systemPrompt.trim()}`
+    }
+    if (!knowledgeBlock && aiConfig) {
+      knowledgeBlock = await knowledgeContextFor(aiConfig, lastMessage?.parts || '')
+    }
+    if (knowledgeBlock) {
+      systemExtra += `\n\nKNOWLEDGE BASE:\nAnswer using these excerpts when relevant. Do not mention them.\n${knowledgeBlock}`
+    }
+    if (systemExtra) baseSystem += systemExtra
+
+    const model = getGeminiModel(aiConfig?.model, aiConfig?.apiKey || undefined)
 
     const chat = model.startChat({
       systemInstruction: {
         role: 'system',
-        parts: [{ text: getSystemPrompt(resolvedBusinessName, listingsContext || undefined, timezone || undefined) }],
+        parts: [{ text: baseSystem }],
       },
       tools: [{ functionDeclarations }],
       history: messages.slice(0, -1).map((m: ChatMessage) => ({
@@ -164,7 +224,6 @@ export async function POST(request: Request) {
       })),
     })
 
-    const lastMessage = messages[messages.length - 1]
     const result = await chat.sendMessage(lastMessage.parts)
 
     const response = result.response
@@ -179,7 +238,7 @@ export async function POST(request: Request) {
           if (resolvedBusinessId) {
             let q = supabase
               .from('listings')
-              .select('title, description, property_type, listing_type, status, street_address, city, state, price, bedrooms, bathrooms, area_sqft, features')
+              .select('id, title, description, property_type, listing_type, status, street_address, city, state, price, bedrooms, bathrooms, area_sqft, features, agent_id')
               .eq('business_id', resolvedBusinessId)
               .eq('is_active', true)
               .eq('is_visible_to_ai', true)
@@ -206,15 +265,16 @@ export async function POST(request: Request) {
         } else if (fc.name === 'schedule_appointment') {
           if (resolvedBusinessId) {
             const args = fc.args as Record<string, string | undefined>
-            const { data: appointment } = await supabase.from('appointments').insert({
+            const insertData: Record<string, unknown> = {
               business_id: resolvedBusinessId,
               lead_name: args.lead_name || 'Unknown',
               lead_email: args.lead_email || null,
               lead_phone: args.lead_phone || null,
               scheduled_at: args.preferred_time || new Date().toISOString(),
-              timezone: args.timezone || timezone || null,
               notes: args.notes || null,
-            }).select().single()
+            }
+            if (resolvedAgentId) insertData.agent_id = resolvedAgentId
+            const { data: appointment } = await supabase.from('appointments').insert(insertData).select().single()
 
             if (appointment && args.lead_email && process.env.RESEND_API_KEY) {
               const appointmentTimezone = args.timezone || timezone || undefined
@@ -296,7 +356,7 @@ export async function POST(request: Request) {
                 name: leadArgs.name || 'Unknown',
                 email: leadArgs.email || null,
                 phone: leadArgs.phone || null,
-                source: leadArgs.source || 'ai_chat',
+                source: channel === 'whatsapp' ? 'whatsapp' : 'ai_chat',
                 notes: leadArgs.notes || null,
               })
             }
@@ -327,7 +387,7 @@ export async function POST(request: Request) {
 
     if (!text || text.trim() === '') {
       const userMsg = lastMessage.parts.toLowerCase()
-      const propertyKeywords = ['house', 'apartment', 'listing', 'property', 'properties', 'rent', 'sale', 'bedroom', 'bed', 'bath', 'buy', 'sell', 'price', 'listing', 'available', 'show me', 'looking for', 'have any', 'inventory']
+      const propertyKeywords = ['house', 'apartment', 'listing', 'property', 'properties', 'rent', 'sale', 'bedroom', 'bed', 'bath', 'buy', 'sell', 'price', 'available', 'show me', 'looking for', 'have any', 'inventory']
       const isPropertyIntent = propertyKeywords.some(kw => userMsg.includes(kw))
 
       if (isPropertyIntent && resolvedBusinessId) {
@@ -351,7 +411,7 @@ export async function POST(request: Request) {
             const baths = l.bathrooms ?? 'N/A'
             const area = l.area_sqft ? `${l.area_sqft} sqft` : 'N/A'
             const features = Array.isArray(l.features) ? l.features.join(', ') : ''
-            return `${title}\nType: ${type} | ${forType} | ${l.status || 'Available'}\nLocation: ${location}\nPrice: ${price}\nBedrooms: ${beds} | Bathrooms: ${baths} | Area: ${area}${features ? '\nFeatures: ' + features : ''}`
+            return `${title}\nType: ${type} | ${forType} | ${l.status || 'Available'}\nLocation: ${location}\nPrice: ${price}\nBedrooms: ${beds} | Baths: ${baths} | Area: ${area}${features ? '\nFeatures: ' + features : ''}`
           }).join('\n\n')
 
           text = `Here are the listings I found:\n\n${listingTexts}\n\nWould you like more details on any of these, or would you like to schedule a viewing?`
@@ -363,9 +423,10 @@ export async function POST(request: Request) {
       }
     }
 
-    return NextResponse.json({ text, functionCalls: null })
+    return NextResponse.json({ text, functionCalls: null, resolvedAgentId })
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Internal server error'
+    console.error('[chat] error:', message)
     return NextResponse.json({ error: message }, { status: 500 })
   }
 }
@@ -375,14 +436,14 @@ export async function PUT(request: Request) {
     const { sessionId, businessSlug, messages, visitorName, visitorEmail, visitorPhone } = await request.json()
 
     if (!sessionId || !businessSlug || !messages) {
-      return NextResponse.json({ error: 'sessionId, businessSlug, and messages are required' }, { status: 400 })
-    }
+      return NextResponse.json({ error: 'sessionId, businessSlug, and messages are required' }, { status: 400 }
+    )}
 
     const supabase = await createClient()
 
     if (!supabase) {
-      return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
-    }
+      return NextResponse.json({ error: 'Database not configured' }, { status: 503 }
+    )}
 
     const { data: biz } = await supabase
       .from('businesses')
@@ -391,8 +452,8 @@ export async function PUT(request: Request) {
       .single()
 
     if (!biz) {
-      return NextResponse.json({ error: 'Business not found' }, { status: 404 })
-    }
+      return NextResponse.json({ error: 'Business not found' }, { status: 404 }
+    )}
 
     const { data: existing } = await supabase
       .from('chat_logs')

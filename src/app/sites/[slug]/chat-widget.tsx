@@ -213,6 +213,8 @@ interface Props {
   font: string
   defaultOpen?: boolean
   fullPage?: boolean
+  agentId?: string | null
+  contextListingId?: string | null
 }
 
 function getEmailStorageKey(slug: string) {
@@ -229,11 +231,16 @@ function storeEmail(slug: string, email: string) {
   localStorage.setItem(getEmailStorageKey(slug), email)
 }
 
-export default function ChatWidget({ businessName, businessSlug, primaryColor, secondaryColor, isPulse, cardBg, textColor, font, defaultOpen = false, fullPage = false }: Props) {
+export default function ChatWidget({ businessName, businessSlug, primaryColor, secondaryColor, isPulse, cardBg, textColor, font, defaultOpen = false, fullPage = false, agentId = null, contextListingId = null }: Props) {
   const [open, setOpen] = useState(fullPage || defaultOpen)
   const [visitorEmail, setVisitorEmail] = useState<string | null>(() => getStoredEmail(businessSlug))
   const [showEmailGate, setShowEmailGate] = useState(false)
-  const { messages, isLoading, error, sendMessage, bookingData, clearBookingData, clearMessages } = useChat(businessName, businessSlug, visitorEmail || undefined)
+  const { messages, isLoading, error, sendMessage, bookingData, clearBookingData, clearMessages } = useChat(
+    businessName,
+    businessSlug,
+    visitorEmail || undefined,
+    { channel: fullPage ? 'widget' : 'website', agentId, contextListingId }
+  )
   const [input, setInput] = useState('')
   const [bookingSuccess, setBookingSuccess] = useState(false)
   const [bookingSubmitting, setBookingSubmitting] = useState(false)
