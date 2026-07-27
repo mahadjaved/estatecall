@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getAuthedBusiness } from '@/lib/whatsapp/auth'
-import { listFlowTemplates } from '@/lib/flows/templates'
+import { getFlowTemplates } from '@/lib/flows/templates'
 
 export const dynamic = 'force-dynamic'
 
@@ -9,7 +9,7 @@ export async function GET() {
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   return NextResponse.json({
-    templates: listFlowTemplates().map((template) => ({
+    templates: getFlowTemplates().map((template) => ({
       slug: template.slug,
       name: template.name,
       description: template.description,

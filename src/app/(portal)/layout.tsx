@@ -4,7 +4,7 @@ import { APP_NAME } from '@/constants'
 export default function PortalLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen" style={{ background: 'var(--bg-page)' }}>
-      <header className="border-b" style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}>
+      <header className="border-b" style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-surface)' }}>
         <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between">
           <Link href="/" className="text-[15px] font-bold" style={{ color: 'var(--teal-700)' }}>
             {APP_NAME}

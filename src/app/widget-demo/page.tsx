@@ -100,7 +100,7 @@ export default function WidgetDemoPage() {
             )}
           </div>
 
-          <div className="p-3 border-t" style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}>
+          <div className="p-3 border-t" style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-surface)' }}>
             <div className="flex items-center gap-2">
               <input
                 className="input-field flex-1 text-[12px]"

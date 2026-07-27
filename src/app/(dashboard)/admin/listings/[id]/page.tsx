@@ -165,7 +165,7 @@ export default function ListingDetailPage() {
             <ArrowLeft className="w-4 h-4" />
             All Listings
           </button>
-          <div className="h-5 w-px" style={{ background: 'var(--border)' }} />
+          <div className="h-5 w-px" style={{ background: 'hsl(var(--divider))' }} />
           <div>
             <h1 className="text-lg font-bold truncate max-w-md" style={{ color: 'var(--text-1)' }}>
               {listing.title}
@@ -268,7 +268,7 @@ export default function ListingDetailPage() {
                 </div>
               )}
             </div>
-            <div className="flex items-center justify-between px-4 py-3 border-t" style={{ borderColor: 'var(--border)' }}>
+            <div className="flex items-center justify-between px-4 py-3 border-t" style={{ borderColor: 'hsl(var(--divider))' }}>
               <div className="flex items-center gap-2 text-[12px]" style={{ color: 'var(--text-3)' }}>
                 <Image className="w-4 h-4" />
                 {photos.length} photo{photos.length !== 1 ? 's' : ''} - First photo is the cover
@@ -461,7 +461,7 @@ export default function ListingDetailPage() {
               value={listing.agent_id || ''}
               onChange={(e) => updateAgent(e.target.value || null)}
               className="w-full px-3 py-2.5 rounded-lg text-[13px] border outline-none transition-all"
-              style={{ borderColor: 'var(--border)', color: 'var(--text-1)', background: 'var(--bg-surface)' }}
+              style={{ borderColor: 'hsl(var(--divider))', color: 'var(--text-1)', background: 'var(--bg-surface)' }}
             >
               <option value="">Default Agent</option>
               {agents.map((agent) => (

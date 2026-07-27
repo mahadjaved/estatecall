@@ -247,7 +247,7 @@ export default function ListingFormModal({ listing, agents, onClose, onSaved }: 
                   className={`relative rounded-lg border-2 border-dashed transition-colors cursor-pointer ${
                     dragOver ? 'border-[var(--teal-400)] bg-[var(--teal-50)]' : 'hover:border-[var(--teal-400)]'
                   }`}
-                  style={{ borderColor: dragOver ? undefined : 'var(--border)' }}
+                  style={{ borderColor: dragOver ? undefined : 'hsl(var(--divider))' }}
                   onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
                   onDragLeave={() => setDragOver(false)}
                   onDrop={(e) => { e.preventDefault(); setDragOver(false); handlePhotoUpload(e.dataTransfer.files) }}
@@ -280,7 +280,7 @@ export default function ListingFormModal({ listing, agents, onClose, onSaved }: 
                 {photos.length > 0 && (
                   <div className="flex flex-wrap gap-2 mt-3">
                     {photos.map((url, i) => (
-                      <div key={i} className="relative group w-20 h-16 rounded-lg overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
+                      <div key={i} className="relative group w-20 h-16 rounded-lg overflow-hidden border" style={{ borderColor: 'hsl(var(--divider))' }}>
                         <img src={url} alt="" className="w-full h-full object-cover" />
                         <button
                           type="button"
@@ -451,7 +451,7 @@ export default function ListingFormModal({ listing, agents, onClose, onSaved }: 
                 <div className="flex items-center gap-2">
                   <input
                     className="flex-1 text-[12px] px-3 py-2 rounded-lg border outline-none"
-                    style={{ borderColor: 'var(--border)' }}
+                    style={{ borderColor: 'hsl(var(--divider))' }}
                     placeholder="Add custom feature..."
                     value={customFeature}
                     onChange={(e) => setCustomFeature(e.target.value)}
@@ -500,7 +500,7 @@ export default function ListingFormModal({ listing, agents, onClose, onSaved }: 
                 </label>
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t" style={{ borderColor: 'var(--border)' }}>
+              <div className="flex justify-end gap-2 pt-3 border-t" style={{ borderColor: 'hsl(var(--divider))' }}>
                 <button type="button" onClick={onClose} className="btn-secondary">
                   Cancel
                 </button>

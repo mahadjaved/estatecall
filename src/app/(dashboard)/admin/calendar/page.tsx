@@ -3,8 +3,11 @@
 import { useState, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { createClient } from '@/lib/supabase/client'
-import { ChevronLeft, ChevronRight, Clock, CheckCircle, AlertCircle, CreditCard, CalendarDays, Filter, Loader2, Plus } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Clock, CalendarDays, CalendarClock, Loader2, Plus, ArrowRight, X, User, Phone, Mail } from 'lucide-react'
+import Link from 'next/link'
 import { cn } from '@/lib/utils'
+import { addToast } from '@/lib/toast-store'
+import { useDeepLinkAction } from '@/hooks/use-deep-link-action'
 
 interface Appointment {
   id: string
@@ -15,6 +18,19 @@ interface Appointment {
   status: string
   notes: string | null
   agent_id: string | null
+}
+
+/** "Today" / "Tomorrow" / weekday name for near dates, else a short date. */
+function relativeDay(date: Date) {
+  const today = new Date()
+  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+  const startOfTarget = new Date(date.getFullYear(), date.getMonth(), date.getDate())
+  const days = Math.round((startOfTarget.getTime() - startOfToday.getTime()) / 86_400_000)
+
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Tomorrow'
+  if (days > 1 && days < 7) return date.toLocaleDateString('en-US', { weekday: 'long' })
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
 
 interface CalendarDay {
@@ -29,7 +45,10 @@ export default function CalendarPage() {
   const [currentDate, setCurrentDate] = useState(new Date())
   const [selectedDate, setSelectedDate] = useState(new Date())
   const [appointments, setAppointments] = useState<Appointment[]>([])
+  const [upcoming, setUpcoming] = useState<Appointment[]>([])
   const [loading, setLoading] = useState(true)
+  const [businessId, setBusinessId] = useState<string | null>(null)
+  const [bookOpen, setBookOpen] = useState(false)
 
   const fetchAppointments = useCallback(async () => {
     try {
@@ -44,6 +63,7 @@ export default function CalendarPage() {
         .single()
 
       if (!business) return
+      setBusinessId(business.id)
 
       const startDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1)
       const endDate = new Date(currentDate.getFullYear(), currentDate.getMonth() + 2, 0)
@@ -57,6 +77,20 @@ export default function CalendarPage() {
         .order('scheduled_at', { ascending: true })
 
       setAppointments(data || [])
+
+      // Upcoming is intentionally its own query rather than a filter over the
+      // month grid: appointments beyond the visible month still belong in the
+      // "what's next" card.
+      const { data: upcomingData } = await supabase
+        .from('appointments')
+        .select('*')
+        .eq('business_id', business.id)
+        .gte('scheduled_at', new Date().toISOString())
+        .not('status', 'in', '("cancelled","completed")')
+        .order('scheduled_at', { ascending: true })
+        .limit(8)
+
+      setUpcoming(upcomingData || [])
     } catch (error) {
       console.error('Error fetching appointments:', error)
     } finally {
@@ -67,6 +101,12 @@ export default function CalendarPage() {
   useEffect(() => {
     fetchAppointments()
   }, [fetchAppointments])
+
+  // Global search: "Book a viewing" and "View upcoming appointments".
+  useDeepLinkAction({
+    new: () => setBookOpen(true),
+    upcoming: () => document.getElementById('upcoming')?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+  })
 
   const getDaysInMonth = (date: Date): CalendarDay[] => {
     const year = date.getFullYear()
@@ -179,7 +219,7 @@ export default function CalendarPage() {
           <h1 className="text-3xl font-bold tracking-tight">Schedule</h1>
           <p className="text-muted-foreground">Coordinate viewings and appointments.</p>
         </div>
-        <button className="btn-primary h-11 px-6 shadow-sm">
+        <button onClick={() => setBookOpen(true)} className="btn-primary h-11 px-6 shadow-sm">
           <Plus className="w-5 h-5 mr-2" />
           Book Viewing
         </button>
@@ -270,6 +310,64 @@ export default function CalendarPage() {
               </div>
            </div>
 
+           {/* Upcoming Appointments */}
+           <div id="upcoming" className="bg-card border rounded-2xl shadow-sm overflow-hidden scroll-mt-24">
+              <div className="p-4 border-b bg-muted/20 flex items-center justify-between">
+                 <h3 className="text-sm font-bold flex items-center gap-2">
+                    <CalendarClock className="w-4 h-4 text-primary" />
+                    Upcoming Appointments
+                 </h3>
+                 <Link href="/admin/appointments" className="text-[11px] text-primary hover:underline flex items-center gap-1">
+                    View all <ArrowRight className="w-3 h-3" />
+                 </Link>
+              </div>
+              <div className="p-3 space-y-2 max-h-[360px] overflow-y-auto">
+                 {upcoming.length === 0 ? (
+                   <div className="py-10 text-center space-y-2">
+                      <CalendarClock className="w-8 h-8 text-muted-foreground/30 mx-auto" />
+                      <p className="text-xs text-muted-foreground font-medium">Nothing scheduled ahead</p>
+                      <button onClick={() => setBookOpen(true)} className="text-[11px] text-primary hover:underline">
+                         Book a viewing
+                      </button>
+                   </div>
+                 ) : (
+                   upcoming.map((apt) => {
+                     const when = new Date(apt.scheduled_at)
+                     return (
+                       <button
+                         key={apt.id}
+                         onClick={() => { setSelectedDate(when); setCurrentDate(when) }}
+                         className="w-full text-left p-3 rounded-xl border bg-muted/10 hover:bg-muted/40 hover:border-primary/40 transition-colors group"
+                       >
+                          <div className="flex items-center gap-3">
+                             <div className="w-11 shrink-0 text-center rounded-lg border bg-background py-1">
+                                <p className="text-[9px] font-bold uppercase text-muted-foreground leading-none">
+                                   {when.toLocaleDateString('en-US', { month: 'short' })}
+                                </p>
+                                <p className="text-base font-black leading-tight">{when.getDate()}</p>
+                             </div>
+                             <div className="min-w-0 flex-1">
+                                <p className="text-xs font-bold truncate">{apt.lead_name}</p>
+                                <p className="text-[11px] text-muted-foreground">
+                                   {formatTime(apt.scheduled_at)} · {relativeDay(when)}
+                                </p>
+                             </div>
+                             <span className={cn(
+                               "text-[8px] font-bold px-1.5 py-0.5 rounded uppercase border shrink-0",
+                               apt.status === 'confirmed'
+                                 ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
+                                 : "bg-amber-500/10 text-amber-600 border-amber-500/20"
+                             )}>
+                                {apt.status}
+                             </span>
+                          </div>
+                       </button>
+                     )
+                   })
+                 )}
+              </div>
+           </div>
+
            {/* Selected Day Agenda */}
            <div className="bg-card border rounded-2xl shadow-sm overflow-hidden">
               <div className="p-4 border-b bg-muted/20">
@@ -305,6 +403,188 @@ export default function CalendarPage() {
            </div>
         </div>
       </div>
+
+      {bookOpen && (
+        <BookViewingDialog
+          businessId={businessId}
+          defaultDate={selectedDate}
+          onClose={() => setBookOpen(false)}
+          onBooked={() => {
+            setBookOpen(false)
+            fetchAppointments()
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+/**
+ * Create an appointment straight from the Schedule page.
+ *
+ * Writes to `appointments` and drops a matching `notifications` row so the
+ * booking shows up in the bell menu, matching what the Viewings page does.
+ */
+function BookViewingDialog({
+  businessId,
+  defaultDate,
+  onClose,
+  onBooked,
+}: {
+  businessId: string | null
+  defaultDate: Date
+  onClose: () => void
+  onBooked: () => void
+}) {
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [phone, setPhone] = useState('')
+  const [notes, setNotes] = useState('')
+  const [when, setWhen] = useState(() => {
+    // Default to the selected day at the next round hour, formatted for
+    // <input type="datetime-local"> which needs local time without a zone.
+    const date = new Date(defaultDate)
+    const now = new Date()
+    date.setHours(date.toDateString() === now.toDateString() ? now.getHours() + 1 : 10, 0, 0, 0)
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+  })
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault()
+    setError(null)
+
+    if (!name.trim()) {
+      setError('Client name is required.')
+      return
+    }
+    if (!when) {
+      setError('Pick a date and time.')
+      return
+    }
+
+    setSaving(true)
+    try {
+      const supabase = createClient()
+      let targetBusinessId = businessId
+
+      if (!targetBusinessId) {
+        const { data: { user } } = await supabase.auth.getUser()
+        if (!user) throw new Error('You are signed out.')
+        const { data: business } = await supabase
+          .from('businesses')
+          .select('id')
+          .eq('user_id', user.id)
+          .single()
+        targetBusinessId = business?.id ?? null
+      }
+      if (!targetBusinessId) throw new Error('No business found for this account.')
+
+      const scheduledAt = new Date(when)
+      if (Number.isNaN(scheduledAt.getTime())) throw new Error('That date is not valid.')
+
+      const { error: insertError } = await supabase.from('appointments').insert({
+        business_id: targetBusinessId,
+        lead_name: name.trim(),
+        lead_email: email.trim() || null,
+        lead_phone: phone.trim() || null,
+        scheduled_at: scheduledAt.toISOString(),
+        notes: notes.trim() || null,
+        status: 'scheduled',
+      })
+      if (insertError) throw new Error(insertError.message)
+
+      await supabase.from('notifications').insert({
+        business_id: targetBusinessId,
+        type: 'appointment',
+        title: 'Viewing booked',
+        description: `Viewing with ${name.trim()} on ${scheduledAt.toLocaleString()}`,
+      })
+
+      addToast({ title: 'Viewing booked', description: `${name.trim()} — ${scheduledAt.toLocaleString()}`, type: 'success', variant: 'full' })
+      onBooked()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not book this viewing.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={onClose}>
+      <form
+        onSubmit={submit}
+        className="popover-surface w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="p-6 border-b flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <CalendarDays className="w-5 h-5 text-primary" />
+            <h3 className="font-semibold text-lg">Book a viewing</h3>
+          </div>
+          <button type="button" onClick={onClose} className="p-1 hover:bg-muted rounded-full">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-4">
+          <div className="space-y-2">
+            <label className="text-sm font-medium flex items-center gap-1.5">
+              <User className="w-3.5 h-3.5 text-muted-foreground" /> Client name
+            </label>
+            <input className="input-field" value={name} onChange={(e) => setName(e.target.value)} placeholder="Jane Cooper" autoFocus />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <label className="text-sm font-medium flex items-center gap-1.5">
+                <Mail className="w-3.5 h-3.5 text-muted-foreground" /> Email
+              </label>
+              <input className="input-field" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="jane@example.com" />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium flex items-center gap-1.5">
+                <Phone className="w-3.5 h-3.5 text-muted-foreground" /> Phone
+              </label>
+              <input className="input-field" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+1 555 000 0000" />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-sm font-medium flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-muted-foreground" /> Date &amp; time
+            </label>
+            <input className="input-field" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-sm font-medium">Notes</label>
+            <textarea
+              className="input-field h-auto resize-none"
+              rows={3}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Property address, access instructions, preferences..."
+            />
+          </div>
+
+          {error && (
+            <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              {error}
+            </p>
+          )}
+        </div>
+
+        <div className="p-6 border-t flex justify-end gap-3 bg-muted/30">
+          <button type="button" onClick={onClose} className="btn-secondary">Cancel</button>
+          <button type="submit" disabled={saving} className="btn-primary min-w-[140px]">
+            {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Plus className="w-4 h-4 mr-2" />}
+            Book viewing
+          </button>
+        </div>
+      </form>
     </div>
   )
 }

@@ -10,10 +10,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getAuthedBusiness } from '@/lib/whatsapp/auth'
 import { ensureConfigRow, getWebhookUrl } from '@/lib/whatsapp/config'
 import { normalizePhone } from '@/lib/whatsapp/graph'
-import { sendAndRecordText, sendAndRecordTemplate } from '@/lib/whatsapp/outbound'
+import { sendAndRecordText, sendAndRecordTemplate, sendAndRecordMedia } from '@/lib/whatsapp/outbound'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 import { ensureLead, markConversationRead, upsertContact } from '@/lib/whatsapp/store'
 import type { StoredContact } from '@/lib/whatsapp/types'
+import type { OutboundMediaType } from '@/lib/whatsapp/graph'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -25,7 +26,13 @@ interface SendBody {
   templateName?: string
   templateLanguage?: string
   templateParameters?: string[]
+  /** Attachment fields — `mediaUrl` must be publicly reachable by Meta. */
+  mediaType?: OutboundMediaType
+  mediaUrl?: string
+  filename?: string
 }
+
+const MEDIA_TYPES: OutboundMediaType[] = ['image', 'video', 'document', 'audio']
 
 export async function POST(request: NextRequest) {
   const auth = await getAuthedBusiness()
@@ -39,7 +46,19 @@ export async function POST(request: NextRequest) {
   }
 
   const content = (body.content || '').trim()
-  if (!content && !body.templateName) {
+  const isMedia = Boolean(body.mediaUrl)
+
+  if (isMedia) {
+    if (!body.mediaType || !MEDIA_TYPES.includes(body.mediaType)) {
+      return NextResponse.json(
+        { error: "mediaType must be one of 'image', 'video', 'document', or 'audio'" },
+        { status: 400 }
+      )
+    }
+    if (!/^https?:\/\//i.test(body.mediaUrl || '')) {
+      return NextResponse.json({ error: 'mediaUrl must be an absolute http(s) URL' }, { status: 400 })
+    }
+  } else if (!content && !body.templateName) {
     return NextResponse.json({ error: 'Message content is required' }, { status: 400 })
   }
 
@@ -71,7 +90,17 @@ export async function POST(request: NextRequest) {
   const config = await ensureConfigRow(auth.businessId, getWebhookUrl(request.nextUrl.origin))
   if (!config) return NextResponse.json({ error: 'WhatsApp is not configured' }, { status: 503 })
 
-  const result = body.templateName
+  const result = isMedia
+    ? await sendAndRecordMedia(config, {
+        contactId: contact.id,
+        to: contact.phone_number,
+        mediaType: body.mediaType!,
+        mediaUrl: body.mediaUrl!,
+        caption: content || undefined,
+        filename: body.filename,
+        sender: 'agent',
+      })
+    : body.templateName
     ? await sendAndRecordTemplate(config, {
         contactId: contact.id,
         to: contact.phone_number,

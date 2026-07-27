@@ -421,7 +421,7 @@ export default function LeadsPage() {
       {/* New Client Modal */}
       <AnimatePresence>
         {dialogOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm" onClick={() => !submitting && setDialogOpen(false)}>
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={() => !submitting && setDialogOpen(false)}>
              <motion.div 
                initial={{ opacity: 0, scale: 0.95 }}
                animate={{ opacity: 1, scale: 1 }}
@@ -479,7 +479,7 @@ export default function LeadsPage() {
       {/* Transcript Modal */}
       <AnimatePresence>
         {transcriptOpen && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-background/90" onClick={() => setTranscriptOpen(false)}>
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setTranscriptOpen(false)}>
              <motion.div 
                initial={{ opacity: 0, y: 20 }}
                animate={{ opacity: 1, y: 0 }}

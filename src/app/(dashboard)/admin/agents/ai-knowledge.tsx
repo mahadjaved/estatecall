@@ -230,7 +230,7 @@ export default function AiKnowledge() {
 
       {/* Modal / Overlay for Edit/New */}
       {(creating || editing) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
            <div className="bg-card border rounded-2xl shadow-2xl w-full max-w-2xl animate-in zoom-in-95 duration-200 overflow-hidden">
               <div className="p-6 border-b flex items-center justify-between bg-muted/20">
                  <h3 className="font-bold">{editing ? 'Edit Document' : 'New Document'}</h3>

@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import DashboardSidebar from './sidebar'
 import DashboardHeader from './header'
 import FloatingNotifications from './floating-notifications'
+import DashboardMain from './main-container'
 
 export default async function DashboardLayout({
   children,
@@ -26,11 +27,7 @@ export default async function DashboardLayout({
       <DashboardSidebar user={user} />
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
         <DashboardHeader />
-        <main className="flex-1 overflow-y-auto">
-          <div className="container mx-auto p-4 lg:p-8">
-            {children}
-          </div>
-        </main>
+        <DashboardMain>{children}</DashboardMain>
       </div>
       <FloatingNotifications />
     </div>

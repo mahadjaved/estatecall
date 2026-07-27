@@ -3,7 +3,7 @@
  * the local transcript with an accurate delivery status in one step.
  */
 
-import { sendTemplateMessage, sendTextMessage, splitForWhatsApp } from './graph'
+import { sendMediaMessage, sendTemplateMessage, sendTextMessage, splitForWhatsApp, type OutboundMediaType } from './graph'
 import { recordConnectionState } from './config'
 import { recordMessage } from './store'
 import type { MessageSender, StoredMessage, WhatsAppConfig } from './types'
@@ -139,5 +139,85 @@ export async function sendAndRecordTemplate(
   result.ok = response.ok
   result.error = response.error
   result.errorCode = response.errorCode
+  return result
+}
+
+/**
+ * Send a media attachment (image / video / document / audio) and mirror it
+ * into the transcript.
+ *
+ * The caption — not a filler label — becomes the stored message content when
+ * present, so the inbox list preview reads naturally instead of "[image]".
+ */
+export async function sendAndRecordMedia(
+  config: WhatsAppConfig,
+  params: {
+    contactId: string
+    to: string
+    mediaType: OutboundMediaType
+    mediaUrl: string
+    caption?: string
+    filename?: string
+    sender: MessageSender
+  }
+): Promise<SendResult> {
+  const result: SendResult = { ok: false, messages: [], waMessageIds: [], error: null, errorCode: null }
+
+  if (!config.phone_number_id || !config.access_token) {
+    result.error = 'WhatsApp is not connected. Add your Phone Number ID and access token in WhatsApp settings.'
+    const stored = await recordMessage({
+      contactId: params.contactId,
+      businessId: config.business_id,
+      sender: params.sender,
+      content: params.caption || `[${params.mediaType}]`,
+      messageType: params.mediaType,
+      mediaUrl: params.mediaUrl,
+      status: 'failed',
+      errorMessage: result.error,
+    })
+    if (stored) result.messages.push(stored)
+    return result
+  }
+
+  const response = await sendMediaMessage(
+    { phoneNumberId: config.phone_number_id, accessToken: config.access_token },
+    params.to,
+    {
+      type: params.mediaType,
+      url: params.mediaUrl,
+      caption: params.caption,
+      filename: params.filename,
+    }
+  )
+
+  const waId = response.data?.messages?.[0]?.id || null
+
+  const stored = await recordMessage({
+    contactId: params.contactId,
+    businessId: config.business_id,
+    sender: params.sender,
+    content: params.caption || params.filename || `[${params.mediaType}]`,
+    messageType: params.mediaType,
+    mediaUrl: params.mediaUrl,
+    waMessageId: waId,
+    status: response.ok ? 'sent' : 'failed',
+    errorMessage: response.ok ? null : response.error,
+  })
+
+  if (stored) result.messages.push(stored)
+  if (waId) result.waMessageIds.push(waId)
+
+  result.ok = response.ok
+  result.error = response.error
+  result.errorCode = response.errorCode
+
+  if (!response.ok) console.error('[whatsapp] media send failed:', response.status, response.error)
+
+  await recordConnectionState(config.id || null, {
+    connection_status: response.ok ? 'connected' : 'error',
+    last_error: response.ok ? null : response.error,
+    ...(response.ok ? { last_verified_at: new Date().toISOString() } : {}),
+  })
+
   return result
 }

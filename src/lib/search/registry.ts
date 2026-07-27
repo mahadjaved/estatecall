@@ -1,0 +1,251 @@
+import {
+  Bot,
+  Building2,
+  Calendar,
+  Bell,
+  Code,
+  Eye,
+  Globe,
+  KeyRound,
+  LayoutDashboard,
+  ListChecks,
+  MessageCircle,
+  MessageSquare,
+  Plus,
+  ScrollText,
+  Settings,
+  Sparkles,
+  Users,
+  UserPlus,
+  Workflow,
+  BookOpen,
+  BarChart3,
+  Send,
+  Palette,
+  type LucideIcon,
+} from 'lucide-react'
+
+/**
+ * Global search registry.
+ *
+ * Two kinds of entries live here:
+ *   - `page`   — plain navigation to a route (or a route + tab, which is how
+ *                we reach a sub-page inside a sub-page).
+ *   - `action` — navigation that additionally *performs* something on arrival,
+ *                e.g. opening the "create listing" modal.
+ *
+ * Actions are expressed as URL search params rather than global state so they
+ * survive a full page load, can be linked/bookmarked, and don't require a
+ * cross-page store. Each destination page reads the param via
+ * `useDeepLinkAction` and clears it once handled.
+ */
+
+export type CommandKind = 'page' | 'action'
+
+export interface CommandItem {
+  id: string
+  /** Primary label shown in the palette. */
+  label: string
+  /** Secondary line — explains what will happen. */
+  description?: string
+  /** Breadcrumb-ish grouping, e.g. "Schedule" or "AI Agent". */
+  group: string
+  icon: LucideIcon
+  kind: CommandKind
+  /** Destination, including any `?action=` / `?tab=` deep-link params. */
+  href: string
+  /** Extra search terms that should match this entry. */
+  keywords?: string[]
+}
+
+/** Query-param name used for "do something on arrival" deep links. */
+export const ACTION_PARAM = 'action'
+/** Query-param name used to select a tab / sub-page on arrival. */
+export const TAB_PARAM = 'tab'
+
+export const COMMANDS: CommandItem[] = [
+  // ---------------------------------------------------------------- Pages
+  { id: 'overview', label: 'Overview', description: 'Dashboard home and KPIs', group: 'Navigation', icon: LayoutDashboard, kind: 'page', href: '/admin', keywords: ['dashboard', 'home', 'stats', 'kpi'] },
+  { id: 'listings', label: 'Listings', description: 'All properties', group: 'Navigation', icon: Building2, kind: 'page', href: '/admin/listings', keywords: ['property', 'properties', 'homes', 'real estate'] },
+  { id: 'viewings', label: 'Viewings', description: 'Appointment records', group: 'Navigation', icon: Eye, kind: 'page', href: '/admin/appointments', keywords: ['appointments', 'tours', 'visits'] },
+  { id: 'schedule', label: 'Schedule', description: 'Calendar of viewings', group: 'Navigation', icon: Calendar, kind: 'page', href: '/admin/calendar', keywords: ['calendar', 'agenda', 'upcoming'] },
+  { id: 'clients', label: 'Clients', description: 'Leads and contacts', group: 'Navigation', icon: Users, kind: 'page', href: '/admin/leads', keywords: ['leads', 'contacts', 'crm', 'buyers'] },
+  { id: 'logs', label: 'Logs', description: 'Chat transcripts and activity', group: 'Navigation', icon: ScrollText, kind: 'page', href: '/admin/logs', keywords: ['history', 'transcripts', 'audit'] },
+  { id: 'whatsapp', label: 'WhatsApp', description: 'Shared WhatsApp inbox', group: 'Navigation', icon: MessageCircle, kind: 'page', href: '/admin/whatsapp', keywords: ['inbox', 'chat', 'messages', 'wa'] },
+  { id: 'flows', label: 'Flows', description: 'Automated WhatsApp journeys', group: 'Navigation', icon: Workflow, kind: 'page', href: '/admin/flows', keywords: ['automation', 'bot', 'chatbot', 'builder'] },
+  { id: 'widget', label: 'Widget', description: 'Website chat widget embed', group: 'Navigation', icon: Code, kind: 'page', href: '/admin/widget', keywords: ['embed', 'snippet', 'script'] },
+  { id: 'website', label: 'Website', description: 'Public site builder', group: 'Navigation', icon: Globe, kind: 'page', href: '/admin/website', keywords: ['site', 'landing', 'pages'] },
+  { id: 'tickets', label: 'Tickets', description: 'Client support requests', group: 'Navigation', icon: MessageSquare, kind: 'page', href: '/admin/tickets', keywords: ['support', 'help', 'requests'] },
+  { id: 'notifications', label: 'Notifications', description: 'Alerts and updates', group: 'Navigation', icon: Bell, kind: 'page', href: '/admin/notifications', keywords: ['alerts', 'unread'] },
+  { id: 'settings', label: 'Settings', description: 'Organization and account', group: 'Navigation', icon: Settings, kind: 'page', href: '/admin/settings', keywords: ['preferences', 'config'] },
+
+  // ------------------------------------------------- Sub-pages (tabs)
+  { id: 'ai-setup', label: 'AI Agent → Setup', description: 'Model, provider, and API key', group: 'AI Agent', icon: Bot, kind: 'page', href: `/admin/agents?${TAB_PARAM}=setup`, keywords: ['model', 'api key', 'provider', 'gemini', 'openai'] },
+  { id: 'ai-playground', label: 'AI Agent → Playground', description: 'Test the assistant live', group: 'AI Agent', icon: Sparkles, kind: 'page', href: `/admin/agents?${TAB_PARAM}=playground`, keywords: ['test', 'try', 'chat', 'sandbox'] },
+  { id: 'ai-knowledge', label: 'AI Agent → Knowledge', description: 'Documents the AI can answer from', group: 'AI Agent', icon: BookOpen, kind: 'page', href: `/admin/agents?${TAB_PARAM}=knowledge`, keywords: ['documents', 'training', 'faq', 'rag'] },
+  { id: 'ai-usage', label: 'AI Agent → Usage', description: 'Token spend and request volume', group: 'AI Agent', icon: BarChart3, kind: 'page', href: `/admin/agents?${TAB_PARAM}=usage`, keywords: ['tokens', 'cost', 'billing', 'quota'] },
+  { id: 'ai-saved', label: 'AI Agent → Saved Agents', description: 'Manage saved agent presets', group: 'AI Agent', icon: Bot, kind: 'page', href: `/admin/agents?${TAB_PARAM}=agents`, keywords: ['presets', 'personas'] },
+
+  { id: 'widget-html', label: 'Widget → HTML embed code', description: 'Copy the plain HTML snippet', group: 'Widget', icon: Code, kind: 'page', href: `/admin/widget?${TAB_PARAM}=html`, keywords: ['script', 'snippet', 'install'] },
+  { id: 'widget-react', label: 'Widget → React embed code', description: 'Copy the React snippet', group: 'Widget', icon: Code, kind: 'page', href: `/admin/widget?${TAB_PARAM}=react` },
+  { id: 'widget-nextjs', label: 'Widget → Next.js embed code', description: 'Copy the Next.js snippet', group: 'Widget', icon: Code, kind: 'page', href: `/admin/widget?${TAB_PARAM}=nextjs` },
+  { id: 'widget-vue', label: 'Widget → Vue embed code', description: 'Copy the Vue snippet', group: 'Widget', icon: Code, kind: 'page', href: `/admin/widget?${TAB_PARAM}=vue` },
+
+  // ----------------------------------------------------------- Actions
+  {
+    id: 'new-listing',
+    label: 'Create new listing',
+    description: 'Opens the new property form',
+    group: 'Actions',
+    icon: Plus,
+    kind: 'action',
+    href: `/admin/listings?${ACTION_PARAM}=new`,
+    keywords: ['add property', 'new property', 'add listing', 'create property'],
+  },
+  {
+    id: 'book-viewing',
+    label: 'Book a viewing',
+    description: 'Opens the new appointment form',
+    group: 'Actions',
+    icon: Calendar,
+    kind: 'action',
+    href: `/admin/calendar?${ACTION_PARAM}=new`,
+    keywords: ['new appointment', 'schedule viewing', 'add appointment', 'book tour'],
+  },
+  {
+    id: 'new-whatsapp-message',
+    label: 'Send a WhatsApp message',
+    description: 'Opens the new conversation composer',
+    group: 'Actions',
+    icon: Send,
+    kind: 'action',
+    href: `/admin/whatsapp?${ACTION_PARAM}=compose`,
+    keywords: ['new chat', 'message contact', 'compose', 'text someone'],
+  },
+  {
+    id: 'whatsapp-settings',
+    label: 'WhatsApp connection settings',
+    description: 'Phone number ID, token, and webhook',
+    group: 'Actions',
+    icon: Settings,
+    kind: 'action',
+    href: `/admin/whatsapp?${ACTION_PARAM}=settings`,
+    keywords: ['meta', 'connect whatsapp', 'access token', 'webhook', 'phone number id'],
+  },
+  {
+    id: 'new-flow',
+    label: 'Create new flow',
+    description: 'Opens the flow template picker',
+    group: 'Actions',
+    icon: Workflow,
+    kind: 'action',
+    href: `/admin/flows?${ACTION_PARAM}=new`,
+    keywords: ['new automation', 'add flow', 'chatbot builder', 'template'],
+  },
+  {
+    id: 'invite-member',
+    label: 'Invite a team member',
+    description: 'Opens the invite dialog in Settings',
+    group: 'Actions',
+    icon: UserPlus,
+    kind: 'action',
+    href: `/admin/settings?${ACTION_PARAM}=invite`,
+    keywords: ['add user', 'add teammate', 'invite', 'team', 'members', 'access'],
+  },
+  {
+    id: 'change-password',
+    label: 'Change my password',
+    description: 'Jumps to the password form in Settings',
+    group: 'Actions',
+    icon: KeyRound,
+    kind: 'action',
+    href: `/admin/settings?${ACTION_PARAM}=password`,
+    keywords: ['reset password', 'security', 'credentials', 'update password'],
+  },
+  {
+    id: 'team-members',
+    label: 'Manage team members',
+    description: 'Roles, removal, and pending invites',
+    group: 'Actions',
+    icon: Users,
+    kind: 'action',
+    href: `/admin/settings?${ACTION_PARAM}=members`,
+    keywords: ['roles', 'permissions', 'staff', 'team'],
+  },
+  {
+    id: 'toggle-theme',
+    label: 'Toggle dark mode',
+    description: 'Switch between light and dark theme',
+    group: 'Actions',
+    icon: Palette,
+    kind: 'action',
+    href: `?${ACTION_PARAM}=toggle-theme`,
+    keywords: ['theme', 'dark', 'light', 'appearance'],
+  },
+  {
+    id: 'view-upcoming',
+    label: 'View upcoming appointments',
+    description: 'Schedule → upcoming list',
+    group: 'Actions',
+    icon: ListChecks,
+    kind: 'action',
+    href: `/admin/calendar?${ACTION_PARAM}=upcoming`,
+    keywords: ['next viewings', 'agenda', 'whats next', 'upcoming'],
+  },
+]
+
+/**
+ * Rank a command against a query.
+ *
+ * Scoring is deliberately simple and predictable: exact label match beats
+ * prefix match beats substring match beats keyword match. Returning `null`
+ * excludes the item entirely.
+ */
+export function scoreCommand(item: CommandItem, rawQuery: string): number | null {
+  const query = rawQuery.trim().toLowerCase()
+  if (!query) return 0
+
+  const label = item.label.toLowerCase()
+  const description = (item.description || '').toLowerCase()
+  const group = item.group.toLowerCase()
+
+  if (label === query) return 100
+  if (label.startsWith(query)) return 90
+  if (label.includes(query)) return 75
+
+  for (const keyword of item.keywords || []) {
+    const k = keyword.toLowerCase()
+    if (k === query) return 85
+    if (k.startsWith(query)) return 70
+    if (k.includes(query)) return 60
+  }
+
+  if (group.includes(query)) return 45
+  if (description.includes(query)) return 40
+
+  // Token-wise fallback: "create listing" should still match
+  // "Create new listing".
+  const tokens = query.split(/\s+/).filter(Boolean)
+  if (tokens.length > 1) {
+    const haystack = `${label} ${description} ${group} ${(item.keywords || []).join(' ')}`
+    if (tokens.every((token) => haystack.includes(token))) return 35
+  }
+
+  return null
+}
+
+export function searchCommands(query: string, limit = 8): CommandItem[] {
+  if (!query.trim()) {
+    // Default view: the most useful actions plus core pages.
+    return [
+      ...COMMANDS.filter((c) => c.kind === 'action').slice(0, 4),
+      ...COMMANDS.filter((c) => c.group === 'Navigation').slice(0, 4),
+    ]
+  }
+
+  return COMMANDS.map((item) => ({ item, score: scoreCommand(item, query) }))
+    .filter((entry): entry is { item: CommandItem; score: number } => entry.score !== null)
+    .sort((a, b) => b.score - a.score || a.item.label.localeCompare(b.item.label))
+    .slice(0, limit)
+    .map((entry) => entry.item)
+}

@@ -300,7 +300,7 @@ export default function AppointmentsPage() {
             value={sortOrder}
             onChange={(e) => setSortOrder(e.target.value as 'asc' | 'desc')}
             className="appearance-none text-[12px] px-3 py-1.5 pr-8 rounded-lg border cursor-pointer"
-            style={{ borderColor: 'var(--border)', color: 'var(--text-2)', background: 'var(--bg-surface)' }}
+            style={{ borderColor: 'hsl(var(--divider))', color: 'var(--text-2)', background: 'var(--bg-surface)' }}
           >
             <option value="desc">Newest First</option>
             <option value="asc">Oldest First</option>
@@ -312,7 +312,7 @@ export default function AppointmentsPage() {
       <div className="card-surface overflow-hidden">
         <table className="w-full">
           <thead>
-            <tr className="border-b" style={{ borderColor: 'var(--border)' }}>
+            <tr className="border-b" style={{ borderColor: 'hsl(var(--divider))' }}>
               <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Lead</th>
               <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Date & Time</th>
               <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Phone</th>
@@ -323,7 +323,7 @@ export default function AppointmentsPage() {
           <tbody>
             {loading ? (
               Array.from({ length: 4 }).map((_, i) => (
-                <tr key={i} className="border-b last:border-0" style={{ borderColor: 'var(--border)' }}>
+                <tr key={i} className="border-b last:border-0" style={{ borderColor: 'hsl(var(--divider))' }}>
                   <td className="px-5 py-3"><div className="w-28 h-4 rounded shimmer-bg" /></td>
                   <td className="px-5 py-3"><div className="w-36 h-4 rounded shimmer-bg" /></td>
                   <td className="px-5 py-3"><div className="w-24 h-4 rounded shimmer-bg" /></td>
@@ -341,7 +341,7 @@ export default function AppointmentsPage() {
               </tr>
             ) : (
               appointments.map((apt) => (
-                <tr key={apt.id} className="border-b last:border-0 hover:bg-[var(--bg-raised)] transition-colors" style={{ borderColor: 'var(--border)' }}>
+                <tr key={apt.id} className="border-b last:border-0 hover:bg-[var(--bg-raised)] transition-colors" style={{ borderColor: 'hsl(var(--divider))' }}>
                   <td className="px-5 py-3">
                     <div>
                       <div className="text-[13px] font-medium" style={{ color: 'var(--text-1)' }}>{apt.lead_name}</div>
@@ -367,7 +367,7 @@ export default function AppointmentsPage() {
                       value={apt.status}
                       onChange={(e) => updateStatus(apt.id, e.target.value)}
                       className="text-[12px] px-2 py-1 rounded-lg border bg-white cursor-pointer"
-                      style={{ borderColor: 'var(--border)', color: 'var(--text-2)' }}
+                      style={{ borderColor: 'hsl(var(--divider))', color: 'var(--text-2)' }}
                     >
                       <option value="pending">Pending</option>
                       <option value="scheduled">Scheduled</option>

@@ -31,6 +31,7 @@ import {
 } from '@/types'
 import { addToast } from '@/lib/toast-store'
 import ListingFormModal from './listing-form-modal'
+import { useDeepLinkAction } from '@/hooks/use-deep-link-action'
 import { cn, formatPrice } from '@/lib/utils'
 
 export default function ListingsPage() {
@@ -94,10 +95,13 @@ export default function ListingsPage() {
     return matchesSearch && matchesStatus && matchesType
   })
 
-  const openCreate = () => {
+  const openCreate = useCallback(() => {
     setEditingListing(null)
     setModalOpen(true)
-  }
+  }, [])
+
+  // Lets global search ("Create new listing") open this modal directly.
+  useDeepLinkAction({ new: openCreate })
 
   const openEdit = (listing: Listing) => {
     setEditingListing(listing)

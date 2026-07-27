@@ -77,6 +77,13 @@ const config: Config = {
       },
       borderColor: {
         DEFAULT: "hsl(var(--border))",
+        hairline: "hsl(var(--divider))",
+      },
+      // List dividers must be softer than structural borders, otherwise every
+      // stacked row reads as a hard rule across the card.
+      divideColor: {
+        DEFAULT: "hsl(var(--divider))",
+        hairline: "hsl(var(--divider))",
       },
       borderRadius: {
         DEFAULT: "8px",
@@ -108,6 +115,7 @@ const config: Config = {
         "fade-up":    "fadeUp 0.35s ease-out both",
         "shimmer":    "shimmer 1.6s linear infinite",
         "pop-in":     "popIn 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275)",
+        "slide-up":   "slideUp 0.25s ease-out both",
       },
       keyframes: {
         wave:   { "0%, 100%": { transform: "scaleY(1)" },   "50%": { transform: "scaleY(2)" } },
@@ -117,6 +125,7 @@ const config: Config = {
         fadeUp: { from: { opacity: "0", transform: "translateY(10px)" }, to: { opacity: "1", transform: "translateY(0)" } },
         shimmer:{ "0%": { backgroundPosition: "-200% 0" }, "100%": { backgroundPosition: "200% 0" } },
         popIn:  { from: { opacity: "0", transform: "scale(0.92)" }, to: { opacity: "1", transform: "scale(1)" } },
+        slideUp:{ from: { opacity: "0", transform: "translateY(12px)" }, to: { opacity: "1", transform: "translateY(0)" } },
       },
       backdropBlur: { xs: "2px" },
       spacing: { "62": "15.5rem", "72": "18rem" },
