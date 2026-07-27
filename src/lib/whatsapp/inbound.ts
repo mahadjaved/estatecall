@@ -25,9 +25,11 @@ import {
   recordMessage,
   reopenConversation,
   setBotStatus,
-  upsertContact,
+  upsertContactDetailed,
 } from './store'
 import { loadAiConfig } from '@/lib/ai/config'
+import { dispatchInboundToFlows, dispatchNewContactToFlows } from '@/lib/flows/engine'
+import type { ParsedInbound } from '@/lib/flows/types'
 import type {
   MessageStatus,
   WebhookMessage,
@@ -42,8 +44,56 @@ export interface ProcessSummary {
   processed: number
   duplicates: number
   replies: number
+  /** Messages consumed by an automation flow instead of the AI. */
+  flowRuns: number
   statuses: number
   errors: string[]
+}
+
+/**
+ * Lift the Meta payload into the normalised shape the flow engine
+ * accepts. Returns null for message types a flow can never act on
+ * (reactions, unsupported kinds) so the engine is never invoked with a
+ * message it would only fall back on.
+ *
+ * A button/list tap becomes an `interactive_reply` carrying the reply
+ * id — that id is what `send_buttons` / `send_list` nodes match on to
+ * decide where the run advances.
+ */
+export function toFlowInbound(message: WebhookMessage, text: string): ParsedInbound | null {
+  if (!message.id) return null
+
+  if (message.type === 'interactive') {
+    const reply = message.interactive?.button_reply || message.interactive?.list_reply
+    if (reply?.id) {
+      return {
+        kind: 'interactive_reply',
+        reply_id: reply.id,
+        reply_title: reply.title || text,
+        wa_message_id: message.id,
+      }
+    }
+  }
+
+  // A quick-reply "button" message carries the payload we set on the
+  // template, which serves the same routing role as an interactive id.
+  if (message.type === 'button') {
+    const payload = message.button?.payload || message.button?.text
+    if (payload) {
+      return {
+        kind: 'interactive_reply',
+        reply_id: payload,
+        reply_title: message.button?.text || payload,
+        wa_message_id: message.id,
+      }
+    }
+  }
+
+  if (message.type === 'text' && text) {
+    return { kind: 'text', text, wa_message_id: message.id }
+  }
+
+  return null
 }
 
 /** Convert any inbound message type into text the AI and the UI can work with. */
@@ -131,7 +181,7 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
   const customerPhone = normalizePhone(message.from)
   const profileName = value.contacts?.find((c) => c.wa_id === message.from)?.profile?.name || null
 
-  const contact = await upsertContact({
+  const { contact, created: contactIsNew } = await upsertContactDetailed({
     businessId: config.business_id,
     phoneNumber: customerPhone,
     name: profileName,
@@ -142,7 +192,14 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
     return
   }
 
+  // Captured before we store this message, so "is this their first
+  // inbound?" isn't invalidated by the row we're about to write.
+  const isFirstInboundMessage = contactIsNew || !contact.last_inbound_at
+
   const { text, aiText, mediaId } = extractContent(message)
+
+  const interactiveReplyId =
+    message.interactive?.button_reply?.id || message.interactive?.list_reply?.id || null
 
   let mediaUrl: string | null = null
   if (mediaId && config.phone_number_id && config.access_token) {
@@ -162,6 +219,7 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
     mediaUrl,
     waMessageId: message.id,
     status: 'delivered',
+    interactiveReplyId,
     timestamp: message.timestamp ? new Date(Number(message.timestamp) * 1000).toISOString() : undefined,
   })
 
@@ -171,6 +229,49 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
   if (contact.status === 'closed') await reopenConversation(contact.id)
 
   summary.processed += 1
+
+  // ------------------------------------------------------------------
+  // Flows run BEFORE the AI auto-reply.
+  //
+  // A flow is an explicit script the business authored; the AI is the
+  // catch-all. If a flow consumed the message — it advanced an existing
+  // run or matched a trigger and started one — the customer has already
+  // been answered, and letting the AI also reply would double-message
+  // them and confuse the script's own state machine.
+  //
+  // `dispatchInboundToFlows` never throws; it reports `consumed: false`
+  // for anything it didn't handle, including a run parked at a wait node
+  // and an `on_unknown_reply: 'ignore'` fallback, both of which
+  // deliberately leave the AI free to answer.
+  // ------------------------------------------------------------------
+  if (contactIsNew) {
+    // Fire-and-forget: a `new_contact` flow shouldn't delay the reply
+    // path, and its own run is independent of this message.
+    void dispatchNewContactToFlows({
+      businessId: config.business_id,
+      contactId: contact.id,
+    })
+  }
+
+  const flowInbound = toFlowInbound(message, text)
+  if (flowInbound) {
+    const flowResult = await dispatchInboundToFlows({
+      businessId: config.business_id,
+      contactId: contact.id,
+      message: flowInbound,
+      isFirstInboundMessage,
+    })
+    if (flowResult.consumed) {
+      summary.flowRuns += 1
+      if (config.phone_number_id && config.access_token && message.id) {
+        void markMessageAsRead(
+          { phoneNumberId: config.phone_number_id, accessToken: config.access_token },
+          message.id
+        )
+      }
+      return
+    }
+  }
 
   // Reactions never warrant a reply.
   if (message.type === 'reaction' || !aiText) return
@@ -230,7 +331,15 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
 
 /** Process a full webhook payload. Safe to call in the background. */
 export async function processWebhookPayload(payload: WebhookPayload): Promise<ProcessSummary> {
-  const summary: ProcessSummary = { received: 0, processed: 0, duplicates: 0, replies: 0, statuses: 0, errors: [] }
+  const summary: ProcessSummary = {
+    received: 0,
+    processed: 0,
+    duplicates: 0,
+    replies: 0,
+    flowRuns: 0,
+    statuses: 0,
+    errors: [],
+  }
 
   for (const entry of payload.entry || []) {
     for (const change of entry.changes || []) {

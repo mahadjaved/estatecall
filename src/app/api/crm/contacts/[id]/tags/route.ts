@@ -2,6 +2,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { getAuthedBusiness } from '@/lib/whatsapp/auth'
+import { requireRole, isDenied } from '@/lib/business/require-role'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 
 export const runtime = 'nodejs'
@@ -20,8 +21,8 @@ async function assertOwned(businessId: string, contactId: string) {
 }
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await getAuthedBusiness()
-  if (!auth) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+  const auth = await requireRole('agent')
+  if (isDenied(auth)) return auth.response
 
   const { id } = await params
   const supabase = await assertOwned(auth.businessId, id)
@@ -53,8 +54,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await getAuthedBusiness()
-  if (!auth) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+  const auth = await requireRole('agent')
+  if (isDenied(auth)) return auth.response
 
   const { id } = await params
   const tagId = request.nextUrl.searchParams.get('tag_id')

@@ -8,11 +8,13 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { getAuthedBusiness } from '@/lib/whatsapp/auth'
+import { requireRole, isDenied } from '@/lib/business/require-role'
 import { ensureConfigRow, getWebhookUrl } from '@/lib/whatsapp/config'
 import { normalizePhone } from '@/lib/whatsapp/graph'
 import { sendAndRecordText, sendAndRecordTemplate, sendAndRecordMedia } from '@/lib/whatsapp/outbound'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
-import { ensureLead, markConversationRead, upsertContact } from '@/lib/whatsapp/store'
+import { ensureLead, markConversationRead, upsertContactDetailed } from '@/lib/whatsapp/store'
+import { dispatchNewContactToFlows } from '@/lib/flows/engine'
 import type { StoredContact } from '@/lib/whatsapp/types'
 import type { OutboundMediaType } from '@/lib/whatsapp/graph'
 
@@ -35,8 +37,8 @@ interface SendBody {
 const MEDIA_TYPES: OutboundMediaType[] = ['image', 'video', 'document', 'audio']
 
 export async function POST(request: NextRequest) {
-  const auth = await getAuthedBusiness()
-  if (!auth) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+  const auth = await requireRole('agent')
+  if (isDenied(auth)) return auth.response
 
   let body: SendBody
   try {
@@ -81,8 +83,17 @@ export async function POST(request: NextRequest) {
   } else if (body.to) {
     const phone = normalizePhone(body.to)
     if (phone.length < 8) return NextResponse.json({ error: 'Invalid phone number' }, { status: 400 })
-    contact = await upsertContact({ businessId: auth.businessId, phoneNumber: phone })
-    if (contact) await ensureLead(auth.businessId, phone)
+    const upserted = await upsertContactDetailed({ businessId: auth.businessId, phoneNumber: phone })
+    contact = upserted.contact
+    if (contact) {
+      await ensureLead(auth.businessId, phone)
+      // An agent starting a thread with a new number creates a contact
+      // just as an inbound message does, so `new_contact` flows fire on
+      // this path too. Fire-and-forget — it must not delay the send.
+      if (upserted.created) {
+        void dispatchNewContactToFlows({ businessId: auth.businessId, contactId: contact.id })
+      }
+    }
   }
 
   if (!contact) return NextResponse.json({ error: 'contactId or to is required' }, { status: 400 })

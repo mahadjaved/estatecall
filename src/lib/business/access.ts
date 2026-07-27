@@ -35,6 +35,40 @@ export async function getAccessibleBusiness(
 ): Promise<AccessibleBusiness | null> {
   if (!supabase || !user?.id) return null
 
+  // Membership first. `business_members` carries an owner row for every
+  // business (backfilled + kept current by the
+  // `businesses_ensure_owner_member` trigger), so this single query
+  // resolves the *real* role — owner, admin, agent, or viewer.
+  //
+  // Ordering by joined_at picks the workspace the user has belonged to
+  // longest, which for an owner is their own business.
+  const { data: memberships } = await supabase
+    .from('business_members')
+    .select(`role, joined_at, businesses(${select})`)
+    .eq('user_id', user.id)
+    .order('joined_at', { ascending: true })
+
+  const rows = (memberships as any[] | null) ?? []
+  if (rows.length > 0) {
+    // Prefer the highest-privileged membership when a user belongs to
+    // several workspaces, so an owner never lands in their viewer-only
+    // workspace by accident.
+    const best = rows
+      .filter((row) => row?.businesses)
+      .sort((a, b) => roleRank(b.role as BusinessRole) - roleRank(a.role as BusinessRole))[0]
+
+    if (best) {
+      const business = Array.isArray(best.businesses) ? best.businesses[0] : best.businesses
+      const normalized = normalizeBusiness(
+        business,
+        (isBusinessRole(best.role) ? best.role : 'viewer') as BusinessRole
+      )
+      if (normalized) return normalized
+    }
+  }
+
+  // Fallback for a deployment where add_team_access.sql has not been
+  // applied yet (no membership rows at all): the legacy owner lookup.
   const { data: owned } = await supabase
     .from('businesses')
     .select(select)
@@ -43,32 +77,85 @@ export async function getAccessibleBusiness(
     .limit(1)
     .maybeSingle()
 
-  const owner = normalizeBusiness(owned, 'owner')
-  if (owner) return owner
-
-  const { data: member } = await supabase
-    .from('business_members')
-    .select(`role, businesses(${select})`)
-    .eq('user_id', user.id)
-    .order('joined_at', { ascending: true })
-    .limit(1)
-    .maybeSingle()
-
-  const business = Array.isArray((member as any)?.businesses)
-    ? (member as any).businesses[0]
-    : (member as any)?.businesses
-
-  return normalizeBusiness(business, ((member as any)?.role || 'viewer') as BusinessRole)
+  return normalizeBusiness(owned, 'owner')
 }
 
+// ============================================================
+// Role hierarchy
+//
+// Mirrors `public.business_role_rank()` in add_team_access.sql — the
+// same CASE expression `is_business_member(business_id, min_role)`
+// uses. Server-side TypeScript guards and database-side RLS therefore
+// speak the same language, and a role-policy change is a one-file
+// diff on each side.
+// ============================================================
+
+/** Every valid role, lowest privilege first. */
+export const BUSINESS_ROLES: readonly BusinessRole[] = ['viewer', 'agent', 'admin', 'owner'] as const
+
+/** Numeric rank. Higher = more privileged. Mirrors the SQL CASE. */
+export function roleRank(role: BusinessRole | null | undefined): number {
+  switch (role) {
+    case 'owner':
+      return 4
+    case 'admin':
+      return 3
+    case 'agent':
+      return 2
+    case 'viewer':
+      return 1
+    default:
+      return 0
+  }
+}
+
+/** True iff `role` is at least as privileged as `min`. */
+export function hasMinRole(role: BusinessRole | null | undefined, min: BusinessRole): boolean {
+  return roleRank(role) >= roleRank(min)
+}
+
+/** Type-narrow an unknown value into a valid role. */
+export function isBusinessRole(value: unknown): value is BusinessRole {
+  return typeof value === 'string' && (BUSINESS_ROLES as readonly string[]).includes(value)
+}
+
+// ============================================================
+// Capability predicates
+//
+// Every UI gate and API route guard calls one of these rather than
+// comparing role strings inline, so adding a capability is one new
+// predicate plus one call-site change per consumer.
+// ============================================================
+
+/** Owner / admin: invite, remove, change roles. */
 export function canManageTeam(role: BusinessRole | null | undefined) {
-  return role === 'owner' || role === 'admin'
+  return hasMinRole(role, 'admin')
 }
 
+/** Owner / admin: edit business-wide settings (WhatsApp config, AI config,
+ *  website, widget, business profile). Excludes per-user settings. */
 export function canEditBusiness(role: BusinessRole | null | undefined) {
-  return role === 'owner' || role === 'admin'
+  return hasMinRole(role, 'admin')
 }
 
+/** Owner / admin / agent: write operational data — send messages, create
+ *  contacts and tickets, edit flows. Viewers are read-only. */
 export function canEditOperationalData(role: BusinessRole | null | undefined) {
-  return role === 'owner' || role === 'admin' || role === 'agent'
+  return hasMinRole(role, 'agent')
+}
+
+/** Viewer: read-only everywhere. A positive predicate so UI gates read
+ *  naturally without inverting `canEditOperationalData`. */
+export function isReadOnly(role: BusinessRole | null | undefined) {
+  return role === 'viewer'
+}
+
+/** Owner only: hand the workspace to another member. */
+export function canTransferOwnership(role: BusinessRole | null | undefined) {
+  return role === 'owner'
+}
+
+/** Owner only: irreversible destructive operations on the workspace. */
+export function canDeleteBusiness(role: BusinessRole | null | undefined) {
+  return role === 'owner'
 }

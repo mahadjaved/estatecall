@@ -11,6 +11,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { getAuthedBusiness } from '@/lib/whatsapp/auth'
+import { requireRole, isDenied } from '@/lib/business/require-role'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 import { canEditOperationalData } from '@/lib/business/access'
 
@@ -57,8 +58,8 @@ function sanitizeFilename(name: string) {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = await getAuthedBusiness()
-  if (!auth) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+  const auth = await requireRole('agent')
+  if (isDenied(auth)) return auth.response
   if (!canEditOperationalData(auth.role)) {
     return NextResponse.json({ error: 'Your role cannot send attachments' }, { status: 403 })
   }

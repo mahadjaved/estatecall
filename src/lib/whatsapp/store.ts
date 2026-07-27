@@ -16,10 +16,28 @@ export interface UpsertContactInput {
   name?: string | null
 }
 
-/** Find-or-create the contact, keeping the WhatsApp profile name fresh. */
-export async function upsertContact({ businessId, phoneNumber, name }: UpsertContactInput): Promise<StoredContact | null> {
+export interface UpsertContactResult {
+  contact: StoredContact | null
+  /**
+   * True only when this call inserted the row. Flows with a
+   * `new_contact` trigger fire on this edge, so it must not be true for
+   * the find half of find-or-create, nor for the row we re-read after
+   * losing an insert race to a concurrent webhook delivery.
+   */
+  created: boolean
+}
+
+/**
+ * Find-or-create the contact, keeping the WhatsApp profile name fresh,
+ * and report whether the row was newly inserted.
+ */
+export async function upsertContactDetailed({
+  businessId,
+  phoneNumber,
+  name,
+}: UpsertContactInput): Promise<UpsertContactResult> {
   const supabase = createServiceClient()
-  if (!supabase) return null
+  if (!supabase) return { contact: null, created: false }
 
   const phone = normalizePhone(phoneNumber)
 
@@ -40,9 +58,9 @@ export async function upsertContact({ businessId, phoneNumber, name }: UpsertCon
         .eq('id', contact.id)
         .select('*')
         .single()
-      return (updated as StoredContact) || contact
+      return { contact: (updated as StoredContact) || contact, created: false }
     }
-    return contact
+    return { contact, created: false }
   }
 
   const { data: created, error } = await supabase
@@ -52,7 +70,9 @@ export async function upsertContact({ businessId, phoneNumber, name }: UpsertCon
     .single()
 
   if (error) {
-    // Lost a race with a concurrent webhook delivery — re-read.
+    // Lost a race with a concurrent webhook delivery — re-read. The row
+    // exists but *we* didn't create it, so `created` stays false and the
+    // new_contact flow trigger fires exactly once.
     const { data: raced } = await supabase
       .from('contacts')
       .select('*')
@@ -60,12 +80,19 @@ export async function upsertContact({ businessId, phoneNumber, name }: UpsertCon
       .eq('phone_number', phone)
       .limit(1)
       .maybeSingle()
-    if (raced) return raced as StoredContact
+    if (raced) return { contact: raced as StoredContact, created: false }
     console.error('[whatsapp] failed to upsert contact:', error.message)
-    return null
+    return { contact: null, created: false }
   }
 
-  return created as StoredContact
+  return { contact: created as StoredContact, created: true }
+}
+
+/** Find-or-create the contact. Thin wrapper for callers that don't care
+ *  whether the row is new. */
+export async function upsertContact(input: UpsertContactInput): Promise<StoredContact | null> {
+  const { contact } = await upsertContactDetailed(input)
+  return contact
 }
 
 export interface RecordMessageInput {
@@ -78,6 +105,9 @@ export interface RecordMessageInput {
   waMessageId?: string | null
   status?: MessageStatus
   errorMessage?: string | null
+  /** Reply id of the button / list row the customer tapped, if any.
+   *  Lets flow runs and reporting query taps without re-parsing text. */
+  interactiveReplyId?: string | null
   timestamp?: string
 }
 
@@ -100,6 +130,7 @@ export async function recordMessage(input: RecordMessageInput): Promise<StoredMe
     wa_message_id: input.waMessageId ?? null,
     status: input.status || 'sent',
     error_message: input.errorMessage ?? null,
+    interactive_reply_id: input.interactiveReplyId ?? null,
     ...(input.timestamp ? { timestamp: input.timestamp } : {}),
   }
 
