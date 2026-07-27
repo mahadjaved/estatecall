@@ -3,14 +3,17 @@
  *
  * Ported from wacrm's `src/lib/flows/types.ts`, with the node set
  * widened to absorb the step types that live in wacrm's separate
- * Automations feature (`wait`, `webhook`, `send_template`) and
- * `create_deal` replaced by `create_ticket` (we have tickets, not a
- * deals pipeline).
+ * Automations feature (`webhook`, `send_template`) and `create_deal`
+ * replaced by `create_ticket` (we have tickets, not a deals pipeline).
+ *
+ * Every node here runs synchronously off an inbound message: there is
+ * no timer, no background tick, and therefore no `wait` node and no
+ * `schedule` trigger.
  *
  * These mirror the Supabase schema in
  * `supabase/migrations/add_flows.sql` (`flows`, `flow_nodes`,
- * `flow_runs`, `flow_run_events`, `flow_pending_runs`) plus the
- * discriminated unions the engine typechecks node configs against.
+ * `flow_runs`, `flow_run_events`) plus the discriminated unions the
+ * engine typechecks node configs against.
  *
  * Schema invariants enforced here that the DB CHECK constraints don't:
  *   - Each node_type maps to exactly one config shape. Adding a node
@@ -165,16 +168,6 @@ export interface SetTagNodeConfig {
 }
 
 /**
- * Suspends the run for a fixed delay. Enqueues a `flow_pending_runs`
- * row; `/api/flows/cron` resumes from `next_node_key` when due.
- */
-export interface WaitNodeConfig {
-  amount: number
-  unit: 'minutes' | 'hours' | 'days'
-  next_node_key: string
-}
-
-/**
  * POSTs to an external URL. The destination is author-controlled and
  * the request is made by our server, so the engine runs an SSRF guard
  * before dialling.
@@ -222,7 +215,6 @@ export type FlowNodeConfig =
   | { node_type: 'collect_input'; config: CollectInputNodeConfig }
   | { node_type: 'condition'; config: ConditionNodeConfig }
   | { node_type: 'set_tag'; config: SetTagNodeConfig }
-  | { node_type: 'wait'; config: WaitNodeConfig }
   | { node_type: 'webhook'; config: WebhookNodeConfig }
   | { node_type: 'create_ticket'; config: CreateTicketNodeConfig }
   | { node_type: 'handoff'; config: HandoffNodeConfig }
@@ -241,7 +233,6 @@ export const FLOW_NODE_TYPES: readonly FlowNodeType[] = [
   'collect_input',
   'condition',
   'set_tag',
-  'wait',
   'webhook',
   'create_ticket',
   'handoff',
@@ -268,31 +259,11 @@ export type InboundMessageTriggerConfig = Record<string, never>
 /** Fires when a contact row is created (inbound WhatsApp or CRM). */
 export type NewContactTriggerConfig = Record<string, never>
 
-/**
- * Fires on a wall-clock schedule, evaluated by `/api/flows/cron`.
- * `flows.next_run_at` holds the next due time.
- */
-export interface ScheduleTriggerConfig {
-  /** Repeat cadence. */
-  frequency: 'hourly' | 'daily' | 'weekly'
-  /** "HH:mm" in UTC. Ignored for `hourly`. */
-  time_of_day?: string
-  /** 0 = Sunday … 6 = Saturday. Used by `weekly` only. */
-  day_of_week?: number
-  /**
-   * Which contacts the scheduled run targets. `tagged` requires
-   * `tag_id`; `all` fans out across every contact of the workspace.
-   */
-  audience?: 'all' | 'tagged'
-  tag_id?: string
-}
-
 export type FlowTriggerType =
   | 'keyword'
   | 'first_inbound_message'
   | 'inbound_message'
   | 'new_contact'
-  | 'schedule'
   | 'manual'
 
 /** Every trigger, in the order the trigger picker lists them. */
@@ -301,7 +272,6 @@ export const FLOW_TRIGGER_TYPES: readonly FlowTriggerType[] = [
   'first_inbound_message',
   'keyword',
   'new_contact',
-  'schedule',
   'manual',
 ] as const
 
@@ -326,7 +296,6 @@ export interface FlowRow {
   fallback_policy: FlowFallbackPolicy
   execution_count: number
   last_executed_at: string | null
-  next_run_at: string | null
   created_at: string
   updated_at: string
 }
@@ -346,6 +315,11 @@ export type FlowRunStatus =
   | 'active'
   | 'completed'
   | 'handed_off'
+  /**
+   * Legacy. Nothing writes this any more — it was produced by the
+   * cron-driven idle-run sweep, which has been removed. Kept in the
+   * union so historical rows still typecheck in the run-history UI.
+   */
   | 'timed_out'
   | 'failed'
 
@@ -366,6 +340,12 @@ export interface FlowRunRow {
   end_reason: string | null
 }
 
+/**
+ * `waiting` and `timeout` are legacy: they were emitted by the `wait`
+ * node and the cron idle-run sweep respectively, both removed. Nothing
+ * writes them any more, but historical `flow_run_events` rows still
+ * carry them, so the run-history UI must keep rendering them.
+ */
 export type FlowRunEventType =
   | 'started'
   | 'node_entered'
@@ -396,8 +376,6 @@ export interface FlowFallbackPolicy {
   on_unknown_reply: 'reprompt' | 'handoff' | 'ignore'
   /** Reprompts allowed before `on_exhaust` applies. */
   max_reprompts: number
-  /** Stale-run sweep cutoff, in hours. */
-  on_timeout_hours: number
   /** What happens once max_reprompts is hit. */
   on_exhaust: 'handoff' | 'end'
 }
@@ -405,7 +383,6 @@ export interface FlowFallbackPolicy {
 export const DEFAULT_FALLBACK_POLICY: FlowFallbackPolicy = {
   on_unknown_reply: 'reprompt',
   max_reprompts: 2,
-  on_timeout_hours: 24,
   on_exhaust: 'handoff',
 }
 
@@ -449,7 +426,6 @@ export type DispatchOutcome =
   | 'started'
   | 'completed'
   | 'handed_off'
-  | 'waiting'
   | 'fallback_fired'
   | 'duplicate_inbound_ignored'
   | 'no_match'

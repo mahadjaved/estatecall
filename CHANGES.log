@@ -35,3 +35,120 @@
     new columns are not yet migrated
   - Migration: supabase/migrations/add_website_luxury_fields.sql (hero_image_url, stats, social columns;
     new defaults; template + stock-color upgrades)
+[2026-07-27 00:00:00] Removed the cron feature from Flows entirely. The flow engine is now
+  fully event-driven — every advance happens on the inbound-message path — so there is no
+  timer, no background worker, and no scheduling secret to configure.
+
+  Removed (all three were driven by the periodic tick):
+    - /api/flows/cron route + the vercel.json cron entry (vercel.json held only the cron
+      block, so the file is gone)
+    - `wait` node — parked a run in flow_pending_runs until a tick resumed it
+    - `schedule` trigger — fanned a flow out to contacts when flows.next_run_at came due
+    - idle-run sweep + its `on_timeout_hours` fallback setting
+
+  Kept intact — every other automation option still works:
+    - Triggers: keyword, first_inbound_message, inbound_message, new_contact, manual
+    - Nodes: start, send_message, send_buttons, send_list, send_media, send_template,
+      collect_input, condition, set_tag, webhook, create_ticket, handoff, end
+    - Fallback policy: on_unknown_reply, max_reprompts, on_exhaust
+
+  Files modified:
+    - src/lib/flows/types.ts (dropped WaitNodeConfig, ScheduleTriggerConfig, the 'wait' and
+      'schedule' union members, FlowRow.next_run_at, policy.on_timeout_hours, the 'waiting'
+      DispatchOutcome; kept legacy 'timed_out'/'waiting'/'timeout' so historical rows typecheck)
+    - src/lib/flows/engine.ts (removed the wait node case, the wait branch in
+      handleReplyForActiveRun, waitMs(), nextScheduleRunAt(), resumePendingRun(),
+      sweepTimedOutRuns(), runDueScheduledFlows())
+    - src/lib/flows/node-meta.ts, edges.ts, validate.ts (dropped wait/schedule metadata,
+      the single-out edge entry, and the wait + schedule validators)
+    - src/lib/flows/fallback.ts (dropped on_timeout_hours resolution)
+    - src/lib/flows/templates.ts (lead_nurture no longer waits a day; welcome -> check_in)
+    - src/components/flows/node-config-form.tsx (removed the Wait form)
+    - src/components/flows/flow-builder.tsx (removed the Schedule trigger panel and the
+      "Abandon a silent run after (hours)" field)
+    - src/app/api/flows/[id]/activate/route.ts (no longer stamps next_run_at)
+    - src/app/(dashboard)/admin/flows/[id]/runs/page.tsx (comment: timed_out is legacy)
+    - supabase/migrations/add_flows.sql (fresh installs: no flow_pending_runs table, no
+      next_run_at column, tightened CHECKs, updated fallback_policy default)
+    - docs/wacrm-port-inventory.md
+
+  Migration for already-deployed databases:
+    supabase/migrations/remove_flows_cron.sql — drops flow_pending_runs and
+    flows.next_run_at, tightens the trigger_type/node_type CHECKs, and MIGRATES existing
+    rows rather than breaking them: saved `wait` nodes are spliced out (every edge pointing
+    at one — single-out, condition branches, button rows, list rows — is repointed at the
+    wait node's target, and chains of consecutive waits collapse), runs parked on a wait
+    node move forward, and `schedule` flows become `manual` drafts. Historical
+    'timed_out' runs and 'waiting'/'timeout' events are preserved for the run-history UI.
+    Idempotent.
+
+  Verified: tsc --noEmit clean; full `next build` succeeds and /api/flows/cron no longer
+  appears in the route manifest; both migrations executed against a real Postgres (PGlite)
+  — 26 assertions on the upgrade path (edge rewiring, chain collapse, CHECK tightening,
+  idempotency) and 12 on a fresh install, all passing.
+[2026-07-27 00:30:00] Fixed two bugs in supabase/migrations/remove_flows_cron.sql found when a
+  user ran it against a live database.
+
+  1. ERROR 42703: column f.entry_node_key does not exist.
+     The user's database names the flow entry-pointer column `entry_node_id` (the upstream
+     wacrm name) rather than `entry_node_key` (this repo's add_flows.sql). The migration now
+     detects which of the two columns exists and updates whichever it finds via a dynamic
+     EXECUTE; a flows table with neither is skipped with a NOTICE instead of erroring.
+
+     NOTE: the application code (engine.ts, api/flows/*, the builder) reads/writes
+     entry_node_key exclusively, so a database using entry_node_id is already out of sync
+     with the app independently of the cron removal. Documented in the port inventory.
+
+  2. Dangling entry/run pointers when waits were chained (found by expanded testing, not
+     reported). Edges inside node configs collapse correctly because that rewiring runs in a
+     repeat-until-stable loop, but flows' entry pointer and flow_runs.current_node_key were
+     updated once, outside the loop. For a chain w1 -> w2 -> real, a single hop left the
+     pointer on w2, which was then deleted — leaving the pointer referencing a missing node
+     and silently breaking the flow. Both pointers now resolve to the FINAL non-wait target
+     via a recursive CTE (_wait_resolution), depth-bounded at 50 so a self-referencing wait
+     or a cycle of waits terminates rather than looping forever.
+
+  Verified against real Postgres (PGlite): 37 assertions across BOTH schema shapes
+  (entry_node_key and entry_node_id) covering entry-was-a-wait, entry-was-a-wait-chain,
+  mid-graph splicing, button/list/condition edges, parked runs, CHECK tightening and
+  idempotency; plus edge cases — self-referencing wait, a 2-cycle of waits (terminates in
+  ~39ms), a wait with an empty target, and a fresh install.
+[2026-07-27 01:15:00] Added Flows schema reconciliation, after the entry_node_id error revealed
+  the deployed database was provisioned from wacrm's schema rather than this repo's
+  add_flows.sql.
+
+  New files:
+    - supabase/migrations/check_flows_schema.sql — READ-ONLY diagnostic. Prints a
+      column-by-column verdict (OK / MISSING / RENAME / EXTRA) for flows, flow_nodes,
+      flow_runs, flow_run_events, the cron leftovers, the RPC and the CHECK constraints.
+      Changes nothing; run it first to see the drift.
+    - supabase/migrations/reconcile_flows_schema.sql — converges a drifted schema onto what
+      the app expects: renames entry_node_id -> entry_node_key and account_id -> business_id
+      (flows + flow_runs), adds every missing column the app reads, relaxes wacrm's NOT NULL
+      conversation_id (unused here), drops the cron leftovers, resets all four CHECK
+      constraints after migrating offending rows (unsupported wacrm node types such as
+      create_deal / assign_conversation become a no-op `end`; unsupported triggers become
+      manual drafts), recreates increment_flow_execution_count, retires duplicate active runs
+      so the one-active-run-per-contact unique index can be created, and re-asserts indexes,
+      the updated_at trigger and RLS. Idempotent, and it repeats the cron cleanup so running
+      it alone is sufficient.
+
+  Also fixed in remove_flows_cron.sql: ADD CONSTRAINT aborts if any existing row violates it,
+  so on a wacrm-shaped database (create_deal, assign_conversation nodes) the whole migration
+  failed with "check constraint flow_nodes_node_type_check is violated by some row". Those
+  rows aren't that file's business, so each CHECK is now added only when the data already
+  satisfies it, otherwise skipped with a NOTICE pointing at reconcile_flows_schema.sql.
+  Verified the constraint is still applied when the data IS clean, so nothing is weakened.
+
+  Verified against real Postgres (PGlite), 39 assertions over four scenarios:
+    A. a genuinely wacrm-shaped DB (account_id, entry_node_id, NOT NULL conversation_id,
+       wacrm-only node types, a schedule trigger, a wait chain as the entry node, two
+       conflicting active runs, no RPC) -> both migrations, each run twice. Confirms the
+       renames, the added columns, wait/schedule retirement, duplicate-run cleanup, the
+       working RPC, and that the exact INSERT/SELECT shapes engine.ts and api/flows/route.ts
+       issue all succeed afterwards.
+    B. an already-correct DB -> reconcile is a no-op that preserves flows, nodes and triggers.
+    C. reconcile alone, without remove_flows_cron -> still converges.
+    D. the diagnostic returns rows, changes nothing, and flags both renames.
+  Plus a regression run of the original upgrade path on both column names. tsc clean;
+  next build compiles successfully.

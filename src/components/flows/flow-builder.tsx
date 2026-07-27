@@ -311,70 +311,6 @@ function TriggerPanel() {
             />
           </>
         )}
-
-        {state.trigger_type === 'schedule' && (
-          <>
-            <SelectField
-              label="Frequency"
-              value={(String(cfg.frequency ?? 'daily')) as 'hourly' | 'daily' | 'weekly'}
-              onChange={(v) => set({ frequency: v })}
-              options={[
-                { value: 'hourly', label: 'Every hour' },
-                { value: 'daily', label: 'Every day' },
-                { value: 'weekly', label: 'Every week' },
-              ]}
-              error={err('frequency')}
-              disabled={!canEdit}
-            />
-            {cfg.frequency !== 'hourly' && (
-              <TextField
-                label="Time (UTC)"
-                value={String(cfg.time_of_day ?? '09:00')}
-                onChange={(v) => set({ time_of_day: v })}
-                placeholder="09:00"
-                error={err('time_of_day')}
-                disabled={!canEdit}
-              />
-            )}
-            {cfg.frequency === 'weekly' && (
-              <SelectField
-                label="Day"
-                value={String(cfg.day_of_week ?? 1)}
-                onChange={(v) => set({ day_of_week: Number(v) })}
-                options={[
-                  { value: '0', label: 'Sunday' },
-                  { value: '1', label: 'Monday' },
-                  { value: '2', label: 'Tuesday' },
-                  { value: '3', label: 'Wednesday' },
-                  { value: '4', label: 'Thursday' },
-                  { value: '5', label: 'Friday' },
-                  { value: '6', label: 'Saturday' },
-                ]}
-                error={err('day_of_week')}
-                disabled={!canEdit}
-              />
-            )}
-            <SelectField
-              label="Send to"
-              value={(String(cfg.audience ?? 'all')) as 'all' | 'tagged'}
-              onChange={(v) => set({ audience: v })}
-              options={[
-                { value: 'all', label: 'Every contact' },
-                { value: 'tagged', label: 'Contacts with a tag' },
-              ]}
-              disabled={!canEdit}
-            />
-            {cfg.audience === 'tagged' && (
-              <TextField
-                label="Tag id"
-                value={String(cfg.tag_id ?? '')}
-                onChange={(v) => set({ tag_id: v })}
-                error={err('tag_id')}
-                disabled={!canEdit}
-              />
-            )}
-          </>
-        )}
       </div>
     </section>
   )
@@ -419,12 +355,6 @@ function FallbackPanel() {
             { value: 'end', label: 'End the flow' },
           ]}
           disabled={!canEdit || policy.on_unknown_reply !== 'reprompt'}
-        />
-        <NumberField
-          label="Abandon a silent run after (hours)"
-          value={policy.on_timeout_hours}
-          onChange={(v) => set({ on_timeout_hours: v })}
-          disabled={!canEdit}
         />
       </div>
     </section>

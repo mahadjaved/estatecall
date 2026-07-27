@@ -14,8 +14,6 @@
 
 import {
   Bot,
-  CalendarClock,
-  Clock,
   FileText,
   Flag,
   GitFork,
@@ -130,14 +128,6 @@ export const NODE_META: Record<FlowNodeType, NodeMeta> = {
     color: 'text-pink-500',
     tint: 'bg-pink-500/10 border-pink-500/30',
   },
-  wait: {
-    label: 'Wait',
-    icon: Clock,
-    blurb: 'Pauses the flow for a delay',
-    category: 'logic',
-    color: 'text-amber-500',
-    tint: 'bg-amber-500/10 border-amber-500/30',
-  },
   webhook: {
     label: 'Webhook',
     icon: Webhook,
@@ -204,12 +194,6 @@ export const TRIGGER_META: Record<FlowTriggerType, TriggerMeta> = {
     icon: UserPlus,
     blurb: 'Runs when a contact is created',
     pillClass: 'border-primary/30 bg-primary/10 text-primary',
-  },
-  schedule: {
-    label: 'Schedule',
-    icon: CalendarClock,
-    blurb: 'Runs on a recurring schedule',
-    pillClass: 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300',
   },
   manual: {
     label: 'Manual',
@@ -305,8 +289,6 @@ export function defaultConfigFor(type: FlowNodeType): Record<string, unknown> {
       }
     case 'set_tag':
       return { mode: 'add', tag_id: '', next_node_key: '' }
-    case 'wait':
-      return { amount: 1, unit: 'hours', next_node_key: '' }
     case 'webhook':
       return { url: '', headers: {}, body_template: '', save_response_as: '', next_node_key: '' }
     case 'create_ticket':
@@ -372,8 +354,6 @@ export function summarizeNode(nodeType: FlowNodeType, config: Record<string, unk
       return `${str(c.subject) || 'subject'} ${str(c.operator) || ''} ${truncate(str(c.value), 24)}`.trim()
     case 'set_tag':
       return `${c.mode === 'remove' ? 'Remove' : 'Add'} tag`
-    case 'wait':
-      return `Wait ${c.amount ?? '?'} ${str(c.unit) || 'hours'}`
     case 'webhook':
       return truncate(str(c.url)) || 'No URL yet'
     case 'create_ticket':

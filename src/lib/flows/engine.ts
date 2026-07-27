@@ -1,22 +1,24 @@
 /**
  * Flow runner.
  *
- * Ported from wacrm's `src/lib/flows/engine.ts`, with the node types
- * from their Automations engine (`wait`, `webhook`) folded in and
- * `create_deal` swapped for `create_ticket`.
+ * Ported from wacrm's `src/lib/flows/engine.ts`, with the `webhook`
+ * node type from their Automations engine folded in and `create_deal`
+ * swapped for `create_ticket`.
  *
  * The runner walks a customer through a DB-stored node graph,
- * suspending only at nodes that need customer input or a timer. Each
- * tap, text reply, or cron tick wakes it back up.
+ * suspending only at nodes that need customer input. Each tap or text
+ * reply wakes it back up.
+ *
+ * The engine is entirely event-driven: every advance happens on the
+ * inbound-message path, so there is no timer, no background tick and
+ * no cron dependency.
  *
  * Entry points:
  *   - `dispatchInboundToFlows()`   — the WhatsApp webhook, per inbound
  *     message. Reports back whether it consumed the message so the
  *     webhook knows whether the AI auto-reply should also run.
- *   - `startFlowForContact()`      — manual runs, `new_contact`
- *     triggers, and scheduled fan-out.
- *   - `resumePendingRun()`         — the cron endpoint, for wait steps.
- *   - `sweepTimedOutRuns()`        — the cron endpoint, for stale runs.
+ *   - `startFlowForContact()`      — manual runs and `new_contact`
+ *     triggers.
  *
  * What lives where:
  *   - Pure decision logic (which button matched, where to advance,
@@ -70,7 +72,6 @@ import {
   type SendTemplateNodeConfig,
   type SetTagNodeConfig,
   type StartNodeConfig,
-  type WaitNodeConfig,
   type WebhookNodeConfig,
 } from './types'
 
@@ -230,53 +231,6 @@ export function isWithinTimeWindow(window: string, now = new Date()): boolean {
   const f = parse(from)
   const t = parse(to)
   return f <= t ? mins >= f && mins < t : mins >= f || mins < t
-}
-
-/** Milliseconds a wait node parks the run for. Minimum one second. */
-export function waitMs(cfg: WaitNodeConfig): number {
-  const unitMs = cfg.unit === 'days' ? 86_400_000 : cfg.unit === 'hours' ? 3_600_000 : 60_000
-  const amount = typeof cfg.amount === 'number' && Number.isFinite(cfg.amount) ? cfg.amount : 0
-  return Math.max(1_000, amount * unitMs)
-}
-
-/**
- * Next due time for a schedule trigger, relative to `from`. Returns
- * null for a malformed config so the cron skips the flow instead of
- * spinning on it.
- */
-export function nextScheduleRunAt(
-  cfg: { frequency?: string; time_of_day?: string; day_of_week?: number },
-  from = new Date()
-): Date | null {
-  const [hh, mm] = (cfg.time_of_day || '09:00').split(':').map(Number)
-  const hour = Number.isFinite(hh) ? Math.min(Math.max(hh, 0), 23) : 9
-  const minute = Number.isFinite(mm) ? Math.min(Math.max(mm, 0), 59) : 0
-
-  if (cfg.frequency === 'hourly') {
-    const next = new Date(from)
-    next.setUTCMinutes(minute, 0, 0)
-    if (next <= from) next.setUTCHours(next.getUTCHours() + 1)
-    return next
-  }
-
-  if (cfg.frequency === 'daily') {
-    const next = new Date(from)
-    next.setUTCHours(hour, minute, 0, 0)
-    if (next <= from) next.setUTCDate(next.getUTCDate() + 1)
-    return next
-  }
-
-  if (cfg.frequency === 'weekly') {
-    const target = Number.isFinite(cfg.day_of_week) ? Number(cfg.day_of_week) % 7 : 1
-    const next = new Date(from)
-    next.setUTCHours(hour, minute, 0, 0)
-    const delta = (target - next.getUTCDay() + 7) % 7
-    next.setUTCDate(next.getUTCDate() + delta)
-    if (next <= from) next.setUTCDate(next.getUTCDate() + 7)
-    return next
-  }
-
-  return null
 }
 
 // ============================================================
@@ -725,12 +679,12 @@ async function executeCreateTicket(
 // The synchronous advance loop
 //
 // Walks auto-advancing nodes until it hits one that suspends
-// (send_buttons / send_list / collect_input / wait) or terminates
+// (send_buttons / send_list / collect_input) or terminates
 // (handoff / end). Each suspending node persists the new
 // current_node_key before returning.
 // ============================================================
 
-type AdvanceOutcome = 'advanced' | 'completed' | 'handed_off' | 'waiting'
+type AdvanceOutcome = 'advanced' | 'completed' | 'handed_off'
 
 async function advanceFromNodeKey(
   client: Db,
@@ -895,35 +849,6 @@ async function advanceFromNodeKey(
         }
         currentKey = cfg.next_node_key
         continue
-      }
-
-      case 'wait': {
-        const cfg = node.config as unknown as WaitNodeConfig
-        if (!cfg.next_node_key) {
-          return failNode(client, run, node.node_key, 'wait_missing_next', new Error('no next node'))
-        }
-        // Park the run: enqueue for the cron and stop this pass. The run
-        // stays `active` so a customer reply mid-wait still reaches
-        // handleReplyForActiveRun.
-        const runAt = new Date(Date.now() + waitMs(cfg)).toISOString()
-        const { error } = await client.from('flow_pending_runs').insert({
-          flow_run_id: run.id,
-          flow_id: run.flow_id,
-          business_id: run.business_id,
-          resume_node_key: cfg.next_node_key,
-          run_at: runAt,
-          status: 'pending',
-        })
-        if (error) {
-          return failNode(client, run, node.node_key, 'wait_enqueue_failed', new Error(error.message))
-        }
-        await logEvent(client, run.id, 'waiting', node.node_key, {
-          resume_at: runAt,
-          amount: cfg.amount,
-          unit: cfg.unit,
-        })
-        await advanceCurrentNodeKey(client, run.id, run.current_node_key, node.node_key)
-        return { outcome: 'waiting' }
       }
 
       case 'collect_input': {
@@ -1124,13 +1049,6 @@ async function handleReplyForActiveRun(
     return { consumed: true, flow_run_id: run.id, outcome: 'no_match' }
   }
 
-  // A run parked at a wait node keeps waiting: the customer messaging
-  // mid-delay shouldn't skip the timer. Report not-consumed so the AI
-  // auto-reply can answer them in the meantime.
-  if (currentNode.node_type === 'wait') {
-    return { consumed: false, flow_run_id: run.id, outcome: 'waiting' }
-  }
-
   // Two ways a reply advances a run:
   //   1. An interactive tap on a send_buttons / send_list node.
   //   2. A text reply on a collect_input node — captured into vars.
@@ -1295,7 +1213,7 @@ async function startRun(
 
 /**
  * Start a flow for one contact outside the inbound path — used by the
- * "Run now" button, the `new_contact` trigger, and scheduled fan-out.
+ * "Run now" button and the `new_contact` trigger.
  */
 export async function startFlowForContact(args: {
   flowId: string
@@ -1361,168 +1279,4 @@ export async function dispatchNewContactToFlows(args: {
   } catch (err) {
     console.error('[flows] dispatchNewContactToFlows:', errText(err))
   }
-}
-
-/**
- * Resume a run parked at a wait node. Called by the cron endpoint after
- * it claims a due `flow_pending_runs` row.
- */
-export async function resumePendingRun(pending: {
-  id: string
-  flow_run_id: string
-  resume_node_key: string
-}): Promise<void> {
-  const client = db()
-
-  const { data } = await client.from('flow_runs').select('*').eq('id', pending.flow_run_id).maybeSingle()
-  const run = data as FlowRunRow | null
-
-  if (!run || run.status !== 'active') {
-    // The run ended while parked (customer was handed off, or the
-    // timeout sweep retired it) — drop the queue row.
-    await client.from('flow_pending_runs').update({ status: 'done' }).eq('id', pending.id)
-    return
-  }
-
-  try {
-    const nodes = await loadAllNodes(client, run.flow_id)
-    await advanceFromNodeKey(client, run, pending.resume_node_key, nodes)
-    await client.from('flow_pending_runs').update({ status: 'done' }).eq('id', pending.id)
-  } catch (err) {
-    console.error('[flows] resumePendingRun:', errText(err))
-    await logEvent(client, run.id, 'error', pending.resume_node_key, {
-      reason: 'resume_failed',
-      detail: errText(err),
-    })
-    await client.from('flow_pending_runs').update({ status: 'failed' }).eq('id', pending.id)
-  }
-}
-
-/**
- * Retire runs that have sat untouched past their flow's
- * `on_timeout_hours`. Called by the cron endpoint.
- *
- * Runs parked at a wait node are skipped — their delay may legitimately
- * exceed the reply timeout.
- */
-export async function sweepTimedOutRuns(limit = 200): Promise<number> {
-  const client = db()
-
-  const { data: runs } = await client
-    .from('flow_runs')
-    .select('id, flow_id, current_node_key, contact_id, business_id, last_advanced_at')
-    .eq('status', 'active')
-    .order('last_advanced_at', { ascending: true })
-    .limit(limit)
-
-  const rows = (runs as (Pick<
-    FlowRunRow,
-    'id' | 'flow_id' | 'current_node_key' | 'contact_id' | 'business_id' | 'last_advanced_at'
-  >)[] | null) ?? []
-  if (rows.length === 0) return 0
-
-  // One policy lookup per distinct flow rather than per run.
-  const policies = new Map<string, number>()
-  let swept = 0
-
-  for (const run of rows) {
-    let hours = policies.get(run.flow_id)
-    if (hours === undefined) {
-      const flow = await loadFlow(client, run.flow_id)
-      hours = resolveFallbackPolicy(flow?.fallback_policy).on_timeout_hours
-      policies.set(run.flow_id, hours)
-    }
-
-    const age = Date.now() - new Date(run.last_advanced_at).getTime()
-    if (age < hours * 3_600_000) continue
-
-    // Don't retire a run whose delay hasn't elapsed yet.
-    const { data: pending } = await client
-      .from('flow_pending_runs')
-      .select('id')
-      .eq('flow_run_id', run.id)
-      .eq('status', 'pending')
-      .limit(1)
-    if ((pending as unknown[] | null)?.length) continue
-
-    await logEvent(client, run.id, 'timeout', run.current_node_key, { idle_hours: Math.round(age / 3_600_000) })
-    await endRun(client, run.id, 'timed_out', 'idle_timeout')
-    swept += 1
-  }
-
-  return swept
-}
-
-/**
- * Fire every schedule-triggered flow that is due, then reschedule it.
- * Called by the cron endpoint.
- */
-export async function runDueScheduledFlows(): Promise<number> {
-  const client = db()
-  const now = new Date()
-
-  const { data: flows } = await client
-    .from('flows')
-    .select('*')
-    .eq('status', 'active')
-    .eq('trigger_type', 'schedule')
-    .or(`next_run_at.is.null,next_run_at.lte.${now.toISOString()}`)
-    .limit(50)
-
-  const rows = (flows as FlowRow[] | null) ?? []
-  let started = 0
-
-  for (const flow of rows) {
-    const cfg = flow.trigger_config as {
-      frequency?: string
-      time_of_day?: string
-      day_of_week?: number
-      audience?: string
-      tag_id?: string
-    }
-    const next = nextScheduleRunAt(cfg, now)
-
-    // Claim the flow up front so an overlapping cron invocation doesn't
-    // fan out the same flow twice.
-    await client
-      .from('flows')
-      .update({ next_run_at: next ? next.toISOString() : null })
-      .eq('id', flow.id)
-
-    // A first-ever tick just establishes the schedule; firing on the
-    // first cron after activation would surprise the author.
-    if (!flow.next_run_at || !flow.entry_node_key) continue
-
-    let query = client
-      .from('contacts')
-      .select('id')
-      .eq('business_id', flow.business_id)
-      .limit(500)
-
-    if (cfg.audience === 'tagged' && cfg.tag_id) {
-      const { data: tagged } = await client
-        .from('contact_tags')
-        .select('contact_id')
-        .eq('tag_id', cfg.tag_id)
-      const ids = ((tagged as { contact_id: string }[] | null) ?? []).map((t) => t.contact_id)
-      if (ids.length === 0) continue
-      query = query.in('id', ids)
-    }
-
-    const { data: contacts } = await query
-    const nodes = await loadAllNodes(client, flow.id)
-
-    for (const contact of ((contacts as { id: string }[] | null) ?? [])) {
-      const active = await loadActiveRunForContact(client, flow.business_id, contact.id)
-      if (active) continue
-      const result = await startRun(client, flow, {
-        contactId: contact.id,
-        triggerEvent: 'schedule',
-        nodes,
-      })
-      if (result.consumed) started += 1
-    }
-  }
-
-  return started
 }

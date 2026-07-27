@@ -53,7 +53,6 @@ const SINGLE_OUT: readonly FlowNodeType[] = [
   'send_template',
   'collect_input',
   'set_tag',
-  'wait',
   'webhook',
   'create_ticket',
 ] as const

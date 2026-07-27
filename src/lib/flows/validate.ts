@@ -321,18 +321,6 @@ export function validateNode(node: ValidatableNode, keys: Set<string>): Validati
       push(edgeIssue(node.node_key, 'next_node_key', (cfg as any).next_node_key, keys))
       break
 
-    case 'wait': {
-      const amount = (cfg as any).amount
-      if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) {
-        err('amount', 'Wait amount must be greater than 0')
-      }
-      if (!['minutes', 'hours', 'days'].includes(String((cfg as any).unit))) {
-        err('unit', 'Wait unit must be minutes, hours, or days')
-      }
-      push(edgeIssue(node.node_key, 'next_node_key', (cfg as any).next_node_key, keys))
-      break
-    }
-
     case 'webhook': {
       const url = (cfg as any).url
       if (!nonEmpty(url)) err('url', 'Webhook URL is required')
@@ -390,20 +378,6 @@ export function validateTrigger(
     // showing the default in the UI would be rejected.
     if (cfg.match_type != null && cfg.match_type !== 'exact' && cfg.match_type !== 'contains') {
       err('match_type', 'Match type must be "exact" or "contains"')
-    }
-  } else if (triggerType === 'schedule') {
-    if (!['hourly', 'daily', 'weekly'].includes(String(cfg.frequency))) {
-      err('frequency', 'Pick hourly, daily, or weekly')
-    }
-    if (cfg.frequency !== 'hourly' && !/^\d{1,2}:\d{2}$/.test(String(cfg.time_of_day ?? ''))) {
-      err('time_of_day', 'Time must be in HH:mm format')
-    }
-    if (cfg.frequency === 'weekly') {
-      const d = Number(cfg.day_of_week)
-      if (!Number.isInteger(d) || d < 0 || d > 6) err('day_of_week', 'Pick a day of the week')
-    }
-    if (cfg.audience === 'tagged' && !nonEmpty(cfg.tag_id)) {
-      err('tag_id', 'Pick the tag whose contacts this flow targets')
     }
   }
 

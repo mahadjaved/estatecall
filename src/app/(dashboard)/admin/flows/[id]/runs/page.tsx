@@ -145,6 +145,12 @@ export default function FlowRunsPage() {
         </div>
       </div>
 
+      {/*
+        'timed_out' is legacy — it was only ever written by the
+        cron-driven idle-run sweep, which has been removed. The filter
+        stays so historical runs remain findable; on a fresh database it
+        simply matches nothing.
+      */}
       <div className="inline-flex flex-wrap rounded-lg border p-0.5">
         {['all', 'active', 'completed', 'handed_off', 'timed_out', 'failed'].map((s) => (
           <button
