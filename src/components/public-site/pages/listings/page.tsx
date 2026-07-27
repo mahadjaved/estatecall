@@ -1,7 +1,6 @@
 'use client'
 
 import { useEffect, useState, useMemo } from 'react'
-import { useParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import {
   Search, SlidersHorizontal, X, Loader2, LayoutGrid, Rows3, Map as MapIcon, Building2,
@@ -12,7 +11,7 @@ import { type SiteTheme, getSiteTheme, useSiteFonts } from '@/components/site/th
 import { SiteStyles, Eyebrow, ListingCard } from '@/components/site/primitives'
 import SiteHeader from '@/components/site/SiteHeader'
 import SiteFooter from '@/components/site/SiteFooter'
-import ChatWidget from '../chat-widget'
+import ChatWidget from '@/components/public-site/pages/chat-widget'
 
 type SortOption = 'newest' | 'price_asc' | 'price_desc' | 'beds' | 'area'
 
@@ -46,9 +45,8 @@ function FilterSelect({ theme, label, value, onChange, children }: { theme: Site
 }
 
 export default function ListingsPage() {
-  const params = useParams()
-  const slug = params.slug as string
   const [business, setBusiness] = useState<Business | null>(null)
+  const slug = business?.slug ?? ''
   const [website, setWebsite] = useState<Website | null>(null)
   const [allListings, setAllListings] = useState<Listing[]>([])
   const [loading, setLoading] = useState(true)
@@ -81,18 +79,19 @@ export default function ListingsPage() {
   useEffect(() => {
     async function fetchData() {
       const supabase = createClient()
-      const { data: biz } = await supabase.from('businesses').select('*').eq('slug', slug).single()
-      if (biz) {
+      const { data: site } = await supabase.from('websites').select('*').eq('is_primary', true).maybeSingle()
+      if (site) {
+        setWebsite(site as unknown as Website)
+        const { data: biz } = await supabase.from('businesses').select('*').eq('id', site.business_id).single()
+        if (!biz) { setLoading(false); return }
         setBusiness(biz)
-        const { data: site } = await supabase.from('websites').select('*').eq('business_id', biz.id).single()
-        if (site) setWebsite(site as unknown as Website)
         const { data: list } = await supabase.from('listings').select('*').eq('business_id', biz.id).eq('is_active', true).order('created_at', { ascending: false })
         setAllListings((list ?? []) as Listing[])
       }
       setLoading(false)
     }
     fetchData()
-  }, [slug])
+  }, [])
 
   const theme = getSiteTheme(website)
   useSiteFonts(theme)

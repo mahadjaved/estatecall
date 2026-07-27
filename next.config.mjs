@@ -13,6 +13,13 @@ const nextConfig = {
       // The dashboard moved to /admin; keep old links and bookmarks working.
       { source: '/dashboard', destination: '/admin', permanent: false },
       { source: '/dashboard/:path*', destination: '/admin/:path*', permanent: false },
+      // The public website now lives directly on the domain.
+      { source: '/sites/:slug', destination: '/', permanent: true },
+      { source: '/sites/:slug/listings', destination: '/listings', permanent: true },
+      { source: '/sites/:slug/listings/:id', destination: '/listings/:id', permanent: true },
+      { source: '/sites/:slug/chat', destination: '/chat', permanent: true },
+      { source: '/sites/:slug/portal/:path*', destination: '/portal', permanent: true },
+      { source: '/sites/:slug/portal', destination: '/portal', permanent: true },
     ];
   },
   async rewrites() {

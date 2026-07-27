@@ -153,11 +153,11 @@ export default function SiteFooter({
           <h4 className="mb-5 text-[11px] font-medium uppercase tracking-[0.28em] text-[#6E6A63]">Explore</h4>
           <ul className="space-y-3">
             {[
-              { label: 'Properties', href: `/sites/${slug}/listings` },
-              { label: 'Services', href: `/sites/${slug}#services` },
-              { label: 'About', href: `/sites/${slug}#about` },
-              { label: 'Reviews', href: `/sites/${slug}#reviews` },
-              { label: 'Client Portal', href: `/sites/${slug}/portal` },
+              { label: 'Properties', href: `/listings` },
+              { label: 'Services', href: `/#services` },
+              { label: 'About', href: `/#about` },
+              { label: 'Reviews', href: `/#reviews` },
+              { label: 'Client Portal', href: `/portal` },
             ].map((l) => (
               <li key={l.label}>
                 <Link href={l.href} className={linkClass} style={{ color: '#B9B3A8' }}>
@@ -205,7 +205,7 @@ export default function SiteFooter({
             Private viewings are available by appointment, seven days a week. Our concierge responds within one business day.
           </p>
           <Link
-            href={`/sites/${slug}/chat`}
+            href={`/chat`}
             className="site-link mt-6 inline-block text-[11px] font-medium uppercase tracking-[0.22em]"
             style={{ color: theme.accent }}
           >

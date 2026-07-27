@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  Globe, Save, ExternalLink, Loader2, Check, ChevronDown, ChevronRight, Home,
+  Globe, Save, ExternalLink, Loader2, Check, ChevronDown, ChevronRight,
   Plus, Trash2, Upload, X,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
@@ -55,8 +55,6 @@ export default function WebsiteBuilderPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
-  const [slugInput, setSlugInput] = useState('')
-  const [slugAvailable, setSlugAvailable] = useState<boolean | null>(null)
   const [uploadingLogo, setUploadingLogo] = useState(false)
 
   const fetchData = useCallback(async () => {
@@ -67,7 +65,6 @@ export default function WebsiteBuilderPage() {
     const { data: biz } = await supabase.from('businesses').select('id, slug, name').eq('user_id', user.id).single()
     if (!biz) { setLoading(false); return }
     setBusiness(biz)
-    setSlugInput(biz.slug)
 
     const [listingsRes, agentsRes, siteRes] = await Promise.all([
       supabase.from('listings').select('*').eq('business_id', biz.id).eq('is_active', true).eq('is_featured', true).order('created_at', { ascending: false }),
@@ -81,7 +78,7 @@ export default function WebsiteBuilderPage() {
     if (siteRes.data) {
       setWebsite(siteRes.data as unknown as Website)
     } else {
-      const { data: newSite } = await supabase.from('websites').insert({ business_id: biz.id }).select().single()
+      const { data: newSite } = await supabase.from('websites').insert({ business_id: biz.id, is_published: true, is_primary: true }).select().single()
       if (newSite) setWebsite(newSite as unknown as Website)
     }
     setLoading(false)
@@ -140,13 +137,6 @@ export default function WebsiteBuilderPage() {
   const social = (website?.social || {}) as WebsiteSocial
   const updateSocial = (key: keyof WebsiteSocial, value: string) => update('social', { ...social, [key]: value })
 
-  const checkSlug = async (slug: string) => {
-    setSlugInput(slug)
-    if (!slug) { setSlugAvailable(null); return }
-    const supabase = createClient()
-    const { data } = await supabase.from('businesses').select('slug').eq('slug', slug).maybeSingle()
-    setSlugAvailable(!data || data.slug === business?.slug)
-  }
 
   const handleLogoUpload = async (file: File) => {
     if (!business || !website) return
@@ -197,7 +187,7 @@ export default function WebsiteBuilderPage() {
   if (loading) return <div className="flex items-center justify-center h-64"><Loader2 className="w-6 h-6 animate-spin" style={{ color: 'var(--teal-600)' }} /></div>
   if (!website || !business) return <div className="text-center py-20 text-[14px]" style={{ color: 'var(--text-3)' }}>Complete your business setup first.</div>
 
-  const previewUrl = `/sites/${business.slug}`
+  const previewUrl = '/'
 
   return (
     <div className="flex h-[calc(100vh-3.5rem)] -m-4 lg:-m-6">
@@ -207,14 +197,9 @@ export default function WebsiteBuilderPage() {
           <div className="flex-1">
             <div className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>Website Builder</div>
             <div className="text-[11px]" style={{ color: 'var(--text-3)' }}>
-              Live at{' '}
+              Your custom website is live at{' '}
               <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="font-medium underline" style={{ color: 'var(--teal-600)' }}>{previewUrl}</a>
-              {website.is_primary && website.is_published && (
-                <>
-                  {' '}and at{' '}
-                  <a href="/" target="_blank" rel="noopener noreferrer" className="font-medium underline" style={{ color: 'var(--teal-600)' }}>/</a>
-                </>
-              )}
+
             </div>
           </div>
         </div>
@@ -228,27 +213,6 @@ export default function WebsiteBuilderPage() {
             <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12px] font-medium border" style={{ borderColor: 'hsl(var(--divider))', color: 'var(--text-2)' }}>
               <ExternalLink className="w-3.5 h-3.5" /> View Live
             </a>
-          </div>
-          <div className="flex items-center gap-2">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" checked={website.is_published} onChange={(e) => update('is_published', e.target.checked)} className="w-4 h-4 rounded accent-[var(--teal-600)]" />
-              <span className="text-[12px] font-medium" style={{ color: 'var(--text-2)' }}>Published</span>
-            </label>
-            <label
-              className="flex items-center gap-2 cursor-pointer"
-              title={website.is_published ? 'Serve this site at your root domain' : 'Publish the site first to use it as the homepage'}
-            >
-              <input
-                type="checkbox"
-                checked={website.is_primary}
-                disabled={!website.is_published}
-                onChange={(e) => update('is_primary', e.target.checked)}
-                className="w-4 h-4 rounded accent-[var(--teal-600)] disabled:opacity-40"
-              />
-              <span className="text-[12px] font-medium flex items-center gap-1" style={{ color: website.is_published ? 'var(--text-2)' : 'var(--text-4)' }}>
-                <Home className="w-3.5 h-3.5" /> Use as homepage
-              </span>
-            </label>
           </div>
         </div>
 
@@ -309,13 +273,7 @@ export default function WebsiteBuilderPage() {
           <div>
             <FieldLabel>Site URL</FieldLabel>
             <div className="flex items-center gap-2">
-              <span className="text-[12px] whitespace-nowrap" style={{ color: 'var(--text-3)' }}>/sites/</span>
-              <input className="flex-1 text-[12px] px-3 py-2 rounded-lg border outline-none" style={{ borderColor: 'hsl(var(--divider))', color: 'var(--text-1)' }} value={slugInput} onChange={(e) => checkSlug(e.target.value)} />
-              {slugAvailable !== null && (
-                <span className={`text-[11px] font-medium ${slugAvailable ? 'text-green-600' : 'text-red-500'}`}>
-                  {slugAvailable ? 'Available' : 'Taken'}
-                </span>
-              )}
+              <span className="text-[12px]" style={{ color: 'var(--text-3)' }}>Your website is served from the root domain.</span>
             </div>
           </div>
           <div>
