@@ -58,7 +58,7 @@ export default function SiteHeader({
 
   const navLink = (href: string, label: string, key: string) => {
     const isExternal = href === 'listings'
-    const target = isExternal ? `/sites/${slug}/listings` : href
+    const target = isExternal ? `/listings` : href
     return (
       <Link
         key={key}
@@ -85,7 +85,7 @@ export default function SiteHeader({
       >
         <div className="mx-auto flex h-[76px] max-w-7xl items-center justify-between px-6 lg:px-10">
           {/* Brand */}
-          <Link href={`/sites/${slug}`} className="flex items-center gap-3" aria-label={`${siteTitle} — home`}>
+          <Link href={`/`} className="flex items-center gap-3" aria-label={`${siteTitle} — home`}>
             {w?.logo_url ? (
               <img src={w.logo_url} alt="" className="h-9 w-9 object-contain" style={{ borderRadius: '2px' }} />
             ) : (
@@ -162,7 +162,7 @@ export default function SiteHeader({
           </button>
         </div>
         <nav className="flex flex-1 flex-col justify-center gap-2 px-8" aria-label="Mobile">
-          {[{ label: 'Home', href: `/sites/${slug}` }, ...NAV_ITEMS.map((i) => ({ label: i.label, href: i.href === 'listings' ? `/sites/${slug}/listings` : `/sites/${slug}/${i.href}` })), { label: 'Client Portal', href: `/sites/${slug}/portal` }].map((item, i) => (
+          {[{ label: 'Home', href: `/` }, ...NAV_ITEMS.map((i) => ({ label: i.label, href: i.href === 'listings' ? `/listings` : `/${i.href}` })), { label: 'Client Portal', href: `/portal` }].map((item, i) => (
             <Link
               key={item.label}
               href={item.href}

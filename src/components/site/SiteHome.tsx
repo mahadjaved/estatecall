@@ -14,7 +14,7 @@ import {
 import { SiteStyles, Eyebrow, SectionHeading, Reveal, ListingCard, FaqItem, buttonStyle, buttonHoverHandlers } from './primitives'
 import SiteHeader from './SiteHeader'
 import SiteFooter from './SiteFooter'
-import ChatWidget from '@/app/sites/[slug]/chat-widget'
+import ChatWidget from '@/components/public-site/pages/chat-widget'
 
 const DEFAULT_STATS: WebsiteStat[] = [
   { value: '15+', label: 'Years of Practice' },
@@ -56,7 +56,7 @@ function Hero({ theme, business, website, slug, listings }: { theme: SiteTheme; 
     if (listingType) params.set('listing', listingType)
     if (PRICE_BANDS[band].min) params.set('min', PRICE_BANDS[band].min)
     if (PRICE_BANDS[band].max) params.set('max', PRICE_BANDS[band].max)
-    router.push(`/sites/${slug}/listings${params.toString() ? `?${params.toString()}` : ''}`)
+    router.push(`/listings${params.toString() ? `?${params.toString()}` : ''}`)
   }
 
   const selectStyle = {
@@ -236,7 +236,7 @@ function FeaturedCarousel({ theme, listings, slug }: { theme: SiteTheme; listing
         </Reveal>
         <Reveal delay={200}>
           <div className="mt-10">
-            <Link href={`/sites/${slug}/listings`} className="site-link inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.22em]" style={{ color: theme.accent }}>
+            <Link href={`/listings`} className="site-link inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.22em]" style={{ color: theme.accent }}>
               View all properties <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
             </Link>
           </div>
@@ -553,10 +553,10 @@ function ContactSection({ theme, business, website, slug }: { theme: SiteTheme; 
                 Our AI concierge arranges viewings around your schedule — day or night, in under a minute.
               </p>
               <div className="mt-9 flex flex-wrap gap-4">
-                <Link href={`/sites/${slug}/chat`} style={buttonStyle({ ...theme, dark: true, bg: '#121110', surface: '#1A1917', raised: '#161514', text: '#F2EFE9', muted: '#A8A29A', faint: '#6E6A63', hairline: '#2A2825' } as SiteTheme, 'light')} {...buttonHoverHandlers('light')}>
+                <Link href={`/chat`} style={buttonStyle({ ...theme, dark: true, bg: '#121110', surface: '#1A1917', raised: '#161514', text: '#F2EFE9', muted: '#A8A29A', faint: '#6E6A63', hairline: '#2A2825' } as SiteTheme, 'light')} {...buttonHoverHandlers('light')}>
                   Open Concierge <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
                 </Link>
-                <Link href={`/sites/${slug}/listings`} style={{ ...buttonStyle({ ...theme, dark: true, bg: '#121110', surface: '#1A1917', raised: '#161514', text: '#F2EFE9', muted: '#A8A29A', faint: '#6E6A63', hairline: 'rgba(242,239,233,0.18)' } as SiteTheme, 'outline'), color: '#F2EFE9' }} {...buttonHoverHandlers('outline', { ...theme, hairline: 'rgba(242,239,233,0.18)', text: '#F2EFE9' } as SiteTheme)}>
+                <Link href={`/listings`} style={{ ...buttonStyle({ ...theme, dark: true, bg: '#121110', surface: '#1A1917', raised: '#161514', text: '#F2EFE9', muted: '#A8A29A', faint: '#6E6A63', hairline: 'rgba(242,239,233,0.18)' } as SiteTheme, 'outline'), color: '#F2EFE9' }} {...buttonHoverHandlers('outline', { ...theme, hairline: 'rgba(242,239,233,0.18)', text: '#F2EFE9' } as SiteTheme)}>
                   Browse Properties
                 </Link>
               </div>

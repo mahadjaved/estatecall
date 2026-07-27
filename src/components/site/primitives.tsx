@@ -273,7 +273,7 @@ export function ListingCard({
   if (variant === 'row') {
     return (
       <Link
-        href={`/sites/${slug}/listings/${listing.id}`}
+        href={`/listings/${listing.id}`}
         className="group flex flex-col overflow-hidden transition-shadow duration-500 hover:shadow-[0_18px_50px_-24px_rgba(28,27,25,0.28)] sm:flex-row"
         style={{ background: theme.surface, border: `1px solid ${theme.hairline}`, borderRadius: '2px' }}
       >
@@ -311,7 +311,7 @@ export function ListingCard({
 
   return (
     <Link
-      href={`/sites/${slug}/listings/${listing.id}`}
+      href={`/listings/${listing.id}`}
       className="group flex h-full flex-col overflow-hidden transition-all duration-500 hover:-translate-y-1 hover:shadow-[0_24px_60px_-28px_rgba(28,27,25,0.3)]"
       style={{ background: theme.surface, border: `1px solid ${theme.hairline}`, borderRadius: '2px' }}
     >

@@ -76,7 +76,7 @@ export default function PortalShell({
       <header style={{ borderBottom: `1px solid ${theme.hairline}`, background: theme.surface }}>
         <div className={`mx-auto flex h-[68px] items-center justify-between px-6 ${wide ? 'max-w-5xl' : 'max-w-3xl'}`}>
           <div className="flex items-center gap-5">
-            <Link href={`/sites/${slug}`} className="flex items-center gap-3" aria-label={`${siteTitle} — home`}>
+            <Link href={`/`} className="flex items-center gap-3" aria-label={`${siteTitle} — home`}>
               {website?.logo_url ? (
                 <img src={website.logo_url} alt="" className="h-8 w-8 object-contain" style={{ borderRadius: '2px' }} />
               ) : (
@@ -92,7 +92,7 @@ export default function PortalShell({
               </span>
             </Link>
             <span aria-hidden className="h-4 w-px" style={{ background: theme.hairline }} />
-            <Link href={`/sites/${slug}`} className="site-link text-[11px] font-medium uppercase tracking-[0.18em]" style={{ color: theme.faint }}>
+            <Link href={`/`} className="site-link text-[11px] font-medium uppercase tracking-[0.18em]" style={{ color: theme.faint }}>
               ← Back to site
             </Link>
           </div>

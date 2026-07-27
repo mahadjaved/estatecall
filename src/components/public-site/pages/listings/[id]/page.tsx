@@ -13,7 +13,7 @@ import { type SiteTheme, getSiteTheme, useSiteFonts, formatPrice } from '@/compo
 import { SiteStyles, Eyebrow, ListingCard, buttonStyle, buttonHoverHandlers } from '@/components/site/primitives'
 import SiteHeader from '@/components/site/SiteHeader'
 import SiteFooter from '@/components/site/SiteFooter'
-import ChatWidget from '../../chat-widget'
+import ChatWidget from '@/components/public-site/pages/chat-widget'
 import PhotoLightbox from '@/app/(dashboard)/admin/listings/photo-lightbox'
 
 function Stat({ theme, icon: Icon, label, value }: { theme: SiteTheme; icon: typeof Bed; label: string; value: string }) {
@@ -39,9 +39,9 @@ function DetailRow({ theme, label, children }: { theme: SiteTheme; label: string
 
 export default function ListingDetailPage() {
   const params = useParams()
-  const slug = params.slug as string
   const id = params.id as string
   const [business, setBusiness] = useState<Business | null>(null)
+  const slug = business?.slug ?? ''
   const [website, setWebsite] = useState<Website | null>(null)
   const [listing, setListing] = useState<Listing | null>(null)
   const [similarListings, setSimilarListings] = useState<Listing[]>([])
@@ -53,11 +53,12 @@ export default function ListingDetailPage() {
   useEffect(() => {
     async function fetchData() {
       const supabase = createClient()
-      const { data: biz } = await supabase.from('businesses').select('*').eq('slug', slug).single()
-      if (biz) {
+      const { data: site } = await supabase.from('websites').select('*').eq('is_primary', true).maybeSingle()
+      if (site) {
+        setWebsite(site as unknown as Website)
+        const { data: biz } = await supabase.from('businesses').select('*').eq('id', site.business_id).single()
+        if (!biz) { setLoading(false); return }
         setBusiness(biz)
-        const { data: site } = await supabase.from('websites').select('*').eq('business_id', biz.id).single()
-        if (site) setWebsite(site as unknown as Website)
         const { data: item } = await supabase.from('listings').select('*').eq('id', id).single()
         if (item) {
           setListing(item as unknown as Listing)
@@ -75,7 +76,7 @@ export default function ListingDetailPage() {
       setLoading(false)
     }
     fetchData()
-  }, [slug, id])
+  }, [id])
 
   useEffect(() => {
     // reset gallery when navigating between properties
@@ -98,7 +99,7 @@ export default function ListingDetailPage() {
       <div className="flex min-h-screen flex-col items-center justify-center gap-4" style={{ background: theme.bg }}>
         <Building2 className="h-10 w-10" strokeWidth={1} style={{ color: theme.faint }} />
         <p className="text-[22px] font-medium" style={{ fontFamily: theme.serifStack, color: theme.text }}>Listing not found</p>
-        <Link href={`/sites/${slug}/listings`} className="site-link text-[11px] font-medium uppercase tracking-[0.22em]" style={{ color: theme.accent }}>
+        <Link href={`/listings`} className="site-link text-[11px] font-medium uppercase tracking-[0.22em]" style={{ color: theme.accent }}>
           Back to properties
         </Link>
       </div>
@@ -129,7 +130,7 @@ export default function ListingDetailPage() {
       <SiteHeader theme={theme} business={business} website={website} slug={slug} solid />
 
       <div className="mx-auto max-w-7xl px-6 pb-24 pt-[116px] lg:px-10">
-        <Link href={`/sites/${slug}/listings`} className="site-link inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.2em]" style={{ color: theme.muted }}>
+        <Link href={`/listings`} className="site-link inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.2em]" style={{ color: theme.muted }}>
           <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.5} /> All properties
         </Link>
 
@@ -358,7 +359,7 @@ export default function ListingDetailPage() {
               <button onClick={openConcierge} className="mt-7 w-full" style={buttonStyle(theme, 'solid')} {...buttonHoverHandlers('solid', theme)}>
                 <MessageCircle className="h-4 w-4" strokeWidth={1.5} /> Schedule with concierge
               </button>
-              <Link href={`/sites/${slug}/chat`} className="mt-3 block w-full text-center" style={{ ...buttonStyle(theme, 'outline'), textDecoration: 'none' }} {...buttonHoverHandlers('outline', theme)}>
+              <Link href={`/chat`} className="mt-3 block w-full text-center" style={{ ...buttonStyle(theme, 'outline'), textDecoration: 'none' }} {...buttonHoverHandlers('outline', theme)}>
                 Open full chat
               </Link>
             </div>
@@ -370,7 +371,7 @@ export default function ListingDetailPage() {
           <div className="mt-24">
             <div className="mb-10 flex items-end justify-between gap-6" style={{ borderBottom: `1px solid ${theme.hairline}`, paddingBottom: '24px' }}>
               <h2 className="text-[30px] font-medium" style={{ fontFamily: theme.serifStack, color: theme.text }}>You may also consider</h2>
-              <Link href={`/sites/${slug}/listings`} className="site-link pb-1 text-[11px] font-medium uppercase tracking-[0.22em]" style={{ color: theme.accent }}>
+              <Link href={`/listings`} className="site-link pb-1 text-[11px] font-medium uppercase tracking-[0.22em]" style={{ color: theme.accent }}>
                 View all
               </Link>
             </div>

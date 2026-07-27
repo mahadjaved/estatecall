@@ -9,7 +9,7 @@ import SiteHome from '@/components/site/SiteHome'
 /**
  * Renders a builder-made website at the platform root ("/") when an owner has
  * designated it as their primary site. Shares the exact same Atelier design
- * system as /sites/[slug].
+ * system at the root domain.
  */
 export default function SiteRenderer({ slug }: { slug: string }) {
   const [business, setBusiness] = useState<Business | null>(null)

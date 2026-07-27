@@ -257,7 +257,7 @@ export default function WidgetPage() {
   }, [fetchData])
 
   const widgetUrl = business
-    ? `${widgetOrigin}/sites/${business.slug}/chat`
+    ? `${widgetOrigin}/chat`
     : ''
 
   const currentCode = business

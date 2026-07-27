@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
-import ChatWidget from '@/app/sites/[slug]/chat-widget'
+import ChatWidget from '@/components/public-site/pages/chat-widget'
 
 function ChatPageClient({ business, website }: { business: { name: string; slug: string }; website: any }) {
   const template = website?.template || 'atelier'
@@ -23,7 +23,7 @@ function ChatPageClient({ business, website }: { business: { name: string; slug:
         }}
       >
         <Link
-          href={`/sites/${business.slug}`}
+          href={`/`}
           style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '11px', fontWeight: 500, letterSpacing: '0.18em', textTransform: 'uppercase', color: text, textDecoration: 'none' }}
         >
           <ArrowLeft size={14} strokeWidth={1.5} /> Back to site

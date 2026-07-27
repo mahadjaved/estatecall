@@ -1,5 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
-import ChatPageClient from './ChatPageClient'
+import ChatPageClient from '@/components/public-site/pages/chat/ChatPageClient'
 
 export default async function ChatPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
