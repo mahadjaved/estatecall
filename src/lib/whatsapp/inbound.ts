@@ -1,7 +1,7 @@
 /**
  * Inbound webhook processing.
  *
- * Flow for each inbound message:
+ * Pipeline for each inbound message:
  *   1. route the phone_number_id → business config
  *   2. de-duplicate on the Meta message id (webhooks are retried)
  *   3. upsert contact + lead, store the transcript row
@@ -28,8 +28,6 @@ import {
   upsertContact,
 } from './store'
 import { loadAiConfig } from '@/lib/ai/config'
-import { dispatchInboundToFlows } from '@/lib/flows/engine'
-import type { ParsedInbound } from '@/lib/flows/types'
 import type {
   MessageStatus,
   WebhookMessage,
@@ -45,42 +43,7 @@ export interface ProcessSummary {
   duplicates: number
   replies: number
   statuses: number
-  /** Inbound messages consumed by an active flow run. */
-  flows: number
   errors: string[]
-}
-
-/**
- * Normalize an inbound webhook message for the Flows engine.
- *
- * Interactive replies carry a stable `id` that the engine branches on;
- * everything else is treated as free text.
- */
-function toParsedInbound(message: WebhookMessage, text: string): ParsedInbound | null {
-  const metaMessageId = message.id || ''
-
-  if (message.type === 'interactive') {
-    const reply = message.interactive?.button_reply || message.interactive?.list_reply
-    if (reply) {
-      return { kind: 'interactive', text: reply.title || '', replyId: reply.id, metaMessageId }
-    }
-  }
-
-  // Legacy quick-reply buttons arrive as `button` with a payload.
-  if (message.type === 'button' && message.button) {
-    return {
-      kind: 'interactive',
-      text: message.button.text || '',
-      replyId: message.button.payload || message.button.text || '',
-      metaMessageId,
-    }
-  }
-
-  if (message.type === 'text') {
-    return { kind: 'text', text, metaMessageId }
-  }
-
-  return null
 }
 
 /** Convert any inbound message type into text the AI and the UI can work with. */
@@ -219,28 +182,6 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
 
   if (!config.is_active) return
 
-  // Flows take priority over the AI agent: a scripted journey is explicit
-  // intent from the operator, so it must not be talked over by the LLM.
-  const parsed = toParsedInbound(message, text)
-  if (parsed) {
-    // "First inbound" = this message is the only one the contact has sent.
-    const isFirstInbound = !contact.last_inbound_at
-
-    const dispatch = await dispatchInboundToFlows({
-      businessId: config.business_id,
-      contactId: contact.id,
-      phone: customerPhone,
-      message: parsed,
-      isFirstInbound,
-      botPaused: contact.bot_status === 'paused',
-    })
-
-    if (dispatch.handled) {
-      summary.flows += 1
-      return
-    }
-  }
-
   if (!config.auto_reply) return
   if (contact.bot_status === 'paused') return
   if (contact.ai_autoreply_disabled) return
@@ -289,7 +230,7 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
 
 /** Process a full webhook payload. Safe to call in the background. */
 export async function processWebhookPayload(payload: WebhookPayload): Promise<ProcessSummary> {
-  const summary: ProcessSummary = { received: 0, processed: 0, duplicates: 0, replies: 0, statuses: 0, flows: 0, errors: [] }
+  const summary: ProcessSummary = { received: 0, processed: 0, duplicates: 0, replies: 0, statuses: 0, errors: [] }
 
   for (const entry of payload.entry || []) {
     for (const change of entry.changes || []) {

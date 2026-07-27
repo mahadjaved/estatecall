@@ -210,8 +210,8 @@ export async function sendMediaMessage(
  * Send an interactive reply-buttons message (max 3 buttons, 20 chars each).
  *
  * The `id` on each button comes back on the webhook as
- * `interactive.button_reply.id`, which is how the Flows engine knows which
- * branch the customer picked.
+ * `interactive.button_reply.id`, which identifies which button the customer
+ * picked.
  */
 export async function sendInteractiveButtons(
   creds: WhatsAppCredentials,

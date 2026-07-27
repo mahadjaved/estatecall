@@ -196,7 +196,7 @@
   }
 
   /* Elevated modal/dialog surface.
-     Several dialogs (agents, appointments, listings, flows) already used this
+     Several dialogs (agents, appointments, listings) already used this
      class but it was never defined, so they rendered with no background at
      all and the page showed straight through them. */
   .card-raised {
