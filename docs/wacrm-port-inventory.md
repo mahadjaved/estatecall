@@ -189,6 +189,20 @@ than breaking them:
 * `schedule` flows become `manual` drafts, so they stop looking live
   while doing nothing.
 
+The migration is schema-adaptive on one point: the flow's entry-pointer
+column. This repo's `add_flows.sql` names it **`entry_node_key`**, but
+databases provisioned from the upstream wacrm schema name it
+**`entry_node_id`** (same meaning — a TEXT `node_key`, not a UUID). The
+migration detects which one is present and updates whichever it finds.
+
+> **Heads-up if your database has `entry_node_id`:** the application
+> code reads and writes `entry_node_key` exclusively (`engine.ts`,
+> `api/flows/*`, the builder). A database using `entry_node_id` is
+> therefore already out of sync with the app independently of this
+> change — flows would fail to resolve an entry node. Worth reconciling
+> separately; renaming the column to `entry_node_key` is the smaller
+> fix, since that is what every code path expects.
+
 Historical `flow_runs.status = 'timed_out'` rows and
 `flow_run_events.event_type IN ('waiting','timeout')` rows are
 deliberately preserved — nothing writes them any more, but the

@@ -195,23 +195,80 @@ BEGIN
   END LOOP;
 END $$;
 
--- A flow whose ENTRY node was a wait node now enters at whatever that
--- wait node pointed to.
-UPDATE public.flows f
-SET entry_node_key = n.config->>'next_node_key'
-FROM public.flow_nodes n
-WHERE n.flow_id = f.id
-  AND n.node_type = 'wait'
-  AND f.entry_node_key = n.node_key;
+-- Resolve every wait node to its FINAL non-wait target.
+--
+-- The loop above collapses chains for edges held inside node configs,
+-- because it repeats until nothing changes. The two pointers below
+-- (`flows`' entry node and `flow_runs.current_node_key`) are updated
+-- once, so a single hop is not enough: for a chain `w1 -> w2 -> real`,
+-- hopping once leaves the pointer on `w2`, which is then deleted and
+-- the pointer dangles. Walk the chain to the end instead.
+--
+-- `depth < 50` bounds the walk so a wait node pointing at itself (or a
+-- cycle of waits) terminates instead of recursing forever.
+CREATE TEMP TABLE _wait_resolution ON COMMIT DROP AS
+WITH RECURSIVE w AS (
+  SELECT flow_id, node_key, config->>'next_node_key' AS target
+  FROM public.flow_nodes
+  WHERE node_type = 'wait'
+),
+walk AS (
+  SELECT w.flow_id, w.node_key AS origin, w.target AS cur, 1 AS depth
+  FROM w
+  UNION ALL
+  -- Keep stepping only while the current target is itself a wait node.
+  SELECT p.flow_id, p.origin, w.target, p.depth + 1
+  FROM walk p
+  JOIN w ON w.flow_id = p.flow_id AND w.node_key = p.cur
+  WHERE p.depth < 50
+)
+SELECT DISTINCT ON (flow_id, origin)
+  flow_id, origin, cur AS final_target
+FROM walk
+ORDER BY flow_id, origin, depth DESC;
+
+-- A flow whose ENTRY node was a wait node now enters at the first real
+-- node after it.
+--
+-- The entry-pointer column is named `entry_node_key` by this repo's
+-- add_flows.sql, but databases provisioned from the upstream wacrm
+-- schema call it `entry_node_id` (same meaning: a TEXT node_key, not a
+-- UUID). Detect which one this database has and update accordingly, so
+-- the migration runs on both. A database with neither is skipped rather
+-- than erroring.
+DO $$
+DECLARE
+  v_col TEXT;
+BEGIN
+  SELECT column_name INTO v_col
+  FROM information_schema.columns
+  WHERE table_schema = 'public'
+    AND table_name = 'flows'
+    AND column_name IN ('entry_node_key', 'entry_node_id')
+  ORDER BY CASE column_name WHEN 'entry_node_key' THEN 0 ELSE 1 END
+  LIMIT 1;
+
+  IF v_col IS NULL THEN
+    RAISE NOTICE 'public.flows has no entry-node column; skipping entry-node rewiring.';
+    RETURN;
+  END IF;
+
+  EXECUTE format($f$
+    UPDATE public.flows f
+    SET %I = wr.final_target
+    FROM _wait_resolution wr
+    WHERE wr.flow_id = f.id
+      AND f.%I = wr.origin
+  $f$, v_col, v_col);
+END $$;
 
 -- Runs currently parked on a wait node are moved forward too, so they
 -- don't point at a node that is about to disappear.
 UPDATE public.flow_runs r
-SET current_node_key = n.config->>'next_node_key'
-FROM public.flow_nodes n
-WHERE n.flow_id = r.flow_id
-  AND n.node_type = 'wait'
-  AND r.current_node_key = n.node_key;
+SET current_node_key = wr.final_target
+FROM _wait_resolution wr
+WHERE wr.flow_id = r.flow_id
+  AND r.current_node_key = wr.origin;
 
 -- The wait nodes themselves are now unreferenced.
 DELETE FROM public.flow_nodes WHERE node_type = 'wait';

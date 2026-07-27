@@ -86,3 +86,30 @@
   appears in the route manifest; both migrations executed against a real Postgres (PGlite)
   — 26 assertions on the upgrade path (edge rewiring, chain collapse, CHECK tightening,
   idempotency) and 12 on a fresh install, all passing.
+[2026-07-27 00:30:00] Fixed two bugs in supabase/migrations/remove_flows_cron.sql found when a
+  user ran it against a live database.
+
+  1. ERROR 42703: column f.entry_node_key does not exist.
+     The user's database names the flow entry-pointer column `entry_node_id` (the upstream
+     wacrm name) rather than `entry_node_key` (this repo's add_flows.sql). The migration now
+     detects which of the two columns exists and updates whichever it finds via a dynamic
+     EXECUTE; a flows table with neither is skipped with a NOTICE instead of erroring.
+
+     NOTE: the application code (engine.ts, api/flows/*, the builder) reads/writes
+     entry_node_key exclusively, so a database using entry_node_id is already out of sync
+     with the app independently of the cron removal. Documented in the port inventory.
+
+  2. Dangling entry/run pointers when waits were chained (found by expanded testing, not
+     reported). Edges inside node configs collapse correctly because that rewiring runs in a
+     repeat-until-stable loop, but flows' entry pointer and flow_runs.current_node_key were
+     updated once, outside the loop. For a chain w1 -> w2 -> real, a single hop left the
+     pointer on w2, which was then deleted — leaving the pointer referencing a missing node
+     and silently breaking the flow. Both pointers now resolve to the FINAL non-wait target
+     via a recursive CTE (_wait_resolution), depth-bounded at 50 so a self-referencing wait
+     or a cycle of waits terminates rather than looping forever.
+
+  Verified against real Postgres (PGlite): 37 assertions across BOTH schema shapes
+  (entry_node_key and entry_node_id) covering entry-was-a-wait, entry-was-a-wait-chain,
+  mid-graph splicing, button/list/condition edges, parked runs, CHECK tightening and
+  idempotency; plus edge cases — self-referencing wait, a 2-cycle of waits (terminates in
+  ~39ms), a wait with an empty target, and a fresh install.
