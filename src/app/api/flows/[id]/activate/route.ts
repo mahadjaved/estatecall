@@ -15,7 +15,6 @@ import { NextResponse } from 'next/server'
 import { requireRole, isDenied } from '@/lib/business/require-role'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 import { validateFlow, hasBlockingIssues } from '@/lib/flows/validate'
-import { nextScheduleRunAt } from '@/lib/flows/engine'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -43,7 +42,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if (!active) {
     const { error } = await supabase
       .from('flows')
-      .update({ status: 'draft', next_run_at: null })
+      .update({ status: 'draft' })
       .eq('id', id)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     return NextResponse.json({ ok: true, status: 'draft' })
@@ -67,18 +66,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     )
   }
 
-  // A schedule flow needs its first due time stamped now, otherwise the
-  // cron has nothing to compare against. The engine deliberately skips
-  // the first tick so activating at 09:01 doesn't immediately fan out a
-  // 09:00 daily run.
-  const patch: Record<string, unknown> = { status: 'active' }
-  if ((flow as any).trigger_type === 'schedule') {
-    const next = nextScheduleRunAt((flow as any).trigger_config ?? {})
-    patch.next_run_at = next ? next.toISOString() : null
-  }
-
-  const { error } = await supabase.from('flows').update(patch).eq('id', id)
+  const { error } = await supabase.from('flows').update({ status: 'active' }).eq('id', id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-  return NextResponse.json({ ok: true, status: 'active', issues, next_run_at: patch.next_run_at ?? null })
+  return NextResponse.json({ ok: true, status: 'active', issues })
 }

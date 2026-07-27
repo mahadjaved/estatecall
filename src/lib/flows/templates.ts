@@ -151,13 +151,13 @@ const VIEWING_REQUEST: FlowTemplate = {
 }
 
 // ============================================================
-// 3. New-lead nurture — waits, follows up, then hands off.
+// 3. New-lead nurture — welcomes, follows up, then hands off.
 // ============================================================
 const LEAD_NURTURE: FlowTemplate = {
   slug: 'lead_nurture',
   name: 'New lead follow-up',
   description:
-    'Fires when a contact is created. Sends a welcome, waits a day, checks in, and tags the contact.',
+    'Fires when a contact is created. Sends a welcome, asks whether they are still looking, and hands warm leads to an agent.',
   trigger_type: 'new_contact',
   trigger_config: {},
   entry_node_key: 'start',
@@ -168,13 +168,8 @@ const LEAD_NURTURE: FlowTemplate = {
       node_type: 'send_message',
       config: {
         text: "Welcome! We've saved your details. Reply any time and one of our agents will help you find the right property.",
-        next_node_key: 'hold',
+        next_node_key: 'check_in',
       },
-    },
-    {
-      node_key: 'hold',
-      node_type: 'wait',
-      config: { amount: 1, unit: 'days', next_node_key: 'check_in' },
     },
     {
       node_key: 'check_in',

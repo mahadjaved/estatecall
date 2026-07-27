@@ -1,7 +1,6 @@
 -- =====================================================================
 -- Flows (automations) — ported from wacrm (migrations 010 / 012 / 016 /
--- the account-scoped RLS half of 017, plus the wait-queue idea from
--- 006_automations.sql).
+-- the account-scoped RLS half of 017).
 -- =====================================================================
 -- A flow is a stateful, branching WhatsApp bot:
 --
@@ -21,7 +20,9 @@
 --   flow_run_events  append-only audit. Powers both runner idempotency
 --                    (refuses to advance twice on one wa_message_id)
 --                    and the run-history UI.
---   flow_pending_runs  wait-step queue, drained by /api/flows/cron.
+--
+-- The engine is purely event-driven — every advance happens on the
+-- inbound-message path — so there is no timer table and no cron.
 --
 -- EstateCall differences from wacrm, and why:
 --   * Tenancy is `business_id` (our tenant root) instead of
@@ -66,7 +67,6 @@ CREATE TABLE IF NOT EXISTS public.flows (
       'first_inbound_message',
       'inbound_message',
       'new_contact',
-      'schedule',
       'manual'
     )),
   trigger_config JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -75,11 +75,9 @@ CREATE TABLE IF NOT EXISTS public.flows (
   -- rather than the DB so drafts can always save.
   entry_node_key TEXT,
   fallback_policy JSONB NOT NULL DEFAULT
-    '{"on_unknown_reply":"reprompt","max_reprompts":2,"on_timeout_hours":24,"on_exhaust":"handoff"}'::jsonb,
+    '{"on_unknown_reply":"reprompt","max_reprompts":2,"on_exhaust":"handoff"}'::jsonb,
   execution_count INTEGER NOT NULL DEFAULT 0,
   last_executed_at TIMESTAMPTZ,
-  -- Schedule triggers only: when the cron should next fire this flow.
-  next_run_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -91,11 +89,6 @@ CREATE INDEX IF NOT EXISTS idx_flows_active_trigger
 
 CREATE INDEX IF NOT EXISTS idx_flows_business_created
   ON public.flows (business_id, created_at DESC);
-
--- Cron sweep for schedule-triggered flows.
-CREATE INDEX IF NOT EXISTS idx_flows_due
-  ON public.flows (next_run_at)
-  WHERE status = 'active' AND trigger_type = 'schedule';
 
 DROP TRIGGER IF EXISTS flows_set_updated_at ON public.flows;
 CREATE TRIGGER flows_set_updated_at BEFORE UPDATE ON public.flows
@@ -118,7 +111,6 @@ CREATE TABLE IF NOT EXISTS public.flow_nodes (
     'collect_input',
     'condition',
     'set_tag',
-    'wait',
     'webhook',
     'create_ticket',
     'handoff',
@@ -146,10 +138,10 @@ CREATE TABLE IF NOT EXISTS public.flow_runs (
   -- trail of what the bot did.
   contact_id UUID REFERENCES public.contacts(id) ON DELETE SET NULL,
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN (
-    'active',           -- awaiting customer input, or parked at a wait step
+    'active',           -- awaiting customer input
     'completed',        -- reached an end node
     'handed_off',       -- ended via a handoff node / exhausted fallback
-    'timed_out',        -- swept by cron after fallback_policy.on_timeout_hours
+    'timed_out',        -- legacy: written by the removed idle-run sweep
     'failed'            -- runner hit an unrecoverable error
   )),
   current_node_key TEXT,
@@ -186,6 +178,9 @@ CREATE INDEX IF NOT EXISTS idx_flow_runs_business_started
 CREATE TABLE IF NOT EXISTS public.flow_run_events (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   flow_run_id UUID NOT NULL REFERENCES public.flow_runs(id) ON DELETE CASCADE,
+  -- 'waiting' and 'timeout' are legacy: they were emitted by the
+  -- removed `wait` node and idle-run sweep. Kept in the CHECK so
+  -- historical rows on already-deployed databases stay valid.
   event_type TEXT NOT NULL CHECK (event_type IN (
     'started',
     'node_entered',
@@ -210,35 +205,7 @@ CREATE INDEX IF NOT EXISTS idx_flow_run_events_run_time
   ON public.flow_run_events (flow_run_id, created_at DESC);
 
 -- ---------------------------------------------------------------------
--- 5. flow_pending_runs — the wait-step queue.
---
--- A `wait` node suspends the run and enqueues a row here; the cron
--- endpoint drains rows where run_at <= now(), claims them by flipping
--- status to 'running' (a cheap lock that stops overlapping cron
--- invocations double-processing), and resumes the run from
--- `resume_node_key`.
---
--- Service-role only: no authenticated policy is granted, mirroring
--- wacrm's automation_pending_executions.
--- ---------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.flow_pending_runs (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  flow_run_id UUID NOT NULL REFERENCES public.flow_runs(id) ON DELETE CASCADE,
-  flow_id UUID NOT NULL REFERENCES public.flows(id) ON DELETE CASCADE,
-  business_id UUID NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
-  resume_node_key TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending'
-    CHECK (status IN ('pending', 'running', 'done', 'failed')),
-  run_at TIMESTAMPTZ NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE INDEX IF NOT EXISTS idx_flow_pending_due
-  ON public.flow_pending_runs (run_at)
-  WHERE status = 'pending';
-
--- ---------------------------------------------------------------------
--- 6. Atomic execution counter.
+-- 5. Atomic execution counter.
 --
 -- Read-modify-write from the app races: two webhooks starting runs on
 -- the same flow both read N and both write N+1, losing a count.
@@ -259,7 +226,7 @@ GRANT EXECUTE ON FUNCTION public.increment_flow_execution_count(UUID)
   TO authenticated, service_role;
 
 -- ---------------------------------------------------------------------
--- 7. RLS
+-- 6. RLS
 --
 -- Viewers read; agents+ write flows and nodes. Runs and events are
 -- read-only for members — every write goes through the service-role
@@ -269,7 +236,6 @@ ALTER TABLE public.flows            ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.flow_nodes       ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.flow_runs        ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.flow_run_events  ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.flow_pending_runs ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Members read flows" ON public.flows;
 CREATE POLICY "Members read flows" ON public.flows FOR SELECT TO authenticated
@@ -312,5 +278,3 @@ CREATE POLICY "Members read flow run events" ON public.flow_run_events FOR SELEC
     WHERE r.id = flow_run_events.flow_run_id
       AND public.is_business_member(r.business_id, 'viewer')
   ));
-
--- flow_pending_runs: intentionally no authenticated policy.

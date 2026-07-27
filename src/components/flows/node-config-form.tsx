@@ -4,7 +4,7 @@
  * Per-node configuration form.
  *
  * Ported from wacrm's `src/components/flows/forms/node-config-form.tsx`,
- * extended with forms for the node types this port adds (wait, webhook,
+ * extended with forms for the node types this port adds (webhook,
  * send_template, create_ticket).
  *
  * One component with a switch on `node_type` rather than fourteen
@@ -22,7 +22,6 @@ import { useFlowEditor } from './flow-editor-state'
 import {
   Field,
   NodeKeySelect,
-  NumberField,
   SelectField,
   TextAreaField,
   TextField,
@@ -619,39 +618,6 @@ export function NodeConfigForm({ node, tags }: { node: BuilderNode; tags: TagOpt
             error={err('tag_id')}
             disabled={!canEdit}
           />
-          {nextPicker}
-        </div>
-      )
-
-    case 'wait':
-      return (
-        <div className="space-y-3">
-          <p className="text-xs text-muted-foreground">
-            Pauses the run. It resumes on the next scheduled sweep after the delay, so treat the
-            timing as approximate rather than exact.
-          </p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <NumberField
-              label="Wait for"
-              value={Number(cfg.amount ?? 1)}
-              onChange={(v) => set({ amount: v })}
-              min={1}
-              error={err('amount')}
-              disabled={!canEdit}
-            />
-            <SelectField
-              label="Unit"
-              value={(str(cfg.unit) || 'hours') as 'minutes' | 'hours' | 'days'}
-              onChange={(v) => set({ unit: v })}
-              options={[
-                { value: 'minutes', label: 'Minutes' },
-                { value: 'hours', label: 'Hours' },
-                { value: 'days', label: 'Days' },
-              ]}
-              error={err('unit')}
-              disabled={!canEdit}
-            />
-          </div>
           {nextPicker}
         </div>
       )

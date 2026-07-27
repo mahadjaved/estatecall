@@ -35,3 +35,54 @@
     new columns are not yet migrated
   - Migration: supabase/migrations/add_website_luxury_fields.sql (hero_image_url, stats, social columns;
     new defaults; template + stock-color upgrades)
+[2026-07-27 00:00:00] Removed the cron feature from Flows entirely. The flow engine is now
+  fully event-driven — every advance happens on the inbound-message path — so there is no
+  timer, no background worker, and no scheduling secret to configure.
+
+  Removed (all three were driven by the periodic tick):
+    - /api/flows/cron route + the vercel.json cron entry (vercel.json held only the cron
+      block, so the file is gone)
+    - `wait` node — parked a run in flow_pending_runs until a tick resumed it
+    - `schedule` trigger — fanned a flow out to contacts when flows.next_run_at came due
+    - idle-run sweep + its `on_timeout_hours` fallback setting
+
+  Kept intact — every other automation option still works:
+    - Triggers: keyword, first_inbound_message, inbound_message, new_contact, manual
+    - Nodes: start, send_message, send_buttons, send_list, send_media, send_template,
+      collect_input, condition, set_tag, webhook, create_ticket, handoff, end
+    - Fallback policy: on_unknown_reply, max_reprompts, on_exhaust
+
+  Files modified:
+    - src/lib/flows/types.ts (dropped WaitNodeConfig, ScheduleTriggerConfig, the 'wait' and
+      'schedule' union members, FlowRow.next_run_at, policy.on_timeout_hours, the 'waiting'
+      DispatchOutcome; kept legacy 'timed_out'/'waiting'/'timeout' so historical rows typecheck)
+    - src/lib/flows/engine.ts (removed the wait node case, the wait branch in
+      handleReplyForActiveRun, waitMs(), nextScheduleRunAt(), resumePendingRun(),
+      sweepTimedOutRuns(), runDueScheduledFlows())
+    - src/lib/flows/node-meta.ts, edges.ts, validate.ts (dropped wait/schedule metadata,
+      the single-out edge entry, and the wait + schedule validators)
+    - src/lib/flows/fallback.ts (dropped on_timeout_hours resolution)
+    - src/lib/flows/templates.ts (lead_nurture no longer waits a day; welcome -> check_in)
+    - src/components/flows/node-config-form.tsx (removed the Wait form)
+    - src/components/flows/flow-builder.tsx (removed the Schedule trigger panel and the
+      "Abandon a silent run after (hours)" field)
+    - src/app/api/flows/[id]/activate/route.ts (no longer stamps next_run_at)
+    - src/app/(dashboard)/admin/flows/[id]/runs/page.tsx (comment: timed_out is legacy)
+    - supabase/migrations/add_flows.sql (fresh installs: no flow_pending_runs table, no
+      next_run_at column, tightened CHECKs, updated fallback_policy default)
+    - docs/wacrm-port-inventory.md
+
+  Migration for already-deployed databases:
+    supabase/migrations/remove_flows_cron.sql — drops flow_pending_runs and
+    flows.next_run_at, tightens the trigger_type/node_type CHECKs, and MIGRATES existing
+    rows rather than breaking them: saved `wait` nodes are spliced out (every edge pointing
+    at one — single-out, condition branches, button rows, list rows — is repointed at the
+    wait node's target, and chains of consecutive waits collapse), runs parked on a wait
+    node move forward, and `schedule` flows become `manual` drafts. Historical
+    'timed_out' runs and 'waiting'/'timeout' events are preserved for the run-history UI.
+    Idempotent.
+
+  Verified: tsc --noEmit clean; full `next build` succeeds and /api/flows/cron no longer
+  appears in the route manifest; both migrations executed against a real Postgres (PGlite)
+  — 26 assertions on the upgrade path (edge rewiring, chain collapse, CHECK tightening,
+  idempotency) and 12 on a fresh install, all passing.

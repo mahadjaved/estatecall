@@ -15,7 +15,7 @@ This file is the Step 1 + Step 2 written output required before implementation.
 | Runtime lib | `src/lib/flows/{types,engine,fallback,meta-send,validate,templates,edges,layout,admin-client}.ts` |
 | Builder UI | `src/components/flows/{flow-builder,flow-canvas,flow-editor-shell,flow-editor-state,header,shared,validation-panel}.tsx`, `src/components/flows/forms/{fields,node-config-form}.tsx` |
 | Pages | `src/app/(dashboard)/flows/page.tsx`, `flows/[id]/page.tsx`, `flows/[id]/runs/page.tsx` |
-| API | `src/app/api/flows/route.ts`, `flows/[id]/route.ts`, `flows/[id]/activate/route.ts`, `flows/[id]/runs/route.ts`, `flows/cron/route.ts`, `flows/templates/route.ts` |
+| API | `src/app/api/flows/route.ts`, `flows/[id]/route.ts`, `flows/[id]/activate/route.ts`, `flows/[id]/runs/route.ts`, `flows/templates/route.ts` |
 | Integration | `dispatchInboundToFlows()` called from the WhatsApp webhook inbound path before automations |
 
 DB objects: `flows` (name, description, status draft/active/archived, trigger_type
@@ -93,7 +93,7 @@ Members tab; `/join/[token]` public invite acceptance page.
 | `send_template` step | `sendAndRecordTemplate()` in `src/lib/whatsapp/outbound.ts` |
 | `engineSend*` via `whatsapp_config` | `src/lib/whatsapp/{graph,outbound,config}.ts` |
 | `supabaseAdmin()` | `createServiceClient()` in `src/lib/whatsapp/supabase.ts` |
-| Vercel-cron drained `automation_pending_executions` | same design, `/api/flows/cron` guarded by `FLOWS_CRON_SECRET` |
+| Vercel-cron drained `automation_pending_executions` | **no equivalent** — the timer-driven features were dropped, so there is no cron route (see "Operating the flow engine — no cron") |
 | `@xyflow/react` + `@dagrejs/dagre` | **installed** (we had no node/graph library) |
 
 ### What our Team Management was missing (the "unfinished" part)
@@ -126,12 +126,13 @@ the union:
 
 * `flows` + `flow_nodes` + `flow_runs` + `flow_run_events` — the node graph and
   its visual builder (ported from wacrm Flows).
-* Trigger set extended with wacrm Automations' triggers that the brief calls
-  for: `new_contact` and `schedule` in addition to `keyword`,
-  `first_inbound_message`, `inbound_message` and `manual`.
-* Node set extended with wacrm Automations' step types the brief calls for:
-  `wait` (queued via `flow_pending_runs`, drained by cron) and `webhook`
-  (SSRF-guarded HTTP POST), plus `create_ticket` in place of `create_deal`.
+* Trigger set extended with wacrm Automations' `new_contact` trigger, in
+  addition to `keyword`, `first_inbound_message`, `inbound_message` and
+  `manual`.
+* Node set extended with wacrm Automations' `webhook` step (SSRF-guarded HTTP
+  POST), plus `create_ticket` in place of `create_deal`.
+* **Not ported: anything needing a periodic tick.** wacrm's `wait` step and
+  `schedule` trigger are both driven by a cron endpoint; see "No cron" below.
 
 This avoids shipping two overlapping builders and two overlapping run-log
 screens in an app that has one messaging pipeline.
@@ -144,23 +145,51 @@ screens in an app that has one messaging pipeline.
 | `create_deal` step (pipelines/deals) | `create_ticket` node writing to `tickets` | no deals/pipelines in this product |
 | shadcn `Sheet`/`Button`/`Badge` primitives | our `card-surface` / `btn-primary` / `input-field` component classes in `src/styles/globals.css` | we have no shadcn install |
 | `next-intl` translated strings | literal English strings | app is single-locale |
-| Vercel Cron for the wait queue | `/api/flows/cron` + `vercel.json` cron entry, shared-secret header | same mechanism, made explicit |
+| Vercel Cron for the wait queue | **not ported** — no timer-driven features, so no cron endpoint and no `vercel.json` cron entry |
 | `profiles.beta_features` gating ("Flows (Beta)") | **not ported** — Flows ships unflagged and with no "Beta" tag, per instruction |
 
 ---
 
-## Operating the flow engine
+## Operating the flow engine — no cron
 
-`wait` nodes, `schedule` triggers, and the idle-run sweep all need a
-periodic tick. Set **`FLOWS_CRON_SECRET`** (any long random string) and
-hit `GET /api/flows/cron` on a schedule with either
-`x-cron-secret: <secret>` or `Authorization: Bearer <secret>`.
+The flow engine is **entirely event-driven**: every advance happens on
+the inbound-message path (or on an explicit "Run now" / `new_contact`
+dispatch). There is no timer, no background worker, no cron endpoint and
+no scheduling secret to configure. Deploy the app and flows work.
 
-`vercel.json` already declares a 5-minute Vercel Cron entry; on Vercel,
-setting `CRON_SECRET` is enough (the route accepts it as a fallback).
-Self-hosting, any pinger works:
+This is a deliberate removal of the cron feature that the original port
+carried over from wacrm. Three things went with it:
 
-    */5 * * * * curl -fsS -H "x-cron-secret: $FLOWS_CRON_SECRET" https://<host>/api/flows/cron
+| Removed | What it did | Why it went |
+| --- | --- | --- |
+| `wait` node | parked a run in `flow_pending_runs` until a cron tick resumed it | needs a periodic tick |
+| `schedule` trigger | fanned a flow out to contacts when `flows.next_run_at` came due | needs a periodic tick |
+| idle-run sweep (`on_timeout_hours`) | retired runs left idle too long | needs a periodic tick |
 
-Without it, flows still trigger and run — only `wait` steps, scheduled
-flows, and the timeout sweep stall.
+Everything else is untouched and still supported:
+
+* **Triggers** — `keyword`, `first_inbound_message`, `inbound_message`,
+  `new_contact`, `manual`.
+* **Nodes** — `start`, `send_message`, `send_buttons`, `send_list`,
+  `send_media`, `send_template`, `collect_input`, `condition`, `set_tag`,
+  `webhook`, `create_ticket`, `handoff`, `end`.
+* **Fallback policy** — `on_unknown_reply`, `max_reprompts`, `on_exhaust`.
+
+### Migrating an existing database
+
+Run `supabase/migrations/remove_flows_cron.sql`. It drops
+`flow_pending_runs` and `flows.next_run_at`, tightens the `trigger_type`
+and `node_type` CHECK constraints, and migrates existing rows rather
+than breaking them:
+
+* saved `wait` nodes are spliced out — every edge pointing at one is
+  repointed at whatever the wait node pointed to (chains of consecutive
+  waits collapse), then the node is deleted;
+* runs parked on a wait node are moved forward to the resume step;
+* `schedule` flows become `manual` drafts, so they stop looking live
+  while doing nothing.
+
+Historical `flow_runs.status = 'timed_out'` rows and
+`flow_run_events.event_type IN ('waiting','timeout')` rows are
+deliberately preserved — nothing writes them any more, but the
+run-history screen still renders them.

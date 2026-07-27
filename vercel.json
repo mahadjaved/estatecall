@@ -1,8 +1,0 @@
-{
-  "crons": [
-    {
-      "path": "/api/flows/cron",
-      "schedule": "*/5 * * * *"
-    }
-  ]
-}
