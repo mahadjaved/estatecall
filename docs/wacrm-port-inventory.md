@@ -195,13 +195,31 @@ databases provisioned from the upstream wacrm schema name it
 **`entry_node_id`** (same meaning — a TEXT `node_key`, not a UUID). The
 migration detects which one is present and updates whichever it finds.
 
-> **Heads-up if your database has `entry_node_id`:** the application
-> code reads and writes `entry_node_key` exclusively (`engine.ts`,
-> `api/flows/*`, the builder). A database using `entry_node_id` is
-> therefore already out of sync with the app independently of this
-> change — flows would fail to resolve an entry node. Worth reconciling
-> separately; renaming the column to `entry_node_key` is the smaller
-> fix, since that is what every code path expects.
+It also refuses to fail on data it doesn't own: the `trigger_type` and
+`node_type` CHECK constraints are only tightened when every existing row
+already satisfies them. A database carrying node types this app never
+implemented (wacrm's `create_deal`, `assign_conversation`, …) gets a
+NOTICE pointing at `reconcile_flows_schema.sql` instead of an aborted
+migration.
+
+### Reconciling a schema that drifted from the app
+
+If your `flows` table came from wacrm's schema rather than this repo's
+`add_flows.sql`, more than the entry pointer may differ — wacrm uses
+`account_id` where this app uses `business_id`, carries a NOT NULL
+`conversation_id` this app never populates, and ships node types this
+app doesn't implement. The application would fail against any of those.
+
+Two files handle it:
+
+| File | What it does |
+| --- | --- |
+| `check_flows_schema.sql` | **Read-only.** Prints a column-by-column verdict — `OK` / `MISSING` / `RENAME` / `EXTRA` — so you can see the drift before changing anything. |
+| `reconcile_flows_schema.sql` | Converges the schema onto what the app expects: renames `entry_node_id`→`entry_node_key` and `account_id`→`business_id`, adds missing columns, drops the cron leftovers, resets the CHECK constraints (migrating offending rows first — unsupported node types become a no-op `end`), recreates the `increment_flow_execution_count` RPC, and re-asserts indexes and RLS. |
+
+Both are idempotent, and `reconcile_flows_schema.sql` repeats the cron
+cleanup, so running it alone is sufficient — the two files converge to
+the same state in either order.
 
 Historical `flow_runs.status = 'timed_out'` rows and
 `flow_run_events.event_type IN ('waiting','timeout')` rows are

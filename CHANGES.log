@@ -113,3 +113,42 @@
   mid-graph splicing, button/list/condition edges, parked runs, CHECK tightening and
   idempotency; plus edge cases — self-referencing wait, a 2-cycle of waits (terminates in
   ~39ms), a wait with an empty target, and a fresh install.
+[2026-07-27 01:15:00] Added Flows schema reconciliation, after the entry_node_id error revealed
+  the deployed database was provisioned from wacrm's schema rather than this repo's
+  add_flows.sql.
+
+  New files:
+    - supabase/migrations/check_flows_schema.sql — READ-ONLY diagnostic. Prints a
+      column-by-column verdict (OK / MISSING / RENAME / EXTRA) for flows, flow_nodes,
+      flow_runs, flow_run_events, the cron leftovers, the RPC and the CHECK constraints.
+      Changes nothing; run it first to see the drift.
+    - supabase/migrations/reconcile_flows_schema.sql — converges a drifted schema onto what
+      the app expects: renames entry_node_id -> entry_node_key and account_id -> business_id
+      (flows + flow_runs), adds every missing column the app reads, relaxes wacrm's NOT NULL
+      conversation_id (unused here), drops the cron leftovers, resets all four CHECK
+      constraints after migrating offending rows (unsupported wacrm node types such as
+      create_deal / assign_conversation become a no-op `end`; unsupported triggers become
+      manual drafts), recreates increment_flow_execution_count, retires duplicate active runs
+      so the one-active-run-per-contact unique index can be created, and re-asserts indexes,
+      the updated_at trigger and RLS. Idempotent, and it repeats the cron cleanup so running
+      it alone is sufficient.
+
+  Also fixed in remove_flows_cron.sql: ADD CONSTRAINT aborts if any existing row violates it,
+  so on a wacrm-shaped database (create_deal, assign_conversation nodes) the whole migration
+  failed with "check constraint flow_nodes_node_type_check is violated by some row". Those
+  rows aren't that file's business, so each CHECK is now added only when the data already
+  satisfies it, otherwise skipped with a NOTICE pointing at reconcile_flows_schema.sql.
+  Verified the constraint is still applied when the data IS clean, so nothing is weakened.
+
+  Verified against real Postgres (PGlite), 39 assertions over four scenarios:
+    A. a genuinely wacrm-shaped DB (account_id, entry_node_id, NOT NULL conversation_id,
+       wacrm-only node types, a schedule trigger, a wait chain as the entry node, two
+       conflicting active runs, no RPC) -> both migrations, each run twice. Confirms the
+       renames, the added columns, wait/schedule retirement, duplicate-run cleanup, the
+       working RPC, and that the exact INSERT/SELECT shapes engine.ts and api/flows/route.ts
+       issue all succeed afterwards.
+    B. an already-correct DB -> reconcile is a no-op that preserves flows, nodes and triggers.
+    C. reconcile alone, without remove_flows_cron -> still converges.
+    D. the diagnostic returns rows, changes nothing, and flags both renames.
+  Plus a regression run of the original upgrade path on both column names. tsc clean;
+  next build compiles successfully.

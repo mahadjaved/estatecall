@@ -303,34 +303,70 @@ ALTER TABLE public.flows DROP COLUMN IF EXISTS next_run_at;
 -- keeps 'waiting' / 'timeout': nothing writes them any more, but
 -- historical rows still hold them and the run-history UI still renders
 -- them.
+--
+-- ADD CONSTRAINT fails outright if ANY existing row violates it. A
+-- database carrying node types or triggers this app never implemented
+-- (a wacrm-shaped one has `create_deal`, `assign_conversation`, …) would
+-- therefore abort the whole migration. Those rows are not this file's
+-- business, so each constraint is added only when the data already
+-- satisfies it; otherwise it is skipped with a NOTICE pointing at
+-- reconcile_flows_schema.sql, which migrates the offending rows first.
 -- ---------------------------------------------------------------------
-ALTER TABLE public.flows DROP CONSTRAINT IF EXISTS flows_trigger_type_check;
-ALTER TABLE public.flows ADD CONSTRAINT flows_trigger_type_check
-  CHECK (trigger_type IN (
-    'keyword',
-    'first_inbound_message',
-    'inbound_message',
-    'new_contact',
-    'manual'
-  ));
+DO $$
+DECLARE
+  v_bad INTEGER;
+BEGIN
+  SELECT count(*) INTO v_bad FROM public.flows
+  WHERE trigger_type NOT IN (
+    'keyword','first_inbound_message','inbound_message','new_contact','manual'
+  );
 
-ALTER TABLE public.flow_nodes DROP CONSTRAINT IF EXISTS flow_nodes_node_type_check;
-ALTER TABLE public.flow_nodes ADD CONSTRAINT flow_nodes_node_type_check
-  CHECK (node_type IN (
-    'start',
-    'send_message',
-    'send_buttons',
-    'send_list',
-    'send_media',
-    'send_template',
-    'collect_input',
-    'condition',
-    'set_tag',
-    'webhook',
-    'create_ticket',
-    'handoff',
-    'end'
-  ));
+  IF v_bad > 0 THEN
+    RAISE NOTICE
+      'Skipping flows.trigger_type CHECK: % row(s) use a trigger this app does not support. Run reconcile_flows_schema.sql.',
+      v_bad;
+  ELSE
+    ALTER TABLE public.flows DROP CONSTRAINT IF EXISTS flows_trigger_type_check;
+    ALTER TABLE public.flows ADD CONSTRAINT flows_trigger_type_check
+      CHECK (trigger_type IN (
+        'keyword',
+        'first_inbound_message',
+        'inbound_message',
+        'new_contact',
+        'manual'
+      ));
+  END IF;
+
+  SELECT count(*) INTO v_bad FROM public.flow_nodes
+  WHERE node_type NOT IN (
+    'start','send_message','send_buttons','send_list','send_media','send_template',
+    'collect_input','condition','set_tag','webhook','create_ticket','handoff','end'
+  );
+
+  IF v_bad > 0 THEN
+    RAISE NOTICE
+      'Skipping flow_nodes.node_type CHECK: % row(s) use a node type this app does not implement. Run reconcile_flows_schema.sql.',
+      v_bad;
+  ELSE
+    ALTER TABLE public.flow_nodes DROP CONSTRAINT IF EXISTS flow_nodes_node_type_check;
+    ALTER TABLE public.flow_nodes ADD CONSTRAINT flow_nodes_node_type_check
+      CHECK (node_type IN (
+        'start',
+        'send_message',
+        'send_buttons',
+        'send_list',
+        'send_media',
+        'send_template',
+        'collect_input',
+        'condition',
+        'set_tag',
+        'webhook',
+        'create_ticket',
+        'handoff',
+        'end'
+      ));
+  END IF;
+END $$;
 
 -- ---------------------------------------------------------------------
 -- 5. Drop the now-meaningless `on_timeout_hours` fallback setting.
