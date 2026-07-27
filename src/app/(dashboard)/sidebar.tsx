@@ -23,7 +23,6 @@ import {
   MessageSquare,
   ScrollText,
   MessageCircle,
-  Workflow,
   ChevronDown,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
@@ -60,7 +59,6 @@ const getSections = (unreadCount: number): NavSection[] => [
     links: [
       { href: '/admin/agents', label: 'AI Agent', icon: Bot },
       { href: '/admin/whatsapp', label: 'WhatsApp', icon: MessageCircle },
-      { href: '/admin/flows', label: 'Flows', icon: Workflow },
       { href: '/admin/widget', label: 'Widget', icon: Code },
       { href: '/admin/website', label: 'Website', icon: Globe },
       { href: '/admin/tickets', label: 'Tickets', icon: MessageSquare },
