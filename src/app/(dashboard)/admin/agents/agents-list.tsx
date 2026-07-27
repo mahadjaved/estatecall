@@ -285,7 +285,7 @@ export default function AgentsList() {
       <div className="card-surface">
         <table className="w-full">
           <thead>
-            <tr className="border-b" style={{ borderColor: 'var(--border)' }}>
+            <tr className="border-b" style={{ borderColor: 'hsl(var(--divider))' }}>
               <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Agent</th>
               <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Knowledge</th>
               <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Status</th>
@@ -296,7 +296,7 @@ export default function AgentsList() {
           <tbody>
             {loading ? (
               Array.from({ length: 3 }).map((_, i) => (
-                <tr key={i} className="border-b last:border-0" style={{ borderColor: 'var(--border)' }}>
+                <tr key={i} className="border-b last:border-0" style={{ borderColor: 'hsl(var(--divider))' }}>
                   <td className="px-5 py-3"><div className="w-32 h-4 rounded shimmer-bg" /></td>
                   <td className="px-5 py-3"><div className="w-24 h-4 rounded shimmer-bg" /></td>
                   <td className="px-5 py-3"><div className="w-16 h-5 rounded shimmer-bg" /></td>
@@ -314,7 +314,7 @@ export default function AgentsList() {
               </tr>
             ) : (
               agents.map((agent) => (
-                <tr key={agent.id} className="border-b last:border-0 hover:bg-[var(--bg-raised)] transition-colors" style={{ borderColor: 'var(--border)' }}>
+                <tr key={agent.id} className="border-b last:border-0 hover:bg-[var(--bg-raised)] transition-colors" style={{ borderColor: 'hsl(var(--divider))' }}>
                   <td className="px-5 py-3">
                     <div className="flex items-center gap-3">
                       <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: 'var(--teal-50)' }}>
@@ -332,7 +332,7 @@ export default function AgentsList() {
                     {(agent.knowledge_documents?.length ?? 0) > 0 ? (
                       <div className="flex flex-wrap gap-1">
                         {agent.knowledge_documents!.slice(0, 3).map((d) => (
-                          <span key={d.id} className="inline-flex items-center gap-1 text-[10.5px] px-2 py-0.5 rounded-full border" style={{ borderColor: 'var(--border)', color: 'var(--text-2)' }}>
+                          <span key={d.id} className="inline-flex items-center gap-1 text-[10.5px] px-2 py-0.5 rounded-full border" style={{ borderColor: 'hsl(var(--divider))', color: 'var(--text-2)' }}>
                             <BookOpen className="w-3 h-3" /> {d.title}
                           </span>
                         ))}
@@ -367,7 +367,7 @@ export default function AgentsList() {
                             animate={{ opacity: 1, scale: 1, y: 0 }}
                             exit={{ opacity: 0, scale: 0.95, y: -4 }}
                             className="absolute right-0 top-full mt-1 w-40 rounded-lg border py-1"
-                            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border)', boxShadow: 'var(--shadow-dropdown)', zIndex: 60 }}
+                            style={{ background: 'var(--bg-surface)', borderColor: 'hsl(var(--divider))', boxShadow: 'var(--shadow-dropdown)', zIndex: 60 }}
                           >
                             <button
                               onClick={() => openEdit(agent)}
@@ -385,7 +385,7 @@ export default function AgentsList() {
                               {agent.is_active ? <PowerOff className="w-3.5 h-3.5" /> : <Power className="w-3.5 h-3.5" />}
                               {agent.is_active ? 'Deactivate' : 'Activate'}
                             </button>
-                            <div className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />
+                            <div className="my-1 border-t" style={{ borderColor: 'hsl(var(--divider))' }} />
                             <button
                               onClick={() => deleteAgent(agent.id)}
                               className="w-full flex items-center gap-2 px-3 py-2 text-[13px] text-red-500 hover:bg-red-50 transition-colors"
@@ -468,7 +468,7 @@ export default function AgentsList() {
                       Add documents that only this agent should use (in addition to business-wide knowledge from the Knowledge tab).
                     </p>
 
-                    <div className="space-y-2 mb-3 max-h-40 overflow-y-auto rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+                    <div className="space-y-2 mb-3 max-h-40 overflow-y-auto rounded-lg border p-3" style={{ borderColor: 'hsl(var(--divider))' }}>
                       {allDocs.filter((doc) => !doc.agent_id || doc.agent_id === editingAgent?.id).length > 0 ? (
                         allDocs
                           .filter((doc) => !doc.agent_id || doc.agent_id === editingAgent?.id)
@@ -508,7 +508,7 @@ export default function AgentsList() {
                     )}
 
                     {showAddDocForAgent && editingAgent && (
-                      <div className="border rounded-lg p-4 mb-3 space-y-3" style={{ borderColor: 'var(--border)', background: 'var(--bg-raised)' }}>
+                      <div className="border rounded-lg p-4 mb-3 space-y-3" style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-raised)' }}>
                         <input
                           className="input-field"
                           placeholder="Document title"

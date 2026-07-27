@@ -51,7 +51,7 @@ export default function ListingDetailModal({ listing, onClose, onToggleActive }:
         exit={{ opacity: 0, scale: 0.95, y: 10 }}
         transition={{ duration: 0.2 }}
         className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl"
-        style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}
+        style={{ background: 'var(--bg-surface)', border: '1px solid hsl(var(--divider))' }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Photo Gallery */}
@@ -211,7 +211,7 @@ export default function ListingDetailModal({ listing, onClose, onToggleActive }:
           </div>
 
           {/* Actions */}
-          <div className="flex items-center gap-3 pt-4 border-t" style={{ borderColor: 'var(--border)' }}>
+          <div className="flex items-center gap-3 pt-4 border-t" style={{ borderColor: 'hsl(var(--divider))' }}>
             <button
               onClick={() => onToggleActive(listing)}
               className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-[13px] font-medium transition-all ${

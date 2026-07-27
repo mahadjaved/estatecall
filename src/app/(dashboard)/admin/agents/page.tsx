@@ -10,6 +10,7 @@ import AiKnowledge from './ai-knowledge'
 import AiUsage from './ai-usage'
 import type { AiProviderMeta, PublicAiConfig } from './ai-types'
 import { cn } from '@/lib/utils'
+import { useDeepLinkTab } from '@/hooks/use-deep-link-action'
 
 type Tab = 'setup' | 'playground' | 'knowledge' | 'usage' | 'agents'
 
@@ -21,8 +22,13 @@ const TABS: Array<{ id: Tab; label: string; icon: typeof Bot }> = [
   { id: 'agents', label: 'Saved Agents', icon: Bot },
 ]
 
+const TAB_IDS = TABS.map((t) => t.id) as readonly Tab[]
+
 export default function AgentsPage() {
   const [tab, setTab] = useState<Tab>('setup')
+
+  // Global search can land on a specific sub-page, e.g. AI Agent → Knowledge.
+  useDeepLinkTab<Tab>(TAB_IDS, setTab)
   const [config, setConfig] = useState<PublicAiConfig | null>(null)
   const [providers, setProviders] = useState<Record<string, AiProviderMeta>>({})
   const [loading, setLoading] = useState(true)

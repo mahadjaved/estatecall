@@ -236,13 +236,13 @@ export default function TicketsPage() {
             display: 'flex',
             flexDirection: 'column',
             background: 'var(--bg-surface)',
-            border: '1px solid var(--border)',
+            border: '1px solid hsl(var(--divider))',
             borderRadius: '12px',
             overflow: 'hidden',
           }}
         >
           {/* Search */}
-          <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)' }}>
+          <div style={{ padding: '12px 16px', borderBottom: '1px solid hsl(var(--divider))' }}>
             <div
               style={{
                 display: 'flex',
@@ -251,7 +251,7 @@ export default function TicketsPage() {
                 padding: '8px 12px',
                 borderRadius: '8px',
                 background: 'var(--bg-raised)',
-                border: '1px solid var(--border)',
+                border: '1px solid hsl(var(--divider))',
               }}
             >
               <Search className="w-4 h-4" style={{ color: 'var(--text-3)' }} />
@@ -278,7 +278,7 @@ export default function TicketsPage() {
               display: 'flex',
               gap: '4px',
               padding: '8px 16px',
-              borderBottom: '1px solid var(--border)',
+              borderBottom: '1px solid hsl(var(--divider))',
               overflowX: 'auto',
             }}
           >
@@ -338,7 +338,7 @@ export default function TicketsPage() {
                     style={{
                       padding: '12px 16px',
                       cursor: 'pointer',
-                      borderBottom: '1px solid var(--border)',
+                      borderBottom: '1px solid hsl(var(--divider))',
                       background: isSelected ? 'var(--bg-raised)' : 'transparent',
                       borderLeft: isSelected ? '3px solid var(--teal-600)' : '3px solid transparent',
                       transition: 'background 0.15s',
@@ -357,7 +357,7 @@ export default function TicketsPage() {
                           height: '32px',
                           borderRadius: '50%',
                           background: 'var(--bg-raised)',
-                          border: '1px solid var(--border)',
+                          border: '1px solid hsl(var(--divider))',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
@@ -454,7 +454,7 @@ export default function TicketsPage() {
             display: 'flex',
             flexDirection: 'column',
             background: 'var(--bg-surface)',
-            border: '1px solid var(--border)',
+            border: '1px solid hsl(var(--divider))',
             borderRadius: '12px',
             overflow: 'hidden',
             minWidth: 0,
@@ -485,7 +485,7 @@ export default function TicketsPage() {
               <div
                 style={{
                   padding: '16px 20px',
-                  borderBottom: '1px solid var(--border)',
+                  borderBottom: '1px solid hsl(var(--divider))',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
@@ -536,7 +536,7 @@ export default function TicketsPage() {
                       fontSize: '12px',
                       padding: '6px 10px',
                       borderRadius: '6px',
-                      border: '1px solid var(--border)',
+                      border: '1px solid hsl(var(--divider))',
                       background: 'var(--bg-raised)',
                       color: 'var(--text-2)',
                       cursor: 'pointer',
@@ -617,7 +617,7 @@ export default function TicketsPage() {
                               padding: '10px 14px',
                               borderRadius: isAgent ? '12px 12px 4px 12px' : '12px 12px 12px 4px',
                               background: isAgent ? 'var(--teal-600)' : 'var(--bg-raised)',
-                              border: isAgent ? 'none' : '1px solid var(--border)',
+                              border: isAgent ? 'none' : '1px solid hsl(var(--divider))',
                               color: isAgent ? '#fff' : 'var(--text-1)',
                               fontSize: '13px',
                               lineHeight: '1.5',
@@ -647,7 +647,7 @@ export default function TicketsPage() {
               <div
                 style={{
                   padding: '12px 20px',
-                  borderTop: '1px solid var(--border)',
+                  borderTop: '1px solid hsl(var(--divider))',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '10px',
@@ -668,7 +668,7 @@ export default function TicketsPage() {
                     flex: 1,
                     padding: '10px 14px',
                     borderRadius: '8px',
-                    border: '1px solid var(--border)',
+                    border: '1px solid hsl(var(--divider))',
                     background: 'var(--bg-raised)',
                     fontSize: '13px',
                     color: 'var(--text-1)',

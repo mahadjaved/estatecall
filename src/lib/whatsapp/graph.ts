@@ -163,6 +163,139 @@ export async function sendTemplateMessage(
   })
 }
 
+/** Media kinds the composer can send. Meta keys the payload by this value. */
+export type OutboundMediaType = 'image' | 'video' | 'document' | 'audio'
+
+/**
+ * Send an image / video / document / audio message by public URL.
+ *
+ * Meta fetches `mediaUrl` itself at send time, so the URL must be publicly
+ * reachable — we upload attachments to a public Storage bucket first.
+ * Captions are only honoured for image, video, and document.
+ */
+export async function sendMediaMessage(
+  creds: WhatsAppCredentials,
+  to: string,
+  media: {
+    type: OutboundMediaType
+    url: string
+    caption?: string
+    filename?: string
+  },
+  options: { replyToMessageId?: string } = {}
+): Promise<GraphResult<GraphSendResponse>> {
+  const node: Record<string, unknown> = { link: media.url }
+
+  // Meta rejects `caption` on audio, and only shows `filename` on documents.
+  if (media.caption && media.type !== 'audio') node.caption = media.caption.slice(0, 1024)
+  if (media.type === 'document' && media.filename) node.filename = media.filename
+
+  const payload: Record<string, unknown> = {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to: normalizePhone(to),
+    type: media.type,
+    [media.type]: node,
+  }
+  if (options.replyToMessageId) payload.context = { message_id: options.replyToMessageId }
+
+  return graphFetch<GraphSendResponse>(`${GRAPH_API_BASE}/${creds.phoneNumberId}/messages`, {
+    method: 'POST',
+    accessToken: creds.accessToken,
+    body: JSON.stringify(payload),
+  })
+}
+
+/**
+ * Send an interactive reply-buttons message (max 3 buttons, 20 chars each).
+ *
+ * The `id` on each button comes back on the webhook as
+ * `interactive.button_reply.id`, which is how the Flows engine knows which
+ * branch the customer picked.
+ */
+export async function sendInteractiveButtons(
+  creds: WhatsAppCredentials,
+  to: string,
+  params: {
+    bodyText: string
+    buttons: { id: string; title: string }[]
+    headerText?: string
+    footerText?: string
+  }
+): Promise<GraphResult<GraphSendResponse>> {
+  const interactive: Record<string, unknown> = {
+    type: 'button',
+    body: { text: params.bodyText.slice(0, 1024) },
+    action: {
+      buttons: params.buttons.slice(0, 3).map((button) => ({
+        type: 'reply',
+        reply: { id: button.id.slice(0, 256), title: button.title.slice(0, 20) },
+      })),
+    },
+  }
+  if (params.headerText) interactive.header = { type: 'text', text: params.headerText.slice(0, 60) }
+  if (params.footerText) interactive.footer = { text: params.footerText.slice(0, 60) }
+
+  return graphFetch<GraphSendResponse>(`${GRAPH_API_BASE}/${creds.phoneNumberId}/messages`, {
+    method: 'POST',
+    accessToken: creds.accessToken,
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: normalizePhone(to),
+      type: 'interactive',
+      interactive,
+    }),
+  })
+}
+
+/** Send an interactive list message (max 10 rows across all sections). */
+export async function sendInteractiveList(
+  creds: WhatsAppCredentials,
+  to: string,
+  params: {
+    bodyText: string
+    buttonLabel: string
+    sections: { title?: string; rows: { id: string; title: string; description?: string }[] }[]
+    headerText?: string
+    footerText?: string
+  }
+): Promise<GraphResult<GraphSendResponse>> {
+  // Meta counts rows globally, not per section, so trim across the whole set.
+  let budget = 10
+  const sections = params.sections
+    .map((section) => {
+      const rows = section.rows.slice(0, Math.max(0, budget)).map((row) => ({
+        id: row.id.slice(0, 200),
+        title: row.title.slice(0, 24),
+        ...(row.description ? { description: row.description.slice(0, 72) } : {}),
+      }))
+      budget -= rows.length
+      return { ...(section.title ? { title: section.title.slice(0, 24) } : {}), rows }
+    })
+    .filter((section) => section.rows.length > 0)
+
+  const interactive: Record<string, unknown> = {
+    type: 'list',
+    body: { text: params.bodyText.slice(0, 1024) },
+    action: { button: params.buttonLabel.slice(0, 20), sections },
+  }
+  if (params.headerText) interactive.header = { type: 'text', text: params.headerText.slice(0, 60) }
+  if (params.footerText) interactive.footer = { text: params.footerText.slice(0, 60) }
+
+  return graphFetch<GraphSendResponse>(`${GRAPH_API_BASE}/${creds.phoneNumberId}/messages`, {
+    method: 'POST',
+    accessToken: creds.accessToken,
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: normalizePhone(to),
+      type: 'interactive',
+      interactive,
+    }),
+  })
+}
+
 /** Blue ticks on the customer's side + (optionally) the typing indicator. */
 export async function markMessageAsRead(
   creds: WhatsAppCredentials,

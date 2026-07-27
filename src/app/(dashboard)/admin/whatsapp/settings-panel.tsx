@@ -46,7 +46,7 @@ function CopyRow({ value }: { value: string }) {
           padding: '10px 12px',
           borderRadius: '8px',
           background: 'var(--bg-raised)',
-          border: '1px solid var(--border)',
+          border: '1px solid hsl(var(--divider))',
           fontSize: '12px',
           color: 'var(--text-2)',
           overflow: 'hidden',
@@ -66,7 +66,7 @@ function CopyRow({ value }: { value: string }) {
         style={{
           padding: '0 14px',
           borderRadius: '8px',
-          border: '1px solid var(--border)',
+          border: '1px solid hsl(var(--divider))',
           background: copied ? '#dcfce7' : 'var(--bg-raised)',
           cursor: 'pointer',
           display: 'flex',
@@ -183,7 +183,7 @@ export default function SettingsPanel({ config, onBack, onSaved }: Props) {
         <button
           onClick={onBack}
           className="flex items-center justify-center shrink-0 w-9 h-9 rounded-lg border cursor-pointer"
-          style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}
+          style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-surface)' }}
         >
           <ArrowLeft className="w-4 h-4" style={{ color: 'var(--text-2)' }} />
         </button>
@@ -327,7 +327,7 @@ export default function SettingsPanel({ config, onBack, onSaved }: Props) {
               <Switch checked={config.auto_reply} onChange={(v) => patch({ auto_reply: v })} />
             </div>
 
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: '16px' }}>
+            <div style={{ borderTop: '1px solid hsl(var(--divider))', paddingTop: '16px' }}>
               <div className="text-[14px] font-semibold" style={{ color: 'var(--text-1)', marginBottom: '4px' }}>
                 <Bot className="w-4 h-4 inline mr-1.5" style={{ color: WA.green }} />
                 Default AI Agent

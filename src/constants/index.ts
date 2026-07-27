@@ -5,7 +5,6 @@ import {
   Users,
   Bot,
   Settings,
-  CreditCard,
   Building2,
   Globe,
   MessageSquare,
@@ -118,11 +117,6 @@ export const NAV_LINKS: NavLink[] = [
     label: 'Notifications',
     href: '/admin/notifications',
     icon: Bell,
-  },
-  {
-    label: 'Billing',
-    href: '/admin/billing',
-    icon: CreditCard,
   },
   {
     label: 'Settings',

@@ -166,8 +166,8 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
           </div>
         )}
         {collapsed && (
-          <div className="w-10 h-10 rounded-lg bg-primary flex items-center justify-center">
-             <Bot className="w-6 h-6 text-primary-foreground" />
+          <div className="w-10 h-10 rounded-lg bg-foreground flex items-center justify-center shrink-0">
+             <Bot className="w-5 h-5 text-background" />
           </div>
         )}
       </div>
@@ -191,7 +191,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
       )}
 
       {/* Navigation */}
-      <nav className="flex-1 px-3 space-y-6 overflow-y-auto">
+      <nav className={cn("flex-1 space-y-6 overflow-y-auto", collapsed ? "px-2" : "px-3")}>
         {sections.map((section) => (
           <div key={section.label} className="space-y-1">
             {!collapsed && (
@@ -220,16 +220,22 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
                         key={link.href}
                         href={link.href}
                         onClick={() => setMobileOpen(false)}
+                        aria-current={active ? 'page' : undefined}
                         className={cn(
-                          "flex items-center gap-3 px-3 py-2 rounded-md transition-all text-sm",
-                          active 
-                            ? "bg-primary text-primary-foreground font-medium shadow-sm" 
-                            : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                          collapsed && "justify-center px-0"
+                          "relative flex items-center rounded-lg transition-all text-sm",
+                          collapsed
+                            ? "w-10 h-10 mx-auto justify-center p-0 shrink-0"
+                            : "gap-3 px-3 py-2",
+                          active
+                            ? "bg-teal-600 text-white font-medium shadow-sm"
+                            : "text-muted-foreground hover:bg-muted hover:text-foreground"
                         )}
                         title={collapsed ? link.label : undefined}
                       >
-                        <Icon className={cn("shrink-0", collapsed ? "w-5 h-5" : "w-4 h-4")} />
+                        <Icon className={cn("shrink-0", collapsed ? "w-[18px] h-[18px]" : "w-4 h-4")} />
+                        {collapsed && link.badge !== undefined && link.badge > 0 && (
+                          <span className="absolute translate-x-3 -translate-y-3 w-2 h-2 rounded-full bg-red-500 ring-2 ring-background" />
+                        )}
                         {!collapsed && (
                           <span className="flex-1 truncate">{link.label}</span>
                         )}
@@ -249,7 +255,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
       </nav>
 
       {/* Footer / Collapse Toggle / Logout */}
-      <div className="p-4 border-t space-y-2">
+      <div className={cn("py-4 border-t space-y-2", collapsed ? "px-2" : "px-4")}>
         {!collapsed && (
           <button
             onClick={() => setCollapsed(true)}
@@ -262,19 +268,21 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
         {collapsed && (
            <button
              onClick={() => setCollapsed(false)}
-             className="w-full flex items-center justify-center p-2 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-all"
+             className="w-10 h-10 mx-auto flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-all"
+             title="Expand sidebar"
            >
-             <ChevronRight className="w-4 h-4" />
+             <ChevronRight className="w-[18px] h-[18px]" />
            </button>
         )}
         <button
           onClick={handleSignOut}
           className={cn(
-            "w-full flex items-center gap-3 px-3 py-2 text-sm text-destructive hover:bg-destructive/10 rounded-md transition-all",
-            collapsed && "justify-center px-0"
+            "flex items-center text-sm text-destructive hover:bg-destructive/10 rounded-lg transition-all",
+            collapsed ? "w-10 h-10 mx-auto justify-center p-0" : "w-full gap-3 px-3 py-2"
           )}
+          title={collapsed ? 'Sign Out' : undefined}
         >
-          <LogOut className="w-4 h-4" />
+          <LogOut className={cn(collapsed ? "w-[18px] h-[18px]" : "w-4 h-4")} />
           {!collapsed && <span>Sign Out</span>}
         </button>
       </div>

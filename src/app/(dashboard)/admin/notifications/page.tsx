@@ -153,7 +153,7 @@ export default function NotificationsPage() {
                   onClick={() => !notif.is_read && markAsRead(notif.id)}
                   className="flex items-start gap-4 px-5 py-4 border-b last:border-0 transition-colors"
                   style={{
-                    borderColor: 'var(--border)',
+                    borderColor: 'hsl(var(--divider))',
                     background: notif.is_read ? 'transparent' : 'var(--bg-raised)',
                     cursor: notif.is_read ? 'default' : 'pointer',
                   }}

@@ -8,6 +8,7 @@ import {
   Users,
   UserCheck,
   TrendingUp,
+  TrendingDown,
   Clock,
   Home,
   Building2,
@@ -37,6 +38,17 @@ interface Stats {
   upcomingAppointments: number
   totalLeads: number
   activeLeads: number
+}
+
+/**
+ * Period-over-period change for a stat card. `null` means "no comparable
+ * history yet", which renders as neutral copy instead of a fake +0.
+ */
+interface Deltas {
+  agents: number | null
+  appointments: number | null
+  leads: number | null
+  activeLeads: number | null
 }
 
 interface Appointment {
@@ -72,6 +84,51 @@ const statusColors: Record<string, string> = {
   pending: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
 }
 
+/**
+ * Signed period-over-period delta for a stat widget.
+ *
+ * Colour encodes direction, not magnitude: any positive movement is green,
+ * any negative movement is red, and a flat/unknown period stays muted so we
+ * never paint a meaningless "+0" in a success colour.
+ */
+function StatDelta({
+  delta,
+  unit,
+  fallback,
+  loading,
+}: {
+  delta: number | null
+  unit: string
+  fallback: string
+  loading: boolean
+}) {
+  if (loading) {
+    return <div className="h-4 w-24 bg-muted animate-pulse rounded mt-1" />
+  }
+
+  if (delta === null || delta === 0) {
+    return <p className="text-xs text-muted-foreground mt-1">{fallback}</p>
+  }
+
+  const positive = delta > 0
+  const Arrow = positive ? TrendingUp : TrendingDown
+
+  return (
+    <p
+      className={cn(
+        'text-xs font-semibold mt-1 flex items-center gap-1',
+        positive
+          ? 'text-emerald-600 dark:text-emerald-400'
+          : 'text-red-600 dark:text-red-400'
+      )}
+    >
+      <Arrow className="w-3 h-3" />
+      {positive ? '+' : '−'}
+      {Math.abs(delta)} {unit}
+    </p>
+  )
+}
+
 export default function DashboardPage() {
   const [stats, setStats] = useState<Stats>({
     totalAgents: 0,
@@ -79,6 +136,7 @@ export default function DashboardPage() {
     totalLeads: 0,
     activeLeads: 0,
   })
+  const [deltas, setDeltas] = useState<Deltas>({ agents: null, appointments: null, leads: null, activeLeads: null })
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [weekData, setWeekData] = useState<WeekAppointment[]>([])
   const [sourceData, setSourceData] = useState<LeadSource[]>([])
@@ -120,6 +178,48 @@ export default function DashboardPage() {
       upcomingAppointments: appointmentsRes.count ?? 0,
       totalLeads: leadsRes.count ?? 0,
       activeLeads: activeLeadsRes.count ?? 0,
+    })
+
+    // Period-over-period deltas: "created in the last 30 days" minus "created
+    // in the 30 days before that". A positive result is growth (green), a
+    // negative one is contraction (red).
+    const now30 = new Date()
+    const windowStart = new Date(now30.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString()
+    const priorStart = new Date(now30.getTime() - 60 * 24 * 60 * 60 * 1000).toISOString()
+
+    const countBetween = async (table: string, from: string, to: string, extra?: (q: any) => any) => {
+      let query = supabase
+        .from(table)
+        .select('id', { count: 'exact', head: true })
+        .eq('business_id', business.id)
+        .gte('created_at', from)
+        .lt('created_at', to)
+      if (extra) query = extra(query)
+      const { count } = await query
+      return count ?? 0
+    }
+
+    const [
+      agentsRecent, agentsPrior,
+      apptRecent, apptPrior,
+      leadsRecent, leadsPrior,
+      newLeadsRecent, newLeadsPrior,
+    ] = await Promise.all([
+      countBetween('agents', windowStart, now30.toISOString()),
+      countBetween('agents', priorStart, windowStart),
+      countBetween('appointments', windowStart, now30.toISOString()),
+      countBetween('appointments', priorStart, windowStart),
+      countBetween('leads', windowStart, now30.toISOString()),
+      countBetween('leads', priorStart, windowStart),
+      countBetween('leads', windowStart, now30.toISOString(), (q: any) => q.eq('status', 'new')),
+      countBetween('leads', priorStart, windowStart, (q: any) => q.eq('status', 'new')),
+    ])
+
+    setDeltas({
+      agents: agentsRecent - agentsPrior,
+      appointments: apptRecent - apptPrior,
+      leads: leadsRecent - leadsPrior,
+      activeLeads: newLeadsRecent - newLeadsPrior,
     })
 
     const { data: recentAppointments } = await supabase
@@ -210,10 +310,10 @@ export default function DashboardPage() {
   }, [fetchData])
 
   const statCards = [
-    { label: 'Total Agents', value: stats.totalAgents, icon: Bot, trend: '+2 this month' },
-    { label: 'Viewings Scheduled', value: stats.upcomingAppointments, icon: Calendar, trend: 'Next 7 days' },
-    { label: 'New Leads', value: stats.activeLeads, icon: UserCheck, trend: 'Action required' },
-    { label: 'Total Clients', value: stats.totalLeads, icon: Users, trend: 'Database size' },
+    { label: 'Total Agents', value: stats.totalAgents, icon: Bot, delta: deltas.agents, unit: 'Agents', fallback: 'No change this month' },
+    { label: 'Viewings Scheduled', value: stats.upcomingAppointments, icon: Calendar, delta: deltas.appointments, unit: 'Viewings', fallback: 'Next 7 days' },
+    { label: 'New Leads', value: stats.activeLeads, icon: UserCheck, delta: deltas.activeLeads, unit: 'Leads', fallback: 'Action required' },
+    { label: 'Total Clients', value: stats.totalLeads, icon: Users, delta: deltas.leads, unit: 'Clients', fallback: 'Database size' },
   ]
 
   function timeAgo(date: string) {
@@ -258,7 +358,7 @@ export default function DashboardPage() {
                     card.value
                   )}
                 </h2>
-                <p className="text-xs text-muted-foreground mt-1">{card.trend}</p>
+                <StatDelta delta={card.delta} unit={card.unit} fallback={card.fallback} loading={loading} />
               </div>
             </motion.div>
           )
@@ -298,7 +398,7 @@ export default function DashboardPage() {
                       cursor={{ fill: 'currentColor', opacity: 0.1 }}
                       contentStyle={{
                         backgroundColor: 'hsl(var(--card))',
-                        border: '1px solid hsl(var(--border))',
+                        border: '1px solid hsl(hsl(var(--divider)))',
                         borderRadius: '8px',
                       }}
                     />

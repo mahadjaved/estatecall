@@ -10,6 +10,7 @@ import {
   Terminal,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { useDeepLinkTab } from '@/hooks/use-deep-link-action'
 
 type Framework = 'html' | 'react' | 'nextjs' | 'vue'
 
@@ -208,10 +209,15 @@ const tabs: { id: Framework; label: string }[] = [
   { id: 'vue', label: 'Vue' },
 ]
 
+const FRAMEWORK_IDS = tabs.map((t) => t.id) as readonly Framework[]
+
 export default function WidgetPage() {
   const [business, setBusiness] = useState<Business | null>(null)
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<Framework>('html')
+
+  // Global search can deep-link straight to a framework's snippet.
+  useDeepLinkTab<Framework>(FRAMEWORK_IDS, setActiveTab)
   const [copied, setCopied] = useState(false)
   const [widgetOrigin, setWidgetOrigin] = useState('')
 
@@ -426,7 +432,7 @@ export default function WidgetPage() {
       <div className="card-surface overflow-hidden">
         <div
           className="flex border-b overflow-x-auto"
-          style={{ borderColor: 'var(--border)' }}
+          style={{ borderColor: 'hsl(var(--divider))' }}
         >
           {tabs.map((tab) => (
             <button
@@ -541,11 +547,7 @@ export default function WidgetPage() {
             href={widgetUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12px] font-medium transition-colors"
-            style={{
-              background: 'var(--teal-600)',
-              color: 'white',
-            }}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12px] font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
           >
             <ExternalLink className="w-3.5 h-3.5" />
             Open Widget

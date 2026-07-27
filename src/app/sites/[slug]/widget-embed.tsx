@@ -118,7 +118,7 @@ export default function WidgetEmbed({ businessId, businessName }: WidgetEmbedPro
                       style={{
                         background: msg.role === 'user' ? 'var(--teal-700)' : 'var(--bg-surface)',
                         color: msg.role === 'user' ? '#ffffff' : 'var(--text-1)',
-                        border: msg.role === 'assistant' ? '1px solid var(--border)' : 'none',
+                        border: msg.role === 'assistant' ? '1px solid hsl(var(--divider))' : 'none',
                       }}
                     >
                       {msg.content}
@@ -132,7 +132,7 @@ export default function WidgetEmbed({ businessId, businessName }: WidgetEmbedPro
                     <div className="w-7 h-7 rounded-full flex items-center justify-center" style={{ background: 'var(--teal-50)' }}>
                       <Bot className="w-3.5 h-3.5" style={{ color: 'var(--teal-600)' }} />
                     </div>
-                    <div className="px-4 py-3 rounded-xl flex items-center gap-1" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
+                    <div className="px-4 py-3 rounded-xl flex items-center gap-1" style={{ background: 'var(--bg-surface)', border: '1px solid hsl(var(--divider))' }}>
                       <span className="w-1.5 h-1.5 rounded-full animate-bounce" style={{ background: 'var(--teal-400)', animationDelay: '0ms' }} />
                       <span className="w-1.5 h-1.5 rounded-full animate-bounce" style={{ background: 'var(--teal-400)', animationDelay: '150ms' }} />
                       <span className="w-1.5 h-1.5 rounded-full animate-bounce" style={{ background: 'var(--teal-400)', animationDelay: '300ms' }} />
@@ -143,7 +143,7 @@ export default function WidgetEmbed({ businessId, businessName }: WidgetEmbedPro
             </div>
 
             {/* Input */}
-            <div className="p-3 border-t" style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}>
+            <div className="p-3 border-t" style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-surface)' }}>
               <div className="flex items-center gap-2">
                 <input
                   type="text"

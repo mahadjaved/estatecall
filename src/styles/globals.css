@@ -5,61 +5,138 @@
 @layer base {
   :root {
     --background: 0 0% 100%;
-    --foreground: 224 71.4% 4.1%;
+    --foreground: 220 15% 12%;
     --card: 0 0% 100%;
-    --card-foreground: 224 71.4% 4.1%;
+    --card-foreground: 220 15% 12%;
     --popover: 0 0% 100%;
-    --popover-foreground: 224 71.4% 4.1%;
-    --primary: 220.9 39.3% 11%;
-    --primary-foreground: 210 20% 98%;
-    --secondary: 220 14.3% 95.9%;
-    --secondary-foreground: 220.9 39.3% 11%;
-    --muted: 220 14.3% 95.9%;
-    --muted-foreground: 220 8.9% 46.1%;
-    --accent: 220 14.3% 95.9%;
-    --accent-foreground: 220.9 39.3% 11%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 20% 98%;
+    --popover-foreground: 220 15% 12%;
+    --primary: 183 80% 26%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 12% 96%;
+    --secondary-foreground: 220 15% 16%;
+    --muted: 220 12% 96%;
+    --muted-foreground: 220 8% 46%;
+    --accent: 220 12% 95%;
+    --accent-foreground: 220 15% 16%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
     --border: 220 13% 91%;
     --input: 220 13% 91%;
-    --ring: 224 71.4% 4.1%;
+    --ring: 183 70% 34%;
     --radius: 0.5rem;
 
+    /* Hairline used by list dividers. Deliberately lighter than --border so
+       stacked rows read as separated rather than boxed-in. */
+    --divider: 220 14% 94%;
+
+    /* Surfaces */
     --bg-page: #f8fafc;
     --bg-surface: #ffffff;
+    --bg-raised: #f1f5f9;
+    --bg-subtle: #f8fafc;
+    --bg-code: #0f172a;
+    --text-code: #e2e8f0;
+
+    /* Text ramp */
     --text-1: #0f172a;
     --text-2: #334155;
     --text-3: #64748b;
     --text-4: #94a3b8;
+
+    /* Brand ramp (referenced directly by several dashboard pages) */
+    --teal-50:  #eafafb;
+    --teal-100: #d3f3f5;
+    --teal-200: #a9e6ea;
+    --teal-300: #6fd3da;
+    --teal-400: #2fbdc7;
+    --teal-500: #14a8b5;
+    --teal-600: #0d7377;
+    --teal-700: #0b5e62;
+    --teal-800: #0a4a4d;
+    --teal-900: #093c3f;
+
+    --shadow-dropdown: 0 10px 30px -10px rgb(15 23 42 / 0.20), 0 2px 8px -2px rgb(15 23 42 / 0.10);
+
+    /* WhatsApp inbox tokens. Kept outside the dashboard palette on purpose:
+       that surface mirrors WhatsApp Web's own branding. */
+    --wa-panel: #ffffff;
+    --wa-border: #e9edef;
+    --wa-text: #111b21;
+    --wa-text-secondary: #667781;
+    --wa-bubble-in: #ffffff;
+    --wa-bubble-out: #d9fdd3;
+    --wa-chat-bg: #efeae2;
+    --wa-avatar-bg: #dfe5e7;
+    --wa-avatar-fg: #ffffff;
+
+    /* Mirrors the dashboard <main> padding so full-bleed pages can cancel it. */
+    --wa-page-pad: 1rem;
+  }
+
+  @media (min-width: 1024px) {
+    :root {
+      --wa-page-pad: 2rem;
+    }
   }
 
   .dark {
-    --background: 224 71.4% 4.1%;
-    --foreground: 210 20% 98%;
-    --card: 224 71.4% 4.1%;
-    --card-foreground: 210 20% 98%;
-    --popover: 224 71.4% 4.1%;
-    --popover-foreground: 210 20% 98%;
-    --primary: 210 20% 98%;
-    --primary-foreground: 220.9 39.3% 11%;
-    --secondary: 215 27.9% 16.9%;
-    --secondary-foreground: 210 20% 98%;
-    --muted: 215 27.9% 16.9%;
-    --muted-foreground: 217.9 10.6% 64.9%;
-    --accent: 215 27.9% 16.9%;
-    --accent-foreground: 210 20% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 20% 98%;
-    --border: 215 27.9% 16.9%;
-    --input: 215 27.9% 16.9%;
-    --ring: 216 12.2% 83.9%;
+    /* Neutral (achromatic) dark palette — no blue cast. */
+    --background: 0 0% 7%;
+    --foreground: 0 0% 96%;
+    --card: 0 0% 10%;
+    --card-foreground: 0 0% 96%;
+    --popover: 0 0% 12%;
+    --popover-foreground: 0 0% 96%;
+    --primary: 183 55% 42%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 0 0% 16%;
+    --secondary-foreground: 0 0% 96%;
+    --muted: 0 0% 15%;
+    --muted-foreground: 0 0% 64%;
+    --accent: 0 0% 17%;
+    --accent-foreground: 0 0% 96%;
+    --destructive: 0 62% 47%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 0 0% 20%;
+    --input: 0 0% 22%;
+    --ring: 183 55% 45%;
 
-    --bg-page: #020617;
-    --bg-surface: #0f172a;
-    --text-1: #f8fafc;
-    --text-2: #e2e8f0;
-    --text-3: #94a3b8;
-    --text-4: #64748b;
+    --divider: 0 0% 17%;
+
+    --bg-page: #121212;
+    --bg-surface: #1a1a1a;
+    --bg-raised: #232323;
+    --bg-subtle: #1e1e1e;
+    --bg-code: #0d0d0d;
+    --text-code: #e5e5e5;
+
+    --text-1: #fafafa;
+    --text-2: #d4d4d4;
+    --text-3: #a3a3a3;
+    --text-4: #737373;
+
+    --teal-50:  #102b2c;
+    --teal-100: #12393b;
+    --teal-200: #14494c;
+    --teal-300: #17696e;
+    --teal-400: #22b3bd;
+    --teal-500: #2ec3ce;
+    --teal-600: #35cdd8;
+    --teal-700: #5cdae2;
+    --teal-800: #8ce7ec;
+    --teal-900: #b9f2f5;
+
+    --shadow-dropdown: 0 10px 30px -10px rgb(0 0 0 / 0.60), 0 2px 8px -2px rgb(0 0 0 / 0.45);
+
+    --wa-panel: #111b21;
+    --wa-border: #222d34;
+    --wa-text: #e9edef;
+    --wa-text-secondary: #8696a0;
+    --wa-bubble-in: #202c33;
+    --wa-bubble-out: #005c4b;
+    --wa-chat-bg: #0b141a;
+    --wa-avatar-bg: #6a7175;
+    --wa-avatar-fg: #cfd5d9;
   }
 }
 
@@ -70,13 +147,26 @@
   body {
     @apply bg-background text-foreground;
   }
+
+  /* Row separators inside stacked lists/tables should be a hairline, not the
+     same weight as the card outline. Tailwind's `divide-*` utilities only set
+     border-width, so the colour fell through to the heavier `--border` and
+     every list looked like it was drawn with dark rules. */
+  .divide-y > :not([hidden]) ~ :not([hidden]),
+  .divide-x > :not([hidden]) ~ :not([hidden]) {
+    border-color: hsl(var(--divider));
+  }
+
+  tbody tr {
+    border-color: hsl(var(--divider));
+  }
 }
 
 @layer components {
   .card-surface {
     @apply bg-card text-card-foreground border rounded-lg shadow-sm transition-all duration-200;
   }
-  
+
   .btn-primary {
     @apply inline-flex items-center justify-center rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground hover:bg-primary/90 h-10 px-4 py-2;
   }
@@ -104,10 +194,72 @@
   .stat-card {
     @apply rounded-xl border bg-card text-card-foreground shadow-sm p-6;
   }
+
+  /* Elevated modal/dialog surface.
+     Several dialogs (agents, appointments, listings, flows) already used this
+     class but it was never defined, so they rendered with no background at
+     all and the page showed straight through them. */
+  .card-raised {
+    @apply rounded-2xl border bg-card text-card-foreground;
+    background-color: hsl(var(--card));
+    box-shadow: var(--shadow-dropdown);
+  }
+
+  .card-flat {
+    @apply rounded-xl border bg-card text-card-foreground;
+    background-color: hsl(var(--card));
+  }
+
+  /* Opaque floating surface for dropdowns / context menus / command palette.
+     Popovers previously inherited a transparent background because they only
+     set a border, so whatever sat underneath bled through. */
+  .popover-surface {
+    @apply rounded-xl border bg-popover text-popover-foreground;
+    box-shadow: var(--shadow-dropdown);
+    background-color: hsl(var(--popover));
+  }
 }
 
 @layer utilities {
   .text-balance {
     text-wrap: balance;
+  }
+
+  /* Auth / invite screens reference these; previously undefined, which left
+     those pages with a flat, unstyled background. */
+  .gradient-mesh {
+    background-color: hsl(var(--background));
+    background-image:
+      radial-gradient(at 15% 10%, hsl(var(--primary) / 0.10) 0px, transparent 55%),
+      radial-gradient(at 85% 5%, hsl(var(--primary) / 0.07) 0px, transparent 50%),
+      radial-gradient(at 75% 90%, hsl(var(--primary) / 0.08) 0px, transparent 55%);
+  }
+
+  .text-gradient-teal {
+    background-image: linear-gradient(90deg, var(--teal-500), var(--teal-600));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .animate-fade-in {
+    animation: fadeUp 0.35s ease-out both;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  /* Soft hairline dividers for stacked lists. */
+  .divide-hairline > :not([hidden]) ~ :not([hidden]) {
+    border-top-width: 1px;
+    border-color: hsl(var(--divider));
+  }
+  .border-hairline {
+    border-color: hsl(var(--divider));
   }
 }

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   Archive,
+  CalendarCheck,
+  Home,
   HelpCircle,
   Loader2,
   MessageSquare,
@@ -18,21 +20,22 @@ import {
 } from 'lucide-react'
 import { addToast } from '@/lib/toast-store'
 import type { FlowRow } from '@/lib/flows/types'
+import { useDeepLinkAction } from '@/hooks/use-deep-link-action'
 
 type TemplateSummary = {
   slug: string
   name: string
   description: string
-  icon: 'MessageSquare' | 'HelpCircle' | 'UserPlus'
+  icon: 'MessageSquare' | 'HelpCircle' | 'UserPlus' | 'CalendarCheck' | 'Home'
   trigger_type: string
   node_count: number
 }
 
-const TemplateIcon = { MessageSquare, HelpCircle, UserPlus }
+const TemplateIcon = { MessageSquare, HelpCircle, UserPlus, CalendarCheck, Home }
 
 const statusStyle: Record<string, { label: string; bg: string; color: string; border: string; icon: typeof PlayCircle }> = {
   active: { label: 'Active', bg: '#ecfdf5', color: '#047857', border: '#a7f3d0', icon: PlayCircle },
-  draft: { label: 'Draft', bg: 'var(--bg-raised)', color: 'var(--text-3)', border: 'var(--border)', icon: PauseCircle },
+  draft: { label: 'Draft', bg: 'var(--bg-raised)', color: 'var(--text-3)', border: 'hsl(var(--divider))', icon: PauseCircle },
   archived: { label: 'Archived', bg: '#f8fafc', color: '#64748b', border: '#e2e8f0', icon: Archive },
 }
 
@@ -44,6 +47,9 @@ export default function FlowsPage() {
   const [createOpen, setCreateOpen] = useState(false)
   const [newName, setNewName] = useState('')
   const [creating, setCreating] = useState(false)
+
+  // Global search: "Create new flow" opens the template picker on arrival.
+  useDeepLinkAction({ new: () => setCreateOpen(true) })
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -131,7 +137,7 @@ export default function FlowsPage() {
       {createOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(15,23,42,0.45)' }}>
           <div className="card-raised w-full max-w-4xl max-h-[90vh] overflow-y-auto animate-slide-up">
-            <div className="p-5 border-b flex items-start justify-between" style={{ borderColor: 'var(--border)' }}>
+            <div className="p-5 border-b flex items-start justify-between" style={{ borderColor: 'hsl(var(--divider))' }}>
               <div>
                 <h2 className="text-[16px] font-semibold" style={{ color: 'var(--text-1)' }}>Create flow</h2>
                 <p className="text-[12.5px] mt-1" style={{ color: 'var(--text-3)' }}>Pick a template or start with a blank workflow.</p>
@@ -147,7 +153,7 @@ export default function FlowsPage() {
                     {templates.map((template) => {
                       const Icon = TemplateIcon[template.icon]
                       return (
-                        <button key={template.slug} disabled={creating} onClick={() => createFlow(template.slug)} className="text-left rounded-xl p-4 transition-all hover:-translate-y-0.5 disabled:opacity-60" style={{ border: '1px solid var(--border)', background: 'var(--bg-surface)' }}>
+                        <button key={template.slug} disabled={creating} onClick={() => createFlow(template.slug)} className="text-left rounded-xl p-4 transition-all hover:-translate-y-0.5 disabled:opacity-60" style={{ border: '1px solid hsl(var(--divider))', background: 'var(--bg-surface)' }}>
                           <div className="w-10 h-10 rounded-xl flex items-center justify-center mb-3" style={{ background: 'var(--teal-50)' }}>
                             <Icon className="w-5 h-5" style={{ color: 'var(--teal-600)' }} />
                           </div>
@@ -161,7 +167,7 @@ export default function FlowsPage() {
                 </div>
               )}
 
-              <div className="rounded-xl p-4" style={{ background: 'var(--bg-raised)', border: '1px solid var(--border)' }}>
+              <div className="rounded-xl p-4" style={{ background: 'var(--bg-raised)', border: '1px solid hsl(var(--divider))' }}>
                 <div className="text-[13px] font-semibold mb-2" style={{ color: 'var(--text-1)' }}>Blank flow</div>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <input value={newName} onChange={(e) => setNewName(e.target.value)} className="input-field" placeholder="e.g. Buyer qualification" onKeyDown={(e) => e.key === 'Enter' && createFlow()} />

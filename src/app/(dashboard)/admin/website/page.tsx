@@ -19,7 +19,7 @@ interface Agent { id: string; name: string; description: string | null; is_activ
 function Section({ title, children, defaultOpen = false }: { title: string; children: React.ReactNode; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen)
   return (
-    <div className="border-b" style={{ borderColor: 'var(--border)' }}>
+    <div className="border-b" style={{ borderColor: 'hsl(var(--divider))' }}>
       <button onClick={() => setOpen(!open)} className="w-full flex items-center justify-between px-4 py-3 text-[13px] font-semibold hover:bg-[var(--bg-raised)] transition-colors" style={{ color: 'var(--text-1)' }}>
         {title}
         {open ? <ChevronDown className="w-4 h-4" style={{ color: 'var(--text-4)' }} /> : <ChevronRight className="w-4 h-4" style={{ color: 'var(--text-4)' }} />}
@@ -40,11 +40,11 @@ function FieldLabel({ children }: { children: React.ReactNode }) {
 }
 
 function TextInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
-  return <input className="w-full text-[12px] px-3 py-2 rounded-lg border outline-none" style={{ borderColor: 'var(--border)', color: 'var(--text-1)' }} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
+  return <input className="w-full text-[12px] px-3 py-2 rounded-lg border outline-none" style={{ borderColor: 'hsl(var(--divider))', color: 'var(--text-1)' }} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
 }
 
 function TextArea({ value, onChange, placeholder, rows = 3 }: { value: string; onChange: (v: string) => void; placeholder?: string; rows?: number }) {
-  return <textarea className="w-full text-[12px] px-3 py-2 rounded-lg border outline-none resize-none" style={{ borderColor: 'var(--border)', color: 'var(--text-1)' }} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} rows={rows} />
+  return <textarea className="w-full text-[12px] px-3 py-2 rounded-lg border outline-none resize-none" style={{ borderColor: 'hsl(var(--divider))', color: 'var(--text-1)' }} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} rows={rows} />
 }
 
 export default function WebsiteBuilderPage() {
@@ -201,8 +201,8 @@ export default function WebsiteBuilderPage() {
 
   return (
     <div className="flex h-[calc(100vh-3.5rem)] -m-4 lg:-m-6">
-      <div className="w-[380px] shrink-0 overflow-y-auto border-r" style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}>
-        <div className="p-4 border-b flex items-center gap-2 sticky top-0 z-10" style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}>
+      <div className="w-[380px] shrink-0 overflow-y-auto border-r" style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-surface)' }}>
+        <div className="p-4 border-b flex items-center gap-2 sticky top-0 z-10" style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-surface)' }}>
           <Globe className="w-5 h-5" style={{ color: 'var(--teal-600)' }} />
           <div className="flex-1">
             <div className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>Website Builder</div>
@@ -219,13 +219,13 @@ export default function WebsiteBuilderPage() {
           </div>
         </div>
 
-        <div className="p-4 border-b space-y-2" style={{ borderColor: 'var(--border)' }}>
+        <div className="p-4 border-b space-y-2" style={{ borderColor: 'hsl(var(--divider))' }}>
           <div className="flex items-center gap-2">
             <button onClick={handleSave} disabled={saving} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12px] font-semibold text-white disabled:opacity-50" style={{ background: 'var(--teal-600)' }}>
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : saved ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
               {saved ? 'Saved!' : 'Save'}
             </button>
-            <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12px] font-medium border" style={{ borderColor: 'var(--border)', color: 'var(--text-2)' }}>
+            <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12px] font-medium border" style={{ borderColor: 'hsl(var(--divider))', color: 'var(--text-2)' }}>
               <ExternalLink className="w-3.5 h-3.5" /> View Live
             </a>
           </div>
@@ -257,8 +257,8 @@ export default function WebsiteBuilderPage() {
             <FieldLabel>Template</FieldLabel>
             <div className="grid grid-cols-2 gap-2">
               {WEBSITE_TEMPLATES.map((t) => (
-                <button key={t.value} onClick={() => update('template', t.value)} className="p-3 rounded-lg border text-left transition-all" style={{ borderColor: website.template === t.value ? 'var(--teal-500)' : 'var(--border)', boxShadow: website.template === t.value ? '0 0 0 1px var(--teal-500)' : 'none' }}>
-                  <div className="w-full h-10 rounded mb-2 flex items-end p-1.5 gap-1" style={{ background: t.value === 'atelier' ? '#FAFAF8' : '#121110', border: '1px solid var(--border)' }}>
+                <button key={t.value} onClick={() => update('template', t.value)} className="p-3 rounded-lg border text-left transition-all" style={{ borderColor: website.template === t.value ? 'var(--teal-500)' : 'hsl(var(--divider))', boxShadow: website.template === t.value ? '0 0 0 1px var(--teal-500)' : 'none' }}>
+                  <div className="w-full h-10 rounded mb-2 flex items-end p-1.5 gap-1" style={{ background: t.value === 'atelier' ? '#FAFAF8' : '#121110', border: '1px solid hsl(var(--divider))' }}>
                     <span className="h-1.5 w-6 rounded-full" style={{ background: t.value === 'atelier' ? '#1C1B19' : '#F2EFE9' }} />
                     <span className="h-1.5 w-3 rounded-full" style={{ background: '#9A7B4F' }} />
                   </div>
@@ -277,10 +277,10 @@ export default function WebsiteBuilderPage() {
                   title={preset.label}
                   onClick={() => update('primary_color', preset.value)}
                   className="w-7 h-7 rounded-full border transition-transform hover:scale-110"
-                  style={{ background: preset.value, borderColor: website.primary_color.toLowerCase() === preset.value.toLowerCase() ? 'var(--teal-500)' : 'var(--border)', boxShadow: website.primary_color.toLowerCase() === preset.value.toLowerCase() ? '0 0 0 2px var(--bg-surface), 0 0 0 3.5px var(--teal-500)' : 'none' }}
+                  style={{ background: preset.value, borderColor: website.primary_color.toLowerCase() === preset.value.toLowerCase() ? 'var(--teal-500)' : 'hsl(var(--divider))', boxShadow: website.primary_color.toLowerCase() === preset.value.toLowerCase() ? '0 0 0 2px var(--bg-surface), 0 0 0 3.5px var(--teal-500)' : 'none' }}
                 />
               ))}
-              <label className="w-7 h-7 rounded-full border border-dashed flex items-center justify-center cursor-pointer relative overflow-hidden" style={{ borderColor: 'var(--border)' }} title="Custom color">
+              <label className="w-7 h-7 rounded-full border border-dashed flex items-center justify-center cursor-pointer relative overflow-hidden" style={{ borderColor: 'hsl(var(--divider))' }} title="Custom color">
                 <span className="text-[10px]" style={{ color: 'var(--text-4)' }}>+</span>
                 <input type="color" value={website.primary_color} onChange={(e) => update('primary_color', e.target.value)} className="absolute inset-0 opacity-0 cursor-pointer" />
               </label>
@@ -291,7 +291,7 @@ export default function WebsiteBuilderPage() {
           </div>
           <div>
             <FieldLabel>Body Font</FieldLabel>
-            <select value={website.font} onChange={(e) => update('font', e.target.value)} className="w-full text-[12px] px-3 py-2 rounded-lg border outline-none" style={{ borderColor: 'var(--border)', color: 'var(--text-1)' }}>
+            <select value={website.font} onChange={(e) => update('font', e.target.value)} className="w-full text-[12px] px-3 py-2 rounded-lg border outline-none" style={{ borderColor: 'hsl(var(--divider))', color: 'var(--text-1)' }}>
               {WEBSITE_FONTS.map((f) => <option key={f} value={f}>{f}</option>)}
             </select>
             <p className="text-[10px] mt-1.5" style={{ color: 'var(--text-4)' }}>Headlines are automatically set in a paired editorial serif.</p>
@@ -300,7 +300,7 @@ export default function WebsiteBuilderPage() {
             <FieldLabel>Secondary Color (details)</FieldLabel>
             <div className="flex items-center gap-2">
               <input type="color" value={website.secondary_color} onChange={(e) => update('secondary_color', e.target.value)} className="w-8 h-8 rounded border cursor-pointer" />
-              <input className="flex-1 text-[12px] px-2 py-1.5 rounded border font-mono" style={{ borderColor: 'var(--border)' }} value={website.secondary_color} onChange={(e) => update('secondary_color', e.target.value)} />
+              <input className="flex-1 text-[12px] px-2 py-1.5 rounded border font-mono" style={{ borderColor: 'hsl(var(--divider))' }} value={website.secondary_color} onChange={(e) => update('secondary_color', e.target.value)} />
             </div>
           </div>
         </Section>
@@ -310,7 +310,7 @@ export default function WebsiteBuilderPage() {
             <FieldLabel>Site URL</FieldLabel>
             <div className="flex items-center gap-2">
               <span className="text-[12px] whitespace-nowrap" style={{ color: 'var(--text-3)' }}>/sites/</span>
-              <input className="flex-1 text-[12px] px-3 py-2 rounded-lg border outline-none" style={{ borderColor: 'var(--border)', color: 'var(--text-1)' }} value={slugInput} onChange={(e) => checkSlug(e.target.value)} />
+              <input className="flex-1 text-[12px] px-3 py-2 rounded-lg border outline-none" style={{ borderColor: 'hsl(var(--divider))', color: 'var(--text-1)' }} value={slugInput} onChange={(e) => checkSlug(e.target.value)} />
               {slugAvailable !== null && (
                 <span className={`text-[11px] font-medium ${slugAvailable ? 'text-green-600' : 'text-red-500'}`}>
                   {slugAvailable ? 'Available' : 'Taken'}
@@ -322,11 +322,11 @@ export default function WebsiteBuilderPage() {
             <FieldLabel>Logo</FieldLabel>
             {website.logo_url ? (
               <div className="flex items-center gap-3">
-                <img src={website.logo_url} alt="Logo" className="w-12 h-12 rounded-lg object-cover border" style={{ borderColor: 'var(--border)' }} />
+                <img src={website.logo_url} alt="Logo" className="w-12 h-12 rounded-lg object-cover border" style={{ borderColor: 'hsl(var(--divider))' }} />
                 <button onClick={() => update('logo_url', null)} className="p-1.5 rounded-lg hover:bg-red-50"><X className="w-4 h-4 text-red-400" /></button>
               </div>
             ) : (
-              <label className="flex flex-col items-center justify-center w-full h-24 rounded-lg border-2 border-dashed cursor-pointer hover:bg-[var(--bg-raised)] transition-colors" style={{ borderColor: 'var(--border)' }}>
+              <label className="flex flex-col items-center justify-center w-full h-24 rounded-lg border-2 border-dashed cursor-pointer hover:bg-[var(--bg-raised)] transition-colors" style={{ borderColor: 'hsl(var(--divider))' }}>
                 {uploadingLogo ? <Loader2 className="w-5 h-5 animate-spin" style={{ color: 'var(--text-4)' }} /> : <Upload className="w-5 h-5" style={{ color: 'var(--text-4)' }} />}
                 <span className="text-[11px] mt-1" style={{ color: 'var(--text-4)' }}>{uploadingLogo ? 'Uploading...' : 'Click to upload'}</span>
                 <span className="text-[10px]" style={{ color: 'var(--text-4)' }}>PNG, JPG, WebP - max 5 MB</span>
@@ -347,7 +347,7 @@ export default function WebsiteBuilderPage() {
         <Section title="AI Agent">
           <div>
             <FieldLabel>Assigned Agent</FieldLabel>
-            <select value={website.agent_id || ''} onChange={(e) => update('agent_id', e.target.value || null)} className="w-full text-[12px] px-3 py-2 rounded-lg border outline-none" style={{ borderColor: 'var(--border)', color: 'var(--text-1)' }}>
+            <select value={website.agent_id || ''} onChange={(e) => update('agent_id', e.target.value || null)} className="w-full text-[12px] px-3 py-2 rounded-lg border outline-none" style={{ borderColor: 'hsl(var(--divider))', color: 'var(--text-1)' }}>
               <option value="">No agent assigned</option>
               {agents.map((a) => <option key={a.id} value={a.id}>{a.name}{a.description ? ` - ${a.description}` : ''}</option>)}
             </select>
@@ -360,11 +360,11 @@ export default function WebsiteBuilderPage() {
             <FieldLabel>Hero Image</FieldLabel>
             {website.hero_image_url ? (
               <div className="relative group">
-                <img src={website.hero_image_url} alt="Hero" className="w-full h-28 object-cover rounded-lg border" style={{ borderColor: 'var(--border)' }} />
+                <img src={website.hero_image_url} alt="Hero" className="w-full h-28 object-cover rounded-lg border" style={{ borderColor: 'hsl(var(--divider))' }} />
                 <button onClick={() => update('hero_image_url', null)} className="absolute top-1.5 right-1.5 p-1.5 rounded-lg bg-black/50 hover:bg-red-500/80 transition-colors"><X className="w-3.5 h-3.5 text-white" /></button>
               </div>
             ) : (
-              <label className="flex flex-col items-center justify-center w-full h-24 rounded-lg border-2 border-dashed cursor-pointer hover:bg-[var(--bg-raised)] transition-colors" style={{ borderColor: 'var(--border)' }}>
+              <label className="flex flex-col items-center justify-center w-full h-24 rounded-lg border-2 border-dashed cursor-pointer hover:bg-[var(--bg-raised)] transition-colors" style={{ borderColor: 'hsl(var(--divider))' }}>
                 {uploadingLogo ? <Loader2 className="w-5 h-5 animate-spin" style={{ color: 'var(--text-4)' }} /> : <Upload className="w-5 h-5" style={{ color: 'var(--text-4)' }} />}
                 <span className="text-[11px] mt-1" style={{ color: 'var(--text-4)' }}>Click to upload a full-bleed photo</span>
                 <span className="text-[10px]" style={{ color: 'var(--text-4)' }}>Architectural shots work best · a curated fallback is used if empty</span>
@@ -390,7 +390,7 @@ export default function WebsiteBuilderPage() {
         <Section title="Stats Strip">
           <p className="text-[10px]" style={{ color: 'var(--text-4)' }}>Shown in the About section. Defaults are used if left empty.</p>
           {stats.map((stat, i) => (
-            <div key={i} className="p-3 rounded-lg border space-y-2" style={{ borderColor: 'var(--border)' }}>
+            <div key={i} className="p-3 rounded-lg border space-y-2" style={{ borderColor: 'hsl(var(--divider))' }}>
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold" style={{ color: 'var(--text-3)' }}>Stat {i + 1}</span>
                 <button onClick={() => removeStat(i)} className="p-1 rounded hover:bg-red-50"><Trash2 className="w-3 h-3 text-red-400" /></button>
@@ -423,7 +423,7 @@ export default function WebsiteBuilderPage() {
             <TextInput value={website.services_heading || ''} onChange={(v) => update('services_heading', v)} placeholder="Our Specialties" />
           </div>
           {(website.services || []).map((svc, i) => (
-            <div key={i} className="p-3 rounded-lg border space-y-2" style={{ borderColor: 'var(--border)' }}>
+            <div key={i} className="p-3 rounded-lg border space-y-2" style={{ borderColor: 'hsl(var(--divider))' }}>
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold" style={{ color: 'var(--text-3)' }}>Service {i + 1}</span>
                 <button onClick={() => removeListItem('services', i)} className="p-1 rounded hover:bg-red-50"><Trash2 className="w-3 h-3 text-red-400" /></button>
@@ -439,7 +439,7 @@ export default function WebsiteBuilderPage() {
 
         <Section title="Team Members">
           {(website.team || []).map((member, i) => (
-            <div key={i} className="p-3 rounded-lg border space-y-2" style={{ borderColor: 'var(--border)' }}>
+            <div key={i} className="p-3 rounded-lg border space-y-2" style={{ borderColor: 'hsl(var(--divider))' }}>
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold" style={{ color: 'var(--text-3)' }}>Member {i + 1}</span>
                 <button onClick={() => removeListItem('team', i)} className="p-1 rounded hover:bg-red-50"><Trash2 className="w-3 h-3 text-red-400" /></button>
@@ -455,7 +455,7 @@ export default function WebsiteBuilderPage() {
 
         <Section title="Testimonials">
           {(website.testimonials || []).map((t, i) => (
-            <div key={i} className="p-3 rounded-lg border space-y-2" style={{ borderColor: 'var(--border)' }}>
+            <div key={i} className="p-3 rounded-lg border space-y-2" style={{ borderColor: 'hsl(var(--divider))' }}>
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold" style={{ color: 'var(--text-3)' }}>Review {i + 1}</span>
                 <button onClick={() => removeTestimonial(i)} className="p-1 rounded hover:bg-red-50"><Trash2 className="w-3 h-3 text-red-400" /></button>
@@ -472,7 +472,7 @@ export default function WebsiteBuilderPage() {
 
         <Section title="Partners & Lenders">
           {(website.partners || []).map((partner, i) => (
-            <div key={i} className="p-3 rounded-lg border space-y-2" style={{ borderColor: 'var(--border)' }}>
+            <div key={i} className="p-3 rounded-lg border space-y-2" style={{ borderColor: 'hsl(var(--divider))' }}>
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold" style={{ color: 'var(--text-3)' }}>Partner {i + 1}</span>
                 <button onClick={() => removeListItem('partners', i)} className="p-1 rounded hover:bg-red-50"><Trash2 className="w-3 h-3 text-red-400" /></button>
@@ -488,7 +488,7 @@ export default function WebsiteBuilderPage() {
 
         <Section title="FAQ">
           {(website.faq || []).map((item, i) => (
-            <div key={i} className="p-3 rounded-lg border space-y-2" style={{ borderColor: 'var(--border)' }}>
+            <div key={i} className="p-3 rounded-lg border space-y-2" style={{ borderColor: 'hsl(var(--divider))' }}>
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold" style={{ color: 'var(--text-3)' }}>FAQ {i + 1}</span>
                 <button onClick={() => removeListItem('faq', i)} className="p-1 rounded hover:bg-red-50"><Trash2 className="w-3 h-3 text-red-400" /></button>
@@ -542,7 +542,7 @@ export default function WebsiteBuilderPage() {
       </div>
 
       <div className="flex-1 flex flex-col min-h-0">
-        <div className="px-4 py-2 border-b text-[11px] flex items-center gap-2 shrink-0" style={{ borderColor: 'var(--border)', background: 'var(--bg-raised)', color: 'var(--text-4)' }}>
+        <div className="px-4 py-2 border-b text-[11px] flex items-center gap-2 shrink-0" style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-raised)', color: 'var(--text-4)' }}>
           <Globe className="w-3 h-3" /> Preview — {WEBSITE_TEMPLATES.find((t) => t.value === website.template)?.label || (website.template === 'pulse' ? 'Noir' : 'Atelier')} template
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto">

@@ -55,7 +55,7 @@ export default function AiUsage() {
             style={{
               padding: '6px 14px',
               borderRadius: '999px',
-              border: `1px solid ${days === r ? 'var(--teal-600)' : 'var(--border)'}`,
+              border: `1px solid ${days === r ? 'var(--teal-600)' : 'hsl(var(--divider))'}`,
               background: days === r ? 'var(--teal-600)' : 'var(--bg-surface)',
               color: days === r ? 'white' : 'var(--text-3)',
               cursor: 'pointer',
@@ -92,7 +92,7 @@ export default function AiUsage() {
                     <stop offset="100%" stopColor="var(--teal-600)" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--divider))" vertical={false} />
                 <XAxis
                   dataKey="date"
                   tick={{ fontSize: 10, fill: 'var(--text-4)' }}
@@ -102,7 +102,7 @@ export default function AiUsage() {
                 />
                 <YAxis tick={{ fontSize: 10, fill: 'var(--text-4)' }} allowDecimals={false} width={52} />
                 <Tooltip
-                  contentStyle={{ fontSize: '12px', borderRadius: '8px', border: '1px solid var(--border)' }}
+                  contentStyle={{ fontSize: '12px', borderRadius: '8px', border: '1px solid hsl(var(--divider))' }}
                   labelFormatter={(v) => format(new Date(v as string), 'EEEE, MMM d')}
                 />
                 <Area type="monotone" dataKey="tokens" stroke="var(--teal-600)" strokeWidth={2} fill="url(#tokenFill)" />
@@ -141,7 +141,7 @@ export default function AiUsage() {
                   alignItems: 'center',
                   gap: '10px',
                   padding: '9px 0',
-                  borderBottom: '1px solid var(--border)',
+                  borderBottom: '1px solid hsl(var(--divider))',
                   fontSize: '12.5px',
                 }}
               >
