@@ -8,6 +8,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { getAuthedBusiness } from '@/lib/whatsapp/auth'
+import { requireRole, isDenied } from '@/lib/business/require-role'
 import { loadAiConfig } from '@/lib/ai/config'
 import { buildSystemPrompt, generateReply, knowledgeContextFor, logAiUsage } from '@/lib/ai/generate'
 import { searchKnowledge } from '@/lib/ai/knowledge'
@@ -28,8 +29,8 @@ interface Body {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = await getAuthedBusiness()
-  if (!auth) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+  const auth = await requireRole('agent')
+  if (isDenied(auth)) return auth.response
 
   let body: Body
   try {

@@ -8,6 +8,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { getAuthedBusiness } from '@/lib/whatsapp/auth'
+import { requireRole, isDenied } from '@/lib/business/require-role'
 import {
   DEFAULT_VERIFY_TOKEN,
   ensureConfigRow,
@@ -47,8 +48,8 @@ interface PatchBody {
 }
 
 export async function PATCH(request: NextRequest) {
-  const auth = await getAuthedBusiness()
-  if (!auth) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+  const auth = await requireRole('admin')
+  if (isDenied(auth)) return auth.response
 
   let body: PatchBody
   try {
