@@ -32,6 +32,7 @@ import { format, startOfWeek, endOfWeek, eachDayOfInterval } from 'date-fns'
 import { type Listing, type Lead } from '@/types'
 import Link from 'next/link'
 import { cn, formatPrice } from '@/lib/utils'
+import { useBusinessCurrency } from '@/hooks/use-business-currency'
 
 interface Stats {
   totalAgents: number
@@ -130,6 +131,7 @@ function StatDelta({
 }
 
 export default function DashboardPage() {
+  const { currency } = useBusinessCurrency()
   const [stats, setStats] = useState<Stats>({
     totalAgents: 0,
     upcomingAppointments: 0,
@@ -563,7 +565,7 @@ export default function DashboardPage() {
                    </div>
                    <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium truncate">{listing.title}</p>
-                      <p className="text-xs text-primary font-bold">{formatPrice(listing.price)}</p>
+                      <p className="text-xs text-primary font-bold">{formatPrice(listing.price, currency)}</p>
                    </div>
                  </div>
                ))}

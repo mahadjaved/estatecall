@@ -4,16 +4,34 @@ Changes that need action beyond deploying the code.
 
 ## 1. Run new migration
 
-Apply this in the Supabase SQL editor (idempotent — safe to re-run):
+Apply this in the Supabase SQL editor (idempotent — safe to re-run).
+
+**Prerequisite for a brand-new Supabase project:** every file under
+`supabase/migrations/` assumes the base schema in `supabase/schema.sql` has
+already been applied (it's what creates `public.businesses` and every other
+core table). If you see
+`ERROR: 42P01: relation "public.businesses" does not exist` while running
+any migration, run `supabase/schema.sql` first, then re-run the migration.
+An existing/already-running deployment already has this applied and can
+skip straight to the table below.
 
 | File | Enables |
 | --- | --- |
 | `supabase/migrations/add_chat_media_bucket.sql` | Media attachments in the WhatsApp inbox |
 | `supabase/migrations/add_contact_tags.sql` | Contact tagging in the CRM |
+| `supabase/migrations/add_default_currency.sql` | Settings → Deals & currency (`businesses.default_currency`) |
+| `supabase/migrations/add_avatars_bucket.sql` | Settings → Your profile avatar upload (`avatars` storage bucket) |
 
 **Until `add_chat_media_bucket.sql` runs**, the paperclip menu will upload and
 then fail with a clear "chat-media storage bucket is missing" message. Text
 messaging is unaffected.
+
+**Until `add_default_currency.sql` runs**, `GET /api/account/currency` and
+`PATCH /api/account/currency` (Settings → Deals & currency) will fail with a
+"column does not exist" error from Postgres.
+
+**Until `add_avatars_bucket.sql` runs**, avatar uploads in Settings → Your
+profile fail with a clear Storage error; name/email editing is unaffected.
 
 ## 2. Invite links
 

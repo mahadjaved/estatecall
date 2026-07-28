@@ -25,6 +25,7 @@ import {
 import { addToast } from '@/lib/toast-store'
 import { RequireRole } from '@/components/require-role'
 import { useBusinessRole } from '@/hooks/use-business-role'
+import { useDeepLinkAction } from '@/hooks/use-deep-link-action'
 import { TRIGGER_META, triggerMeta } from '@/lib/flows/node-meta'
 import { hasMinRole } from '@/lib/business/access'
 import type { FlowRow } from '@/lib/flows/types'
@@ -102,6 +103,11 @@ export default function FlowsPage() {
     },
     [router]
   )
+
+  // Global search's "Create new flow" result lands here with
+  // `?action=new` and expects the blank-flow create flow to fire, same
+  // pattern as the listings/calendar "new" deep links.
+  useDeepLinkAction({ new: () => create() })
 
   const toggleActive = useCallback(async (flow: FlowListItem) => {
     setTogglingId(flow.id)
