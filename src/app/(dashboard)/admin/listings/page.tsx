@@ -32,10 +32,12 @@ import {
 import { addToast } from '@/lib/toast-store'
 import ListingFormModal from './listing-form-modal'
 import { useDeepLinkAction } from '@/hooks/use-deep-link-action'
+import { useBusinessCurrency } from '@/hooks/use-business-currency'
 import { cn, formatPrice } from '@/lib/utils'
 
 export default function ListingsPage() {
   const router = useRouter()
+  const { currency } = useBusinessCurrency()
   const [listings, setListings] = useState<Listing[]>([])
   const [loading, setLoading] = useState(true)
   const [modalOpen, setModalOpen] = useState(false)
@@ -251,7 +253,7 @@ export default function ListingsPage() {
                        </div>
                        <div className="text-right flex-shrink-0">
                           <p className="text-xl font-black text-primary">
-                             {formatPrice(listing.price)}
+                             {formatPrice(listing.price, currency)}
                           </p>
                           <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-bold">
                              {listing.listing_type === 'for_rent' ? 'Per Month' : 'Total Price'}

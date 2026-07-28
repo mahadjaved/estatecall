@@ -18,6 +18,8 @@ import {
   PowerOff,
 } from 'lucide-react'
 import { type Listing, PROPERTY_TYPES, LISTING_TYPES, LISTING_STATUSES } from '@/types'
+import { useBusinessCurrency } from '@/hooks/use-business-currency'
+import { formatPrice as formatCurrencyPrice } from '@/lib/utils'
 
 interface ListingDetailModalProps {
   listing: Listing
@@ -26,10 +28,11 @@ interface ListingDetailModalProps {
 }
 
 export default function ListingDetailModal({ listing, onClose, onToggleActive }: ListingDetailModalProps) {
+  const { currency } = useBusinessCurrency()
   const formatPrice = (price: number | null, listingType: string) => {
     if (!price) return 'Price TBD'
-    const formatted = price.toLocaleString()
-    return listingType === 'for_rent' ? `$${formatted}/mo` : `$${formatted}`
+    const formatted = formatCurrencyPrice(price, currency)
+    return listingType === 'for_rent' ? `${formatted}/mo` : formatted
   }
 
   const propertyLabel = PROPERTY_TYPES.find(t => t.value === listing.property_type)?.label || listing.property_type
