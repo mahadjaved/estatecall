@@ -1,43 +1,83 @@
 'use client'
 
 /**
- * Accent color theme hook — mirrors wacrm's `src/hooks/use-theme.tsx`
- * shape (mode is handled separately, by `next-themes`; this only ever
- * touches `data-accent` on `<html>`, independent of light/dark).
+ * Accent color theme hook.
  *
- * Persisted to `localStorage` only, same as wacrm — an accent choice is a
- * single CSS attribute swap with nothing to roll back, so there's no
- * server round trip and no save button.
+ * Persists the admin's accent (Teal preset or any custom hex) to
+ * localStorage and applies CSS variables before paint via the boot script
+ * + this hook. Independent of light/dark mode (`next-themes`).
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { ACCENT_STORAGE_KEY, DEFAULT_ACCENT, isAccentId, type AccentId } from '@/lib/themes'
+import {
+  ACCENT_STORAGE_KEY,
+  applyAccentToDocument,
+  normalizeHex,
+  parseAccent,
+  serializeAccent,
+  type AccentValue,
+  DEFAULT_ACCENT_HEX,
+  DEFAULT_ACCENT_ID,
+} from '@/lib/themes'
 
-function applyAccent(accent: AccentId) {
-  if (typeof document === 'undefined') return
-  document.documentElement.setAttribute('data-accent', accent)
-}
-
-export function useAccentTheme(): { accent: AccentId; setAccent: (next: AccentId) => void } {
-  const [accent, setAccentState] = useState<AccentId>(DEFAULT_ACCENT)
+export function useAccentTheme(): {
+  accent: AccentValue
+  hex: string
+  setPreset: (id: string, hex: string) => void
+  setCustomHex: (hex: string) => void
+  /** @deprecated kept for any leftover callers */
+  setAccent: (next: string) => void
+} {
+  const [accent, setAccentState] = useState<AccentValue>({
+    kind: 'preset',
+    id: DEFAULT_ACCENT_ID,
+    hex: DEFAULT_ACCENT_HEX,
+  })
 
   useEffect(() => {
     const stored = typeof window !== 'undefined' ? window.localStorage.getItem(ACCENT_STORAGE_KEY) : null
-    const initial = isAccentId(stored) ? stored : DEFAULT_ACCENT
+    const initial = parseAccent(stored)
     setAccentState(initial)
-    applyAccent(initial)
+    applyAccentToDocument(initial)
   }, [])
 
-  const setAccent = useCallback((next: AccentId) => {
+  const commit = useCallback((next: AccentValue) => {
     setAccentState(next)
-    applyAccent(next)
+    applyAccentToDocument(next)
     try {
-      window.localStorage.setItem(ACCENT_STORAGE_KEY, next)
+      window.localStorage.setItem(ACCENT_STORAGE_KEY, serializeAccent(next))
     } catch {
-      // localStorage can throw in private-browsing / storage-restricted
-      // contexts; the accent still applies for this session.
+      // private browsing / storage restricted — still applies for the session
     }
   }, [])
 
-  return { accent, setAccent }
+  const setPreset = useCallback(
+    (id: string, hex: string) => {
+      commit({ kind: 'preset', id, hex: normalizeHex(hex) || DEFAULT_ACCENT_HEX })
+    },
+    [commit]
+  )
+
+  const setCustomHex = useCallback(
+    (hex: string) => {
+      const clean = normalizeHex(hex)
+      if (!clean) return
+      if (clean.toLowerCase() === DEFAULT_ACCENT_HEX.toLowerCase()) {
+        commit({ kind: 'preset', id: DEFAULT_ACCENT_ID, hex: DEFAULT_ACCENT_HEX })
+        return
+      }
+      commit({ kind: 'custom', hex: clean })
+    },
+    [commit]
+  )
+
+  // Back-compat for any code still calling setAccent('teal') etc.
+  const setAccent = useCallback(
+    (next: string) => {
+      commit(parseAccent(next))
+    },
+    [commit]
+  )
+
+  return { accent, hex: accent.hex, setPreset, setCustomHex, setAccent }
 }

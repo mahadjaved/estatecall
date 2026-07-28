@@ -24,38 +24,52 @@ export default function FloatingNotifications() {
     return subscribeToasts(setToasts)
   }, [])
 
-  const pollAppointments = useCallback(async () => {
+  const pollNotifications = useCallback(async () => {
     try {
       const supabase = createClient()
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
 
-      const { data: business } = await supabase
-        .from('businesses')
-        .select('id')
+      // Prefer membership-aware lookup so team members also get toasts.
+      let businessId: string | null = null
+      const { data: membership } = await supabase
+        .from('business_members')
+        .select('business_id')
         .eq('user_id', user.id)
-        .single()
-
-      if (!business) return
+        .order('joined_at', { ascending: true })
+        .limit(1)
+        .maybeSingle()
+      if (membership?.business_id) {
+        businessId = membership.business_id as string
+      } else {
+        const { data: owned } = await supabase
+          .from('businesses')
+          .select('id')
+          .eq('user_id', user.id)
+          .limit(1)
+          .maybeSingle()
+        businessId = owned?.id ?? null
+      }
+      if (!businessId) return
 
       const { data } = await supabase
         .from('notifications')
         .select('id, type, title, description')
-        .eq('business_id', business.id)
-        .eq('type', 'appointment')
+        .eq('business_id', businessId)
+        .in('type', ['appointment', 'reschedule', 'ticket', 'whatsapp'])
         .eq('is_read', false)
         .gte('created_at', mountedAtRef.current)
         .order('created_at', { ascending: false })
-        .limit(3)
+        .limit(5)
 
       if (data) {
-        data.forEach((n: { id: string; title: string; description: string | null }) => {
+        data.forEach((n: { id: string; type: string; title: string; description: string | null }) => {
           if (!seenNotificationIds.has(n.id)) {
             seenNotificationIds.add(n.id)
             addToast({
               title: n.title,
               description: n.description || undefined,
-              type: 'info',
+              type: n.type === 'whatsapp' ? 'success' : 'info',
               variant: 'compact',
               duration: 5000,
             })
@@ -66,10 +80,10 @@ export default function FloatingNotifications() {
   }, [])
 
   useEffect(() => {
-    pollAppointments()
-    const interval = setInterval(pollAppointments, 25000)
+    pollNotifications()
+    const interval = setInterval(pollNotifications, 15000)
     return () => clearInterval(interval)
-  }, [pollAppointments])
+  }, [pollNotifications])
 
   return (
     <div className="fixed top-6 right-6 z-[9999] flex flex-col gap-3 pointer-events-none max-w-sm w-full px-4">

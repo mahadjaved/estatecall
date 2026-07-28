@@ -16,7 +16,7 @@ import { SettingsShell } from '@/components/settings/registry/settings-shell'
 
 export default function SettingsPage() {
   return (
-    <div className="pb-20">
+    <div className="pb-28">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-foreground">Settings</h1>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -24,7 +24,7 @@ export default function SettingsPage() {
         </p>
       </div>
 
-      <div className="mt-6">
+      <div className="mt-6 mb-8">
         <SettingsShell />
       </div>
     </div>

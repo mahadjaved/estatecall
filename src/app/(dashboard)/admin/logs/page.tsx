@@ -240,7 +240,7 @@ export default function LogsPage() {
                    ))}
                 </div>
 
-                <div className="p-4 border-t bg-muted/20 flex justify-between items-center px-6">
+                <div className="p-4 border-t bg-muted/20 flex items-center px-6">
                    <div className="flex items-center gap-4">
                       <div className="flex items-center gap-1.5">
                          <div className="w-2 h-2 rounded-full bg-emerald-500" />
@@ -248,7 +248,6 @@ export default function LogsPage() {
                       </div>
                       <span className="text-[10px] text-muted-foreground">{format(new Date(selectedLog.created_at), 'MMMM d, yyyy h:mm a')}</span>
                    </div>
-                   <button onClick={() => setSelectedLog(null)} className="btn-secondary h-8 px-4 text-[10px] font-bold uppercase tracking-wider">Close Tape</button>
                 </div>
              </motion.div>
           </div>

@@ -61,28 +61,29 @@ export default function AgentsPage() {
   }, [load])
 
   return (
-    <div className="max-w-6xl mx-auto space-y-8 animate-in fade-in duration-500 pb-20">
+    <div className="space-y-6 animate-in fade-in duration-500 pb-20">
       <div className="flex flex-col gap-1">
         <h1 className="text-3xl font-bold tracking-tight">AI Agent</h1>
         <p className="text-muted-foreground">Configure, train, and monitor your AI calling agents.</p>
       </div>
 
-      {/* Tabs */}
-      <div className="flex items-center gap-1 border-b overflow-x-auto no-scrollbar">
+      {/* Segmented control — same pattern as Flows Canvas/List */}
+      <div className="inline-flex rounded-lg border p-0.5 overflow-x-auto no-scrollbar max-w-full">
         {TABS.map(({ id, label, icon: Icon }) => {
           const active = tab === id
           return (
             <button
               key={id}
+              type="button"
               onClick={() => setTab(id)}
               className={cn(
-                "flex items-center gap-2 px-4 py-3 text-sm font-medium transition-all relative border-b-2 -mb-[2px]",
-                active 
-                  ? "border-primary text-primary" 
-                  : "border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap',
+                active
+                  ? 'bg-muted text-foreground'
+                  : 'text-muted-foreground hover:text-foreground'
               )}
             >
-              <Icon className="w-4 h-4" />
+              <Icon className="h-3.5 w-3.5" />
               {label}
             </button>
           )

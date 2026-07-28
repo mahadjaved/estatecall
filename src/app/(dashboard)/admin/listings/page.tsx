@@ -16,7 +16,6 @@ import {
   Bed,
   Bath,
   Square,
-  ChevronDown,
   Power,
   PowerOff,
   Filter,
@@ -215,12 +214,12 @@ export default function ListingsPage() {
             {filteredListings.map((listing) => (
               <div 
                 key={listing.id}
-                className="group bg-card border rounded-xl overflow-hidden flex flex-col sm:flex-row hover:shadow-md transition-shadow"
+                className="group bg-card border rounded-xl overflow-hidden flex flex-col sm:flex-row sm:h-[148px] hover:shadow-md transition-shadow"
               >
-                 {/* Thumbnail */}
-                 <div className="relative w-full sm:w-48 h-48 sm:h-auto bg-muted overflow-hidden flex-shrink-0">
+                 {/* Thumbnail — fixed height so taller photos don't stretch the card */}
+                 <div className="relative w-full sm:w-48 h-40 sm:h-[148px] bg-muted overflow-hidden flex-shrink-0 self-stretch sm:self-center">
                     {listing.photos?.[0] ? (
-                      <img src={listing.photos[0]} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                      <img src={listing.photos[0]} alt="" className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-muted-foreground/20">
                          <Building2 className="w-12 h-12" />
@@ -242,17 +241,17 @@ export default function ListingsPage() {
                  </div>
 
                  {/* Content */}
-                 <div className="flex-1 p-6 flex flex-col">
-                    <div className="flex justify-between items-start gap-4 mb-2">
+                 <div className="flex-1 p-4 sm:p-5 flex flex-col min-w-0">
+                    <div className="flex justify-between items-start gap-4 mb-2 min-w-0">
                        <div className="min-w-0 flex-1">
-                          <h3 className="text-lg font-bold truncate group-hover:text-primary transition-colors">{listing.title}</h3>
-                          <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
-                             <MapPin className="w-3 h-3" />
-                             {[listing.street_address, listing.city, listing.state].filter(Boolean).join(', ')}
+                          <h3 className="text-base font-bold truncate group-hover:text-primary transition-colors">{listing.title}</h3>
+                          <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1 truncate">
+                             <MapPin className="w-3 h-3 shrink-0" />
+                             <span className="truncate">{[listing.street_address, listing.city, listing.state].filter(Boolean).join(', ')}</span>
                           </p>
                        </div>
                        <div className="text-right flex-shrink-0">
-                          <p className="text-xl font-black text-primary">
+                          <p className="text-lg font-black text-primary">
                              {formatPrice(listing.price, currency)}
                           </p>
                           <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-bold">
@@ -261,7 +260,7 @@ export default function ListingsPage() {
                        </div>
                     </div>
 
-                    <div className="flex items-center gap-4 mt-auto pt-4 border-t">
+                    <div className="flex items-center gap-4 mt-auto pt-3 border-t">
                        <div className="flex items-center gap-1 text-sm font-medium">
                           <Bed className="w-4 h-4 text-muted-foreground" /> {listing.bedrooms || 0}
                        </div>

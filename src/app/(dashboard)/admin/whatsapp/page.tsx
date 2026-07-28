@@ -170,6 +170,20 @@ export default function WhatsAppPage() {
     settings: () => setShowSettings(true),
   })
 
+  // Deep-link from notifications: /admin/whatsapp?contact=<id>
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    const contactId = params.get('contact')
+    if (contactId) {
+      setActiveId(contactId)
+      params.delete('contact')
+      const next = params.toString()
+      const url = next ? `${window.location.pathname}?${next}` : window.location.pathname
+      window.history.replaceState({}, '', url)
+    }
+  }, [])
+
   useEffect(() => {
     const businessId = config?.business_id
     if (!businessId) return
@@ -406,7 +420,11 @@ export default function WhatsAppPage() {
   }
 
   if (showSettings && config) {
-    return <SettingsPanel config={config} onBack={() => setShowSettings(false)} onSaved={setConfig} />
+    return (
+      <div className="h-full min-h-0 flex flex-col">
+        <SettingsPanel config={config} onBack={() => setShowSettings(false)} onSaved={setConfig} />
+      </div>
+    )
   }
 
   const notConnected = !config || config.connection_status !== 'connected' || !config.is_active
