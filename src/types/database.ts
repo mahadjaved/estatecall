@@ -109,7 +109,7 @@ export interface Database {
           user_id: string
           name: string
           slug: string
-          brand_name: string | null
+          brand_name?: string | null
           logo_url: string | null
           phone: string | null
           email: string | null
