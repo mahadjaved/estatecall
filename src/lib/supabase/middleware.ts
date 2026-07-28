@@ -49,11 +49,9 @@ export async function updateSession(request: NextRequest) {
   if (
     !user &&
     !request.nextUrl.pathname.startsWith('/login') &&
-    !request.nextUrl.pathname.startsWith('/signup') &&
     !request.nextUrl.pathname.startsWith('/auth') &&
+    !request.nextUrl.pathname.startsWith('/join') &&
     !request.nextUrl.pathname.startsWith('/sites') &&
-    !request.nextUrl.pathname.startsWith('/properties') &&
-    !request.nextUrl.pathname.startsWith('/book') &&
     !request.nextUrl.pathname.startsWith('/widget-demo') &&
     request.nextUrl.pathname.startsWith('/admin')
   ) {
@@ -64,8 +62,7 @@ export async function updateSession(request: NextRequest) {
 
   if (
     user &&
-    (request.nextUrl.pathname.startsWith('/login') ||
-      request.nextUrl.pathname.startsWith('/signup'))
+    request.nextUrl.pathname.startsWith('/login')
   ) {
     const url = request.nextUrl.clone()
     url.pathname = '/admin'

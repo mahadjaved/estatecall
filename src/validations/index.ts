@@ -1,18 +1,5 @@
 import { z } from 'zod'
 
-export const businessSchema = z.object({
-  name: z.string().min(1, 'Business name is required').max(100),
-  slug: z
-    .string()
-    .min(1, 'Slug is required')
-    .max(100)
-    .regex(/^[a-z0-9-]+$/, 'Slug must contain only lowercase letters, numbers, and hyphens'),
-  phone: z.string().optional().or(z.literal('')),
-  email: z.string().email('Invalid email address').optional().or(z.literal('')),
-  website: z.string().url('Invalid URL').optional().or(z.literal('')),
-  address: z.string().optional().or(z.literal('')),
-})
-
 export const agentSchema = z.object({
   name: z.string().min(1, 'Agent name is required').max(100),
   description: z.string().optional().or(z.literal('')),
@@ -63,22 +50,8 @@ export const listingSchema = z.object({
   is_featured: z.boolean(),
 })
 
-export const signupSchema = z
-  .object({
-    email: z.string().email('Invalid email address'),
-    password: z.string().min(6, 'Password must be at least 6 characters'),
-    confirmPassword: z.string().min(6, 'Please confirm your password'),
-    businessName: z.string().min(1, 'Business name is required').max(100),
-  })
-  .refine((data) => data.password === data.confirmPassword, {
-    message: 'Passwords do not match',
-    path: ['confirmPassword'],
-  })
-
-export type BusinessFormData = z.infer<typeof businessSchema>
 export type AgentFormData = z.infer<typeof agentSchema>
 export type AppointmentFormData = z.infer<typeof appointmentSchema>
 export type LeadFormData = z.infer<typeof leadSchema>
 export type LoginFormData = z.infer<typeof loginSchema>
-export type SignupFormData = z.infer<typeof signupSchema>
 export type ListingFormData = z.infer<typeof listingSchema>

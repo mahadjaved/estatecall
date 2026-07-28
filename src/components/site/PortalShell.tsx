@@ -104,7 +104,7 @@ export default function PortalShell({
 
       <footer style={{ borderTop: `1px solid ${theme.hairline}` }}>
         <div className={`mx-auto flex items-center justify-between px-6 py-5 text-[11px] tracking-[0.1em] ${wide ? 'max-w-5xl' : 'max-w-3xl'}`} style={{ color: theme.faint }}>
-          <span>Powered by EstateCall</span>
+          <span>Powered by AI</span>
           <span>© {new Date().getFullYear()} {siteTitle}</span>
         </div>
       </footer>

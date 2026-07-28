@@ -109,6 +109,7 @@ export interface Database {
           user_id: string
           name: string
           slug: string
+          brand_name?: string | null
           logo_url: string | null
           phone: string | null
           email: string | null
@@ -121,6 +122,7 @@ export interface Database {
           user_id: string
           name: string
           slug: string
+          brand_name?: string | null
           logo_url?: string | null
           phone?: string | null
           email?: string | null
@@ -133,6 +135,7 @@ export interface Database {
           user_id?: string
           name?: string
           slug?: string
+          brand_name?: string | null
           logo_url?: string | null
           phone?: string | null
           email?: string | null
@@ -250,36 +253,7 @@ export interface Database {
         }
         Relationships: []
       }
-      subscriptions: {
-        Row: {
-          id: string
-          user_id: string
-          stripe_customer_id: string | null
-          stripe_subscription_id: string | null
-          plan_name: string
-          status: string
-          created_at: string
-        }
-        Insert: {
-          id?: string
-          user_id: string
-          stripe_customer_id?: string | null
-          stripe_subscription_id?: string | null
-          plan_name?: string
-          status?: string
-          created_at?: string
-        }
-        Update: {
-          id?: string
-          user_id?: string
-          stripe_customer_id?: string | null
-          stripe_subscription_id?: string | null
-          plan_name?: string
-          status?: string
-          created_at?: string
-        }
-        Relationships: []
-      }
+
     }
     Views: Record<string, never>
     Functions: Record<string, never>

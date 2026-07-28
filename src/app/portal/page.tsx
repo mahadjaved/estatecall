@@ -93,7 +93,7 @@ export default function PortalPage() {
     <div className="min-h-screen" style={{ background: '#faf9f7' }}>
       <header className="border-b" style={{ borderColor: '#e5e5e5', background: '#fff' }}>
         <div className="max-w-4xl mx-auto px-4 h-14 flex items-center justify-between">
-          <Link href="/" className="text-[15px] font-bold" style={{ color: '#1a3a2a' }}>EstateCall AI</Link>
+          <Link href="/" className="text-[15px] font-bold" style={{ color: '#1a3a2a' }}>AI Assistant</Link>
           <span className="text-[13px] font-medium" style={{ color: '#666' }}>Client Portal</span>
         </div>
       </header>
@@ -225,7 +225,7 @@ export default function PortalPage() {
 
       <footer className="py-6 px-4 border-t" style={{ borderColor: '#e5e5e5', background: '#fff' }}>
         <div className="max-w-4xl mx-auto flex items-center justify-between">
-          <span className="text-[12px]" style={{ color: '#aaa' }}>Powered by EstateCall AI</span>
+          <span className="text-[12px]" style={{ color: '#aaa' }}>Powered by AI</span>
           <span className="text-[12px]" style={{ color: '#aaa' }}>&copy; 2026 All rights reserved</span>
         </div>
       </footer>

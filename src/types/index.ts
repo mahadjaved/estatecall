@@ -3,6 +3,7 @@ export interface Business {
   user_id: string
   name: string
   slug: string
+  brand_name?: string | null
   logo_url: string | null
   phone: string | null
   email: string | null
@@ -45,18 +46,6 @@ export interface Lead {
   notes: string | null
   created_at: string
 }
-
-export interface Subscription {
-  id: string
-  user_id: string
-  stripe_customer_id: string | null
-  stripe_subscription_id: string | null
-  plan_name: string
-  status: string
-  created_at: string
-}
-
-export type PlanTier = 'free' | 'pro' | 'business'
 
 export type PropertyType = 'house' | 'apartment' | 'condo' | 'townhouse' | 'commercial' | 'land'
 export type ListingType = 'for_sale' | 'for_rent'

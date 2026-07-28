@@ -22,7 +22,7 @@ import type { BusinessRole } from '@/lib/business/access'
  * the categories ported from wacrm, but nothing requires it — a setting is
  * free to declare a brand-new category inline (id/label/icon/group/order)
  * and it renders automatically, in the right group, with no second file to
- * touch. See `business-profile.setting.tsx` for a worked example of a
+ * touch. See `branding.setting.tsx` for a worked example of a
  * category that exists *only* because a setting declared it.
  */
 

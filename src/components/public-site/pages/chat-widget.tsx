@@ -487,7 +487,7 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
                   </button>
                 </div>
                 <p style={{ margin: '10px 0 0 0', fontSize: '9.5px', letterSpacing: '0.14em', textTransform: 'uppercase', color: chrome.faint, textAlign: 'center' }}>
-                  Powered by EstateCall · AI concierge
+                  Powered by AI concierge
                 </p>
               </div>
             </>
