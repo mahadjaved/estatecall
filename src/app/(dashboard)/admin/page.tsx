@@ -27,6 +27,7 @@ import {
   Pie,
   Cell,
 } from 'recharts'
+import { useId } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { format, startOfWeek, endOfWeek, eachDayOfInterval } from 'date-fns'
 import { type Listing, type Lead } from '@/types'
@@ -132,6 +133,7 @@ function StatDelta({
 
 export default function DashboardPage() {
   const { currency } = useBusinessCurrency()
+  const chartGradId = useId().replace(/:/g, '')
   const [stats, setStats] = useState<Stats>({
     totalAgents: 0,
     upcomingAppointments: 0,
@@ -383,6 +385,17 @@ export default function DashboardPage() {
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={weekData}>
+                    <defs>
+                      <linearGradient id={`barGrad-${chartGradId}`} x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.95} />
+                        <stop offset="55%" stopColor="hsl(var(--primary))" stopOpacity={0.55} />
+                        <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0.12} />
+                      </linearGradient>
+                      <linearGradient id={`barGlow-${chartGradId}`} x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.35} />
+                        <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="currentColor" className="text-muted/20" />
                     <XAxis
                       dataKey="name"
@@ -397,18 +410,17 @@ export default function DashboardPage() {
                       tickLine={false}
                     />
                     <Tooltip
-                      cursor={{ fill: 'currentColor', opacity: 0.1 }}
+                      cursor={{ fill: `url(#barGlow-${chartGradId})` }}
                       contentStyle={{
                         backgroundColor: 'hsl(var(--card))',
-                        border: '1px solid hsl(hsl(var(--divider)))',
+                        border: '1px solid hsl(var(--divider))',
                         borderRadius: '8px',
                       }}
                     />
                     <Bar
                       dataKey="appointments"
-                      fill="currentColor"
-                      className="text-primary"
-                      radius={[4, 4, 0, 0]}
+                      fill={`url(#barGrad-${chartGradId})`}
+                      radius={[6, 6, 2, 2]}
                     />
                   </BarChart>
                 </ResponsiveContainer>
@@ -442,9 +454,12 @@ export default function DashboardPage() {
                        <span className="text-muted-foreground">{source.count} leads</span>
                     </div>
                     <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
-                       <div 
-                         className="h-full bg-primary" 
-                         style={{ width: `${(source.count / Math.max(...sourceData.map(s => s.count))) * 100}%` }} 
+                       <div
+                         className="h-full rounded-full"
+                         style={{
+                           width: `${(source.count / Math.max(...sourceData.map(s => s.count))) * 100}%`,
+                           background: 'linear-gradient(90deg, hsl(var(--primary) / 0.35), hsl(var(--primary)))',
+                         }}
                        />
                     </div>
                   </div>
@@ -583,6 +598,20 @@ export default function DashboardPage() {
                <div className="w-40 h-40">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
+                      <defs>
+                        <linearGradient id={`pieAvail-${chartGradId}`} x1="0" y1="0" x2="1" y2="1">
+                          <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={1} />
+                          <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0.45} />
+                        </linearGradient>
+                        <linearGradient id={`pieSold-${chartGradId}`} x1="0" y1="0" x2="1" y2="1">
+                          <stop offset="0%" stopColor="#10b981" stopOpacity={1} />
+                          <stop offset="100%" stopColor="#10b981" stopOpacity={0.4} />
+                        </linearGradient>
+                        <linearGradient id={`piePend-${chartGradId}`} x1="0" y1="0" x2="1" y2="1">
+                          <stop offset="0%" stopColor="#f59e0b" stopOpacity={1} />
+                          <stop offset="100%" stopColor="#f59e0b" stopOpacity={0.4} />
+                        </linearGradient>
+                      </defs>
                       <Pie
                         data={[
                           { name: 'Available', value: listings.filter(l => l.status === 'available').length || 1 },
@@ -593,10 +622,11 @@ export default function DashboardPage() {
                         outerRadius={80}
                         paddingAngle={5}
                         dataKey="value"
+                        stroke="none"
                       >
-                         <Cell fill="currentColor" className="text-primary" />
-                         <Cell fill="currentColor" className="text-emerald-500" />
-                         <Cell fill="currentColor" className="text-amber-500" />
+                         <Cell fill={`url(#pieAvail-${chartGradId})`} />
+                         <Cell fill={`url(#pieSold-${chartGradId})`} />
+                         <Cell fill={`url(#piePend-${chartGradId})`} />
                       </Pie>
                     </PieChart>
                   </ResponsiveContainer>

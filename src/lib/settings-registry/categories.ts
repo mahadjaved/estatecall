@@ -1,5 +1,4 @@
 import {
-  Coins,
   FileText,
   KeyRound,
   MessageCircle,
@@ -8,7 +7,6 @@ import {
   Tags,
   User,
   UsersRound,
-  Zap,
 } from 'lucide-react'
 import type { SettingCategory } from './types'
 
@@ -21,6 +19,9 @@ import type { SettingCategory } from './types'
  * "API keys" (no public API surface exists in this app; see
  * `docs/settings-registry-inventory.md`), so it simply never appears
  * (a category with zero registered settings renders nothing, by design).
+ *
+ * Quick replies live in the WhatsApp Web UI settings panel (not here).
+ * Deals & currency was removed from Settings per product request.
  *
  * These are a *convenience*, not a requirement: any `*.setting.tsx` file
  * may declare its own inline category object instead of importing one of
@@ -35,11 +36,9 @@ export const CATEGORY = {
 
   whatsapp: { id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle, group: 'workspace', order: 1 } as SettingCategory,
   templates: { id: 'templates', label: 'Templates', icon: FileText, group: 'workspace', order: 2 } as SettingCategory,
-  quickReplies: { id: 'quick-replies', label: 'Quick replies', icon: Zap, group: 'workspace', order: 3 } as SettingCategory,
-  fields: { id: 'fields', label: 'Fields & tags', icon: Tags, group: 'workspace', order: 4 } as SettingCategory,
-  deals: { id: 'deals', label: 'Deals & currency', icon: Coins, group: 'workspace', order: 5 } as SettingCategory,
-  members: { id: 'members', label: 'Team members', icon: UsersRound, group: 'workspace', order: 6 } as SettingCategory,
-  api: { id: 'api', label: 'API keys', icon: KeyRound, group: 'workspace', order: 7 } as SettingCategory,
+  fields: { id: 'fields', label: 'Fields & tags', icon: Tags, group: 'workspace', order: 3 } as SettingCategory,
+  members: { id: 'members', label: 'Team members', icon: UsersRound, group: 'workspace', order: 4 } as SettingCategory,
+  api: { id: 'api', label: 'API keys', icon: KeyRound, group: 'workspace', order: 5 } as SettingCategory,
 } as const
 
 /** Rail group display order + labels. `top` has no header, matching wacrm's

@@ -131,9 +131,16 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
 
   useEffect(() => {
     fetchBusinessData()
-    const interval = setInterval(fetchBusinessData, 30000)
+    const interval = setInterval(fetchBusinessData, 15000)
     return () => clearInterval(interval)
   }, [fetchBusinessData, pathname])
+
+  // Refresh the badge when the user focuses the window (e.g. after a WhatsApp ping).
+  useEffect(() => {
+    const onFocus = () => { void fetchBusinessData() }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [fetchBusinessData])
 
   const handleSignOut = async () => {
     const supabase = createClient()
@@ -229,7 +236,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
                             ? "w-10 h-10 mx-auto justify-center p-0 shrink-0"
                             : "gap-3 px-3 py-2",
                           active
-                            ? "bg-teal-600 text-white font-medium shadow-sm"
+                            ? "bg-primary/10 text-primary font-medium"
                             : "text-muted-foreground hover:bg-muted hover:text-foreground"
                         )}
                         title={collapsed ? link.label : undefined}
@@ -242,7 +249,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
                           <span className="flex-1 truncate">{link.label}</span>
                         )}
                         {!collapsed && link.badge !== undefined && link.badge > 0 && (
-                          <span className="ml-auto bg-primary-foreground text-primary text-[10px] font-bold px-1.5 py-0.5 rounded-full">
+                          <span className="ml-auto bg-primary text-primary-foreground text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[1.25rem] text-center">
                             {link.badge > 99 ? '99+' : link.badge}
                           </span>
                         )}
@@ -257,7 +264,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
       </nav>
 
       {/* Footer / Collapse Toggle / Logout */}
-      <div className={cn("py-4 border-t space-y-2", collapsed ? "px-2" : "px-4")}>
+      <div className={cn("mt-3 py-4 border-t space-y-2", collapsed ? "px-2" : "px-4")}>
         {!collapsed && (
           <button
             onClick={() => setCollapsed(true)}

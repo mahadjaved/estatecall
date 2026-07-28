@@ -149,11 +149,12 @@ export default function ContactSidebar({ conversation, onClose, onUpdated }: Pro
       style={{
         width: '320px',
         minWidth: '280px',
-        background: 'white',
+        background: WA.panel,
         borderLeft: `1px solid ${WA.border}`,
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
+        color: WA.textPrimary,
       }}
     >
       <div
@@ -328,6 +329,8 @@ export default function ContactSidebar({ conversation, onClose, onUpdated }: Pro
                         border: `1px solid ${WA.border}`,
                         fontSize: '12px',
                         outline: 'none',
+                        background: 'transparent',
+                        color: WA.textPrimary,
                       }}
                     />
                     <button
@@ -366,6 +369,8 @@ export default function ContactSidebar({ conversation, onClose, onUpdated }: Pro
                   fontSize: '12.5px',
                   fontFamily: 'inherit',
                   outline: 'none',
+                  background: 'transparent',
+                  color: WA.textPrimary,
                 }}
               />
               <button
@@ -375,7 +380,7 @@ export default function ContactSidebar({ conversation, onClose, onUpdated }: Pro
                   padding: '7px 12px',
                   borderRadius: '7px',
                   border: 'none',
-                  background: noteDraft.trim() ? WA.green : '#d1d7db',
+                  background: noteDraft.trim() ? WA.green : 'var(--wa-avatar-bg)',
                   color: 'white',
                   fontSize: '12px',
                   fontWeight: 600,
@@ -399,13 +404,21 @@ export default function ContactSidebar({ conversation, onClose, onUpdated }: Pro
                   notes.map((note) => (
                     <div
                       key={note.id}
-                      style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '7px', padding: '8px 10px' }}
+                      style={{
+                        background: 'color-mix(in srgb, #f59e0b 12%, var(--wa-panel))',
+                        border: '1px solid color-mix(in srgb, #f59e0b 35%, var(--wa-border))',
+                        borderRadius: '7px',
+                        padding: '8px 10px',
+                      }}
                     >
-                      <div className="text-[12.5px]" style={{ color: '#78350f', whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>
+                      <div
+                        className="text-[12.5px]"
+                        style={{ color: WA.textPrimary, whiteSpace: 'pre-wrap', lineHeight: 1.5 }}
+                      >
                         {note.body}
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '5px' }}>
-                        <span className="text-[10.5px]" style={{ color: '#a16207' }}>
+                        <span className="text-[10.5px]" style={{ color: WA.textSecondary }}>
                           {format(new Date(note.created_at), 'MMM d, h:mm a')}
                         </span>
                         <button
@@ -413,7 +426,7 @@ export default function ContactSidebar({ conversation, onClose, onUpdated }: Pro
                           style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, display: 'flex' }}
                           aria-label="Delete note"
                         >
-                          <Trash2 className="w-3 h-3" style={{ color: '#a16207' }} />
+                          <Trash2 className="w-3 h-3" style={{ color: WA.textSecondary }} />
                         </button>
                       </div>
                     </div>

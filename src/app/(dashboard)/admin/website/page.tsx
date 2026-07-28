@@ -190,7 +190,7 @@ export default function WebsiteBuilderPage() {
   const previewUrl = '/'
 
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] -m-4 lg:-m-6">
+    <div className="flex h-full min-h-0 flex-1">
       <div className="w-[380px] shrink-0 overflow-y-auto border-r" style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-surface)' }}>
         <div className="p-4 border-b flex items-center gap-2 sticky top-0 z-10" style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-surface)' }}>
           <Globe className="w-5 h-5" style={{ color: 'var(--teal-600)' }} />

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
+import { SelectMenu } from '@/components/ui/select-menu'
 
 interface Ticket {
   id: string
@@ -111,6 +112,20 @@ export default function TicketsPage() {
   useEffect(() => {
     fetchTickets()
   }, [fetchTickets])
+
+  // Deep-link from notifications: /admin/tickets?id=<ticketId>
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    const id = params.get('id')
+    if (id) {
+      setActiveTicketId(id)
+      params.delete('id')
+      const next = params.toString()
+      const url = next ? `${window.location.pathname}?${next}` : window.location.pathname
+      window.history.replaceState({}, '', url)
+    }
+  }, [])
 
   const fetchMessages = useCallback(async (ticketId: string) => {
     setMessagesLoading(true)
@@ -528,26 +543,20 @@ export default function TicketsPage() {
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
                   <StatusIcon status={activeTicket.status} />
-                  <select
-                    value={activeTicket.status}
-                    onChange={(e) => handleStatusChange(activeTicket.id, e.target.value)}
+                  <SelectMenu
+                    size="sm"
+                    align="right"
+                    aria-label="Ticket status"
                     disabled={updatingStatus}
-                    style={{
-                      fontSize: '12px',
-                      padding: '6px 10px',
-                      borderRadius: '6px',
-                      border: '1px solid hsl(var(--divider))',
-                      background: 'var(--bg-raised)',
-                      color: 'var(--text-2)',
-                      cursor: 'pointer',
-                      outline: 'none',
-                    }}
-                  >
-                    <option value="open">Open</option>
-                    <option value="in_progress">In Progress</option>
-                    <option value="resolved">Resolved</option>
-                    <option value="closed">Closed</option>
-                  </select>
+                    value={activeTicket.status}
+                    onChange={(v) => handleStatusChange(activeTicket.id, v)}
+                    options={[
+                      { value: 'open', label: 'Open' },
+                      { value: 'in_progress', label: 'In Progress' },
+                      { value: 'resolved', label: 'Resolved' },
+                      { value: 'closed', label: 'Closed' },
+                    ]}
+                  />
                   {updatingStatus && <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: 'var(--text-3)' }} />}
                 </div>
               </div>

@@ -15,11 +15,11 @@ import {
   CheckCircle2,
   XCircle,
   ArrowRight,
-  ArrowUpDown,
 } from 'lucide-react'
 import { addToast } from '@/lib/toast-store'
 import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
+import { SelectMenu } from '@/components/ui/select-menu'
 
 const appointmentSchema = z.object({
   lead_name: z.string().min(1, 'Lead name is required'),
@@ -53,11 +53,11 @@ interface RescheduleRequest {
 }
 
 const statusColors: Record<string, string> = {
-  scheduled: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-  confirmed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  completed: 'bg-slate-50 text-slate-600 border-slate-200',
-  cancelled: 'bg-red-50 text-red-600 border-red-200',
-  pending: 'bg-amber-50 text-amber-700 border-amber-200',
+  scheduled: 'bg-indigo-500/15 text-indigo-700 border-indigo-500/25 dark:text-indigo-300',
+  confirmed: 'bg-emerald-500/15 text-emerald-700 border-emerald-500/25 dark:text-emerald-300',
+  completed: 'bg-muted text-muted-foreground border-border',
+  cancelled: 'bg-red-500/15 text-red-600 border-red-500/25 dark:text-red-300',
+  pending: 'bg-amber-500/15 text-amber-700 border-amber-500/25 dark:text-amber-300',
 }
 
 const statuses = ['all', 'scheduled', 'confirmed', 'completed', 'cancelled', 'pending']
@@ -295,17 +295,18 @@ export default function AppointmentsPage() {
             {s.charAt(0).toUpperCase() + s.slice(1)}
           </button>
         ))}
-        <div className="relative ml-auto">
-          <select
+        <div className="ml-auto">
+          <SelectMenu
+            size="sm"
+            align="right"
+            aria-label="Sort order"
             value={sortOrder}
-            onChange={(e) => setSortOrder(e.target.value as 'asc' | 'desc')}
-            className="appearance-none text-[12px] px-3 py-1.5 pr-8 rounded-lg border cursor-pointer"
-            style={{ borderColor: 'hsl(var(--divider))', color: 'var(--text-2)', background: 'var(--bg-surface)' }}
-          >
-            <option value="desc">Newest First</option>
-            <option value="asc">Oldest First</option>
-          </select>
-          <ArrowUpDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none" style={{ color: 'var(--text-4)' }} />
+            onChange={(v) => setSortOrder(v as 'asc' | 'desc')}
+            options={[
+              { value: 'desc', label: 'Newest First' },
+              { value: 'asc', label: 'Oldest First' },
+            ]}
+          />
         </div>
       </div>
 
@@ -363,18 +364,20 @@ export default function AppointmentsPage() {
                     </span>
                   </td>
                   <td className="px-5 py-3 text-right">
-                    <select
+                    <SelectMenu
+                      size="sm"
+                      align="right"
+                      aria-label={`Update status for ${apt.lead_name}`}
                       value={apt.status}
-                      onChange={(e) => updateStatus(apt.id, e.target.value)}
-                      className="text-[12px] px-2 py-1 rounded-lg border bg-white cursor-pointer"
-                      style={{ borderColor: 'hsl(var(--divider))', color: 'var(--text-2)' }}
-                    >
-                      <option value="pending">Pending</option>
-                      <option value="scheduled">Scheduled</option>
-                      <option value="confirmed">Confirmed</option>
-                      <option value="completed">Completed</option>
-                      <option value="cancelled">Cancelled</option>
-                    </select>
+                      onChange={(v) => updateStatus(apt.id, v)}
+                      options={[
+                        { value: 'pending', label: 'Pending' },
+                        { value: 'scheduled', label: 'Scheduled' },
+                        { value: 'confirmed', label: 'Confirmed' },
+                        { value: 'completed', label: 'Completed' },
+                        { value: 'cancelled', label: 'Cancelled', tone: 'danger' },
+                      ]}
+                    />
                   </td>
                 </tr>
               ))

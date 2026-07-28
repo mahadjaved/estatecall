@@ -255,7 +255,7 @@ export default function CalendarPage() {
                         key={idx}
                         onClick={() => setSelectedDate(day.date)}
                         className={cn(
-                          "h-24 sm:h-32 p-2 text-left rounded-xl transition-all border flex flex-col gap-1",
+                          "h-16 sm:h-20 p-1.5 text-left rounded-lg transition-all border flex flex-col gap-0.5",
                           day.isSelected ? "bg-primary border-primary ring-2 ring-primary/20 shadow-lg" : "bg-card hover:bg-muted/50 border-transparent",
                           day.isToday && !day.isSelected && "border-primary/30 bg-primary/5",
                           !day.isCurrentMonth && "opacity-30 grayscale"
@@ -268,21 +268,21 @@ export default function CalendarPage() {
                             {day.date.getDate()}
                          </span>
                          
-                         <div className="flex-1 overflow-hidden space-y-1 mt-1">
-                            {day.appointments.slice(0, 3).map(apt => (
+                         <div className="flex-1 overflow-hidden space-y-0.5 mt-0.5">
+                            {day.appointments.slice(0, 2).map(apt => (
                               <div 
                                 key={apt.id} 
                                 className={cn(
-                                  "text-[9px] px-1.5 py-0.5 rounded truncate font-bold uppercase",
+                                  "text-[8px] px-1 py-0.5 rounded truncate font-bold uppercase leading-tight",
                                   day.isSelected ? "bg-white/20 text-white" : "bg-muted text-muted-foreground border shadow-sm"
                                 )}
                               >
                                 {apt.lead_name}
                               </div>
                             ))}
-                            {day.appointments.length > 3 && (
+                            {day.appointments.length > 2 && (
                                <p className={cn("text-[8px] font-bold text-center", day.isSelected ? "text-white/50" : "text-muted-foreground/50")}>
-                                  +{day.appointments.length - 3} more
+                                  +{day.appointments.length - 2}
                                </p>
                             )}
                          </div>
