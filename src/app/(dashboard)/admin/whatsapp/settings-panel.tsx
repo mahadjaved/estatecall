@@ -1,10 +1,31 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { motion } from 'framer-motion'
-import { ArrowLeft, Check, Copy, ExternalLink, Loader2, RefreshCw, AlertTriangle, CheckCircle2, XCircle, Bot } from 'lucide-react'
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  ExternalLink,
+  Loader2,
+  RefreshCw,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle,
+  Bot,
+  Plus,
+  Trash2,
+  Zap,
+} from 'lucide-react'
 import { StatusPill, Switch, WA } from './ui'
 import type { AgentOption, PublicConfig, TestCheck } from './types'
+import { addToast } from '@/lib/toast-store'
+
+interface QuickReply {
+  id: string
+  shortcut: string
+  body: string
+}
 
 interface Props {
   config: PublicConfig
@@ -177,29 +198,38 @@ export default function SettingsPanel({ config, onBack, onSaved }: Props) {
     <motion.div
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      style={{ height: 'calc(100vh - 8rem)', display: 'flex', flexDirection: 'column' }}
+      className="flex h-full flex-col overflow-hidden"
+      style={{ background: 'var(--bg-page)' }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '18px' }}>
-        <button
-          onClick={onBack}
-          className="flex items-center justify-center shrink-0 w-9 h-9 rounded-lg border cursor-pointer"
-          style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-surface)' }}
-        >
-          <ArrowLeft className="w-4 h-4" style={{ color: 'var(--text-2)' }} />
-        </button>
-        <div style={{ flex: 1 }}>
-          <h1 className="text-xl font-bold" style={{ color: 'var(--text-1)' }}>
-            WhatsApp Settings
-          </h1>
-          <p className="text-sm mt-0.5" style={{ color: 'var(--text-3)' }}>
-            Connect your Meta WhatsApp Business (Cloud API) number
-          </p>
+      <div
+        className="mx-auto w-full max-w-3xl shrink-0"
+        style={{ padding: '20px 24px 0' }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '18px' }}>
+          <button
+            onClick={onBack}
+            className="flex items-center justify-center shrink-0 w-9 h-9 rounded-lg border cursor-pointer"
+            style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-surface)' }}
+          >
+            <ArrowLeft className="w-4 h-4" style={{ color: 'var(--text-2)' }} />
+          </button>
+          <div style={{ flex: 1 }}>
+            <h1 className="text-xl font-bold" style={{ color: 'var(--text-1)' }}>
+              WhatsApp Settings
+            </h1>
+            <p className="text-sm mt-0.5" style={{ color: 'var(--text-3)' }}>
+              Connect your Meta WhatsApp Business (Cloud API) number
+            </p>
+          </div>
+          <StatusPill status={config.connection_status} />
         </div>
-        <StatusPill status={config.connection_status} />
       </div>
 
-      <div style={{ flex: 1, overflowY: 'auto', paddingRight: '4px' }}>
-        <div style={{ maxWidth: '720px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+      <div className="flex-1 overflow-y-auto" style={{ padding: '0 24px 28px' }}>
+        <div
+          className="mx-auto w-full max-w-3xl"
+          style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}
+        >
           {error && (
             <div
               style={{
@@ -472,8 +502,11 @@ export default function SettingsPanel({ config, onBack, onSaved }: Props) {
             </div>
           </div>
 
+          {/* Quick replies — managed here (WhatsApp Web UI settings), not in global Settings */}
+          <QuickRepliesCard />
+
           {/* Guide */}
-          <div className="card-surface p-5" style={{ marginBottom: '20px' }}>
+          <div className="card-surface p-5" style={{ marginBottom: '8px' }}>
             <div className="text-[14px] font-semibold" style={{ color: 'var(--text-1)', marginBottom: '10px' }}>
               Setup checklist
             </div>
@@ -489,5 +522,149 @@ export default function SettingsPanel({ config, onBack, onSaved }: Props) {
         </div>
       </div>
     </motion.div>
+  )
+}
+
+function QuickRepliesCard() {
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [replies, setReplies] = useState<QuickReply[]>([])
+  const [shortcut, setShortcut] = useState('')
+  const [body, setBody] = useState('')
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      const res = await fetch('/api/crm/quick-replies', { cache: 'no-store' })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok) setReplies(data.quick_replies || [])
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const create = async () => {
+    const s = shortcut.trim().replace(/^\/+/, '')
+    const b = body.trim()
+    if (!s) {
+      addToast({ title: 'Shortcut is required', type: 'error', variant: 'compact' })
+      return
+    }
+    if (!b) {
+      addToast({ title: 'Reply body is required', type: 'error', variant: 'compact' })
+      return
+    }
+    setSaving(true)
+    try {
+      const res = await fetch('/api/crm/quick-replies', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ shortcut: s, body: b }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        addToast({ title: data.error || 'Could not save the quick reply', type: 'error', variant: 'compact' })
+        return
+      }
+      setReplies((prev) =>
+        [...prev.filter((r) => r.id !== data.quick_reply.id), data.quick_reply].sort((a, b2) =>
+          a.shortcut.localeCompare(b2.shortcut)
+        )
+      )
+      setShortcut('')
+      setBody('')
+      addToast({ title: 'Quick reply saved', type: 'success', variant: 'compact' })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const remove = async (id: string) => {
+    setReplies((prev) => prev.filter((r) => r.id !== id))
+    const res = await fetch(`/api/crm/quick-replies?id=${id}`, { method: 'DELETE' })
+    if (!res.ok) {
+      addToast({ title: 'Could not delete the quick reply', type: 'error', variant: 'compact' })
+      void load()
+    }
+  }
+
+  return (
+    <div className="card-surface p-5">
+      <div className="text-[14px] font-semibold" style={{ color: 'var(--text-1)', marginBottom: '4px' }}>
+        <Zap className="w-4 h-4 inline mr-1.5" style={{ color: WA.green }} />
+        Quick replies
+      </div>
+      <div className="text-[12px]" style={{ color: 'var(--text-3)', marginBottom: '14px' }}>
+        Saved snippets your team can insert into the composer by typing &quot;/&quot; or using the lightning button.
+      </div>
+
+      {loading ? (
+        <div className="flex items-center justify-center py-6">
+          <Loader2 className="w-5 h-5 animate-spin" style={{ color: WA.green }} />
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          {replies.length === 0 ? (
+            <p className="text-[12.5px]" style={{ color: 'var(--text-3)' }}>
+              No quick replies yet.
+            </p>
+          ) : (
+            replies.map((r) => (
+              <div
+                key={r.id}
+                className="flex items-start gap-3 rounded-lg border px-3 py-2.5"
+                style={{ borderColor: 'hsl(var(--divider))' }}
+              >
+                <code
+                  className="shrink-0 rounded px-2 py-1 text-xs font-semibold"
+                  style={{ background: 'rgba(0,168,132,0.12)', color: WA.green }}
+                >
+                  /{r.shortcut}
+                </code>
+                <p className="min-w-0 flex-1 text-[13px]" style={{ color: 'var(--text-1)' }}>
+                  {r.body}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => remove(r.id)}
+                  aria-label={`Delete /${r.shortcut}`}
+                  className="shrink-0 text-muted-foreground hover:text-destructive"
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      <div className="mt-4 flex flex-col gap-2 border-t pt-4 sm:flex-row" style={{ borderColor: 'hsl(var(--divider))' }}>
+        <input
+          className="input-field sm:w-40"
+          placeholder="shortcut"
+          value={shortcut}
+          onChange={(e) => setShortcut(e.target.value)}
+          disabled={saving}
+        />
+        <input
+          className="input-field flex-1"
+          placeholder="Message text"
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          disabled={saving}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') void create()
+          }}
+        />
+        <button type="button" className="btn-secondary shrink-0" onClick={create} disabled={saving}>
+          {saving ? <Loader2 className="mr-1.5 size-4 animate-spin" /> : <Plus className="mr-1.5 size-4" />}
+          Add
+        </button>
+      </div>
+    </div>
   )
 }

@@ -13,6 +13,7 @@ const NAV_ITEMS = [
   { label: 'Team', href: '#team' },
   { label: 'Reviews', href: '#reviews' },
   { label: 'Contact', href: '#contact' },
+  { label: 'My Estate', href: 'portal' },
 ]
 
 export default function SiteHeader({
@@ -57,8 +58,9 @@ export default function SiteHeader({
   const siteTitle = w?.site_title || business.name
 
   const navLink = (href: string, label: string, key: string) => {
-    const isExternal = href === 'listings'
-    const target = isExternal ? `/listings` : href
+    let target = href
+    if (href === 'listings') target = '/listings'
+    else if (href === 'portal') target = '/portal'
     return (
       <Link
         key={key}
@@ -162,7 +164,10 @@ export default function SiteHeader({
           </button>
         </div>
         <nav className="flex flex-1 flex-col justify-center gap-2 px-8" aria-label="Mobile">
-          {[{ label: 'Home', href: `/` }, ...NAV_ITEMS.map((i) => ({ label: i.label, href: i.href === 'listings' ? `/listings` : `/${i.href}` }))].map((item, i) => (
+          {[{ label: 'Home', href: `/` }, ...NAV_ITEMS.map((i) => ({
+            label: i.label,
+            href: i.href === 'listings' ? `/listings` : i.href === 'portal' ? `/portal` : `/${i.href}`,
+          }))].map((item, i) => (
             <Link
               key={item.label}
               href={item.href}

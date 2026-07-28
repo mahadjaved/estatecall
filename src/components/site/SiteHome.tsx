@@ -4,7 +4,7 @@ import { useRef, useState, useEffect } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
-  Search, ArrowRight, ArrowLeft, ChevronDown, Phone, Mail, MapPin, Quote, Star,
+  Search, ArrowRight, ArrowLeft, Phone, Mail, MapPin, Quote, Star,
 } from 'lucide-react'
 import type { Business, Listing, Website, WebsiteSection, WebsiteTestimonial, WebsiteStat, PropertyType, ListingType } from '@/types'
 import { PROPERTY_TYPES } from '@/types'
@@ -14,6 +14,7 @@ import {
 import { SiteStyles, Eyebrow, SectionHeading, Reveal, ListingCard, FaqItem, buttonStyle, buttonHoverHandlers } from './primitives'
 import SiteHeader from './SiteHeader'
 import SiteFooter from './SiteFooter'
+import { SiteSelect } from './SiteSelect'
 import ChatWidget from '@/components/public-site/pages/chat-widget'
 
 const DEFAULT_STATS: WebsiteStat[] = [
@@ -57,17 +58,6 @@ function Hero({ theme, business, website, slug, listings }: { theme: SiteTheme; 
     if (PRICE_BANDS[band].min) params.set('min', PRICE_BANDS[band].min)
     if (PRICE_BANDS[band].max) params.set('max', PRICE_BANDS[band].max)
     router.push(`/listings${params.toString() ? `?${params.toString()}` : ''}`)
-  }
-
-  const selectStyle = {
-    background: 'transparent',
-    color: '#F2EFE9',
-    border: 'none',
-    outline: 'none',
-    fontSize: '13px',
-    cursor: 'pointer',
-    width: '100%',
-    appearance: 'none' as const,
   }
 
   return (
@@ -119,29 +109,41 @@ function Hero({ theme, business, website, slug, listings }: { theme: SiteTheme; 
             />
           </div>
           <div className="relative flex items-center px-5 py-4" style={{ background: 'rgba(18,17,16,0.42)' }}>
-            <select value={ptype} onChange={(e) => setPtype(e.target.value as PropertyType | '')} aria-label="Property type" style={selectStyle}>
-              <option value="" style={{ color: '#1C1B19' }}>Any type</option>
-              {PROPERTY_TYPES.map((t) => (
-                <option key={t.value} value={t.value} style={{ color: '#1C1B19' }}>{t.label}</option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-4 h-3.5 w-3.5" strokeWidth={1.5} style={{ color: '#E4D3B4' }} />
+            <SiteSelect
+              variant="hero"
+              theme={theme}
+              aria-label="Property type"
+              value={ptype}
+              onChange={(v) => setPtype(v as PropertyType | '')}
+              options={[
+                { value: '', label: 'Any type' },
+                ...PROPERTY_TYPES.map((t) => ({ value: t.value, label: t.label })),
+              ]}
+            />
           </div>
           <div className="relative flex items-center px-5 py-4" style={{ background: 'rgba(18,17,16,0.42)' }}>
-            <select value={listingType} onChange={(e) => setListingType(e.target.value as ListingType | '')} aria-label="Buy or rent" style={selectStyle}>
-              <option value="" style={{ color: '#1C1B19' }}>Buy or rent</option>
-              <option value="for_sale" style={{ color: '#1C1B19' }}>For sale</option>
-              <option value="for_rent" style={{ color: '#1C1B19' }}>For rent</option>
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-4 h-3.5 w-3.5" strokeWidth={1.5} style={{ color: '#E4D3B4' }} />
+            <SiteSelect
+              variant="hero"
+              theme={theme}
+              aria-label="Buy or rent"
+              value={listingType}
+              onChange={(v) => setListingType(v as ListingType | '')}
+              options={[
+                { value: '', label: 'Buy or rent' },
+                { value: 'for_sale', label: 'For sale' },
+                { value: 'for_rent', label: 'For rent' },
+              ]}
+            />
           </div>
           <div className="relative flex items-center px-5 py-4" style={{ background: 'rgba(18,17,16,0.42)' }}>
-            <select value={band} onChange={(e) => setBand(Number(e.target.value))} aria-label="Price range" style={selectStyle}>
-              {PRICE_BANDS.map((b, i) => (
-                <option key={b.label} value={i} style={{ color: '#1C1B19' }}>{b.label}</option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-4 h-3.5 w-3.5" strokeWidth={1.5} style={{ color: '#E4D3B4' }} />
+            <SiteSelect
+              variant="hero"
+              theme={theme}
+              aria-label="Price range"
+              value={String(band)}
+              onChange={(v) => setBand(Number(v))}
+              options={PRICE_BANDS.map((b, i) => ({ value: String(i), label: b.label }))}
+            />
           </div>
           <button
             type="submit"

@@ -161,6 +161,31 @@ async function resolveBusinessName(businessId: string): Promise<string> {
   return (data as { name?: string } | null)?.name || 'AI Assistant'
 }
 
+/** Insert a dashboard notification for an inbound WhatsApp message. */
+async function notifyWhatsAppInbound(input: {
+  businessId: string
+  contactId: string
+  contactName: string
+  preview: string
+}) {
+  const supabase = createServiceClient()
+  if (!supabase) return
+  const preview = (input.preview || 'New message').replace(/\s+/g, ' ').trim().slice(0, 140)
+  try {
+    await supabase.from('notifications').insert({
+      business_id: input.businessId,
+      type: 'whatsapp',
+      title: `WhatsApp · ${input.contactName}`,
+      description: preview,
+      ref_id: input.contactId,
+      is_read: false,
+    })
+  } catch (err) {
+    // Non-fatal — inbox delivery must not fail because of a notification row.
+    console.error('[whatsapp] notification insert failed:', err)
+  }
+}
+
 async function handleStatuses(statuses: WebhookStatus[], summary: ProcessSummary) {
   for (const status of statuses) {
     const failure = status.errors?.[0]
@@ -222,6 +247,17 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
     interactiveReplyId,
     timestamp: message.timestamp ? new Date(Number(message.timestamp) * 1000).toISOString() : undefined,
   })
+
+  // Surface inbound WhatsApp traffic in the dashboard notifications inbox
+  // (and floating toasts). Skip pure reactions — they aren't actionable.
+  if (message.type !== 'reaction') {
+    await notifyWhatsAppInbound({
+      businessId: config.business_id,
+      contactId: contact.id,
+      contactName: profileName || contact.name || customerPhone,
+      preview: text,
+    })
+  }
 
   await ensureLead(config.business_id, customerPhone, profileName)
 

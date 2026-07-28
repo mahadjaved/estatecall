@@ -26,6 +26,7 @@ import { addToast } from '@/lib/toast-store'
 import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
 import { cn } from '@/lib/utils'
+import { SelectMenu } from '@/components/ui/select-menu'
 
 const leadSchema = z.object({
   name: z.string().min(1, 'Name is required'),
@@ -394,13 +395,16 @@ export default function LeadsPage() {
                                   <div className="pt-4 border-t space-y-3">
                                      <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Administrative Actions</label>
                                      <div className="flex items-center gap-2">
-                                        <select 
-                                          className="text-xs bg-background border rounded px-3 py-1.5 outline-none flex-1"
+                                        <SelectMenu
+                                          size="sm"
+                                          className="flex-1"
+                                          aria-label={`Update status for ${lead.name}`}
                                           value={lead.status}
-                                          onChange={e => updateStatus(lead.id, e.target.value)}
-                                        >
-                                           {statuses.filter(s => s !== 'all').map(s => <option key={s} value={s}>{s.toUpperCase()}</option>)}
-                                        </select>
+                                          onChange={(v) => updateStatus(lead.id, v)}
+                                          options={statuses
+                                            .filter((s) => s !== 'all')
+                                            .map((s) => ({ value: s, label: s.charAt(0).toUpperCase() + s.slice(1) }))}
+                                        />
                                         <button className="p-2 text-destructive hover:bg-destructive/10 rounded transition-colors" title="Delete Client">
                                            <X className="w-4 h-4" />
                                         </button>
