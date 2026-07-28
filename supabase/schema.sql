@@ -14,6 +14,7 @@ create table public.businesses (
   user_id uuid not null references auth.users(id) on delete cascade,
   name text not null,
   slug text unique not null,
+  brand_name text,
   logo_url text,
   phone text,
   email text,
@@ -116,21 +117,7 @@ create index idx_listings_status on public.listings(status);
 create index idx_listings_property_type on public.listings(property_type);
 create index idx_listings_price on public.listings(price);
 
--- =============================================
--- SUBSCRIPTIONS TABLE
--- =============================================
-create table public.subscriptions (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  stripe_customer_id text,
-  stripe_subscription_id text,
-  plan_name text default 'free' not null,
-  status text default 'active' not null,
-  created_at timestamptz default now() not null
-);
 
-create index idx_subscriptions_user_id on public.subscriptions(user_id);
-create index idx_subscriptions_stripe_customer_id on public.subscriptions(stripe_customer_id);
 
 -- =============================================
 -- ROW LEVEL SECURITY
@@ -141,7 +128,7 @@ alter table public.agents enable row level security;
 alter table public.appointments enable row level security;
 alter table public.leads enable row level security;
 alter table public.listings enable row level security;
-alter table public.subscriptions enable row level security;
+
 
 -- =============================================
 -- RLS POLICIES: BUSINESSES
@@ -307,22 +294,4 @@ create policy "Users can delete listings of their businesses"
     )
   );
 
--- =============================================
--- RLS POLICIES: SUBSCRIPTIONS
--- =============================================
 
-create policy "Users can view their own subscriptions"
-  on public.subscriptions for select
-  using (auth.uid() = user_id);
-
-create policy "Users can insert their own subscriptions"
-  on public.subscriptions for insert
-  with check (auth.uid() = user_id);
-
-create policy "Users can update their own subscriptions"
-  on public.subscriptions for update
-  using (auth.uid() = user_id);
-
-create policy "Users can delete their own subscriptions"
-  on public.subscriptions for delete
-  using (auth.uid() = user_id);

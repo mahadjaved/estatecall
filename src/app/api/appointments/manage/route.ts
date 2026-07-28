@@ -35,7 +35,7 @@ function getCancellationEmailHTML(leadName: string, dateTime: string, businessNa
         </tr>
         <tr>
           <td style="background:#f8faf9;padding:20px 40px;text-align:center;border-top:1px solid #eee;">
-            <p style="font-size:12px;color:#aaa;margin:0;">Powered by EstateCall AI</p>
+            <p style="font-size:12px;color:#aaa;margin:0;">Powered by your real estate team</p>
           </td>
         </tr>
       </table>
@@ -77,7 +77,7 @@ function getRescheduleEmailHTML(leadName: string, newDateTime: string, businessN
         </tr>
         <tr>
           <td style="background:#f8faf9;padding:20px 40px;text-align:center;border-top:1px solid #eee;">
-            <p style="font-size:12px;color:#aaa;margin:0;">Powered by EstateCall AI</p>
+            <p style="font-size:12px;color:#aaa;margin:0;">Powered by your real estate team</p>
           </td>
         </tr>
       </table>
@@ -121,12 +121,12 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
-    const businessName = (appointment.businesses as { name: string } | null)?.name || 'EstateCall AI'
+    const businessName = (appointment.businesses as { name: string } | null)?.name || 'Your Team'
 
     if (appointment.lead_email && process.env.RESEND_API_KEY) {
       try {
         await new Resend(process.env.RESEND_API_KEY).emails.send({
-          from: 'EstateCall AI <onboarding@resend.dev>',
+          from: `${businessName} <onboarding@resend.dev>`,
           to: appointment.lead_email,
           subject: `Appointment Cancelled - ${businessName}`,
           html: getCancellationEmailHTML(appointment.lead_name, appointment.scheduled_at, businessName),
@@ -172,12 +172,12 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
-    const businessName = (appointment.businesses as { name: string } | null)?.name || 'EstateCall AI'
+    const businessName = (appointment.businesses as { name: string } | null)?.name || 'Your Team'
 
     if (appointment.lead_email && process.env.RESEND_API_KEY) {
       try {
         await new Resend(process.env.RESEND_API_KEY).emails.send({
-          from: 'EstateCall AI <onboarding@resend.dev>',
+          from: `${businessName} <onboarding@resend.dev>`,
           to: appointment.lead_email,
           subject: `Appointment Rescheduled - ${businessName}`,
           html: getRescheduleEmailHTML(appointment.lead_name, scheduled_at, businessName),

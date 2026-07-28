@@ -162,7 +162,7 @@ export default function SiteHeader({
           </button>
         </div>
         <nav className="flex flex-1 flex-col justify-center gap-2 px-8" aria-label="Mobile">
-          {[{ label: 'Home', href: `/` }, ...NAV_ITEMS.map((i) => ({ label: i.label, href: i.href === 'listings' ? `/listings` : `/${i.href}` })), { label: 'Client Portal', href: `/portal` }].map((item, i) => (
+          {[{ label: 'Home', href: `/` }, ...NAV_ITEMS.map((i) => ({ label: i.label, href: i.href === 'listings' ? `/listings` : `/${i.href}` }))].map((item, i) => (
             <Link
               key={item.label}
               href={item.href}

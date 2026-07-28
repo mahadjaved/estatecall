@@ -51,7 +51,7 @@ function getAppointmentEmailHTML(leadName: string, dateTime: string, businessNam
         </tr>
         <tr>
           <td style="background:#f8faf9;padding:20px 40px;text-align:center;border-top:1px solid #eee;">
-            <p style="font-size:12px;color:#aaa;margin:0;">Powered by EstateCall AI</p>
+            <p style="font-size:12px;color:#aaa;margin:0;">Powered by your real estate team</p>
           </td>
         </tr>
       </table>
@@ -132,7 +132,7 @@ export async function POST(request: Request) {
     if (process.env.RESEND_API_KEY) {
       try {
         await new Resend(process.env.RESEND_API_KEY).emails.send({
-          from: 'EstateCall AI <onboarding@resend.dev>',
+          from: `${business.name} <onboarding@resend.dev>`,
           to: lead_email,
           subject: `Appointment Confirmed - ${business.name}`,
           html: getAppointmentEmailHTML(lead_name, preferred_time, business.name, timezone || undefined),

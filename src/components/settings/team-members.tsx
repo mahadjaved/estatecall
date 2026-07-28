@@ -518,7 +518,7 @@ function InviteDialog({
   }
 
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(
-    `You've been invited to join our EstateCall workspace as ${ROLE_META[role].label}. Accept here: ${inviteUrl}`
+    `You've been invited to join our workspace as ${ROLE_META[role].label}. Accept here: ${inviteUrl}`
   )}`
 
   return (

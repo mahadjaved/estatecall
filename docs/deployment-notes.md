@@ -21,6 +21,11 @@ skip straight to the table below.
 | `supabase/migrations/add_contact_tags.sql` | Contact tagging in the CRM |
 | `supabase/migrations/add_default_currency.sql` | Settings → Deals & currency (`businesses.default_currency`) |
 | `supabase/migrations/add_avatars_bucket.sql` | Settings → Your profile avatar upload (`avatars` storage bucket) |
+| `supabase/migrations/white_label_cleanup.sql` | Adds `brand_name` to businesses, drops unused `subscriptions` table |
+
+**Until `white_label_cleanup.sql` runs**, Settings → Branding will fail
+with a "column does not exist" error. The sidebar brand name will fall back
+to the business name.
 
 **Until `add_chat_media_bucket.sql` runs**, the paperclip menu will upload and
 then fail with a clear "chat-media storage bucket is missing" message. Text
@@ -43,7 +48,21 @@ Invite URLs resolve their origin from, in order:
 
 Setting `NEXT_PUBLIC_APP_URL` explicitly is the reliable option.
 
-## 3. Removed route
+## 3. Removed routes
 
-`/admin/billing` has been deleted along with the Billing & Plan settings
-section. If anything external links to it, that link will now 404.
+- `/admin/billing` — deleted along with the Billing & Plan settings section.
+- `/signup` — self-service registration removed. New users sign up inline
+  on invite pages (`/join/[token]`).
+- `/properties`, `/book` — static portal pages removed.
+
+## 4. White-label model
+
+This product is now a white-label, one-time-fee SaaS. Each deployment
+serves a single business. Key changes:
+
+- **No self-service signup.** The first admin account is provisioned via
+  Supabase or a seed script. Additional users are added via team invites.
+- **No subscriptions/billing.** The `subscriptions` table and all Stripe
+  dependencies have been removed.
+- **Brand name.** Configure via Settings → Branding. Appears in the
+  sidebar, login page, emails, and widgets.

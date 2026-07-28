@@ -156,9 +156,9 @@ export function extractContent(message: WebhookMessage): { text: string; aiText:
 
 async function resolveBusinessName(businessId: string): Promise<string> {
   const supabase = createServiceClient()
-  if (!supabase) return 'EstateCall AI'
+  if (!supabase) return 'AI Assistant'
   const { data } = await supabase.from('businesses').select('name').eq('id', businessId).limit(1).maybeSingle()
-  return (data as { name?: string } | null)?.name || 'EstateCall AI'
+  return (data as { name?: string } | null)?.name || 'AI Assistant'
 }
 
 async function handleStatuses(statuses: WebhookStatus[], summary: ProcessSummary) {

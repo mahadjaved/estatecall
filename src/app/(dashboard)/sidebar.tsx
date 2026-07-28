@@ -87,8 +87,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
-  const [businessName, setBusinessName] = useState('EstateCall')
-  const [apiConnected, setApiConnected] = useState(true)
+  const [brandName, setBrandName] = useState('')
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     Operations: true,
     Tools: true,
@@ -109,9 +108,9 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
       const supabase = createClient()
       const { data: { user: u }, error: authError } = await supabase.auth.getUser()
       if (authError || !u) return
-      const business = await getAccessibleBusiness(supabase, u, 'id, name, slug')
+      const business = await getAccessibleBusiness(supabase, u, 'id, name, slug, brand_name')
       if (business) {
-        setBusinessName(business.name || 'EstateCall')
+        setBrandName((business as any).brand_name || '')
         const { count } = await supabase
           .from('notifications')
           .select('*', { count: 'exact', head: true })
@@ -119,13 +118,6 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
           .eq('is_read', false)
         setUnreadCount(count || 0)
       }
-      try {
-        const res = await fetch('/api/ai/config')
-        if (res.ok) {
-          const cfg = await res.json()
-          setApiConnected(!!cfg?.config?.has_api_key)
-        }
-      } catch {}
     } catch {}
   }, [])
 
@@ -152,6 +144,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
     setExpandedSections(prev => ({ ...prev, [label]: !prev[label] }))
   }
 
+  const displayName = brandName || 'Dashboard'
   const sections = getSections(unreadCount)
   const sidebarWidth = collapsed ? 'w-20' : 'w-64'
 
@@ -164,7 +157,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
             <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
               <Bot className="w-5 h-5 text-primary-foreground" />
             </div>
-            <span className="font-bold text-lg tracking-tight">EstateCall</span>
+            <span className="font-bold text-lg tracking-tight truncate">{displayName}</span>
           </div>
         )}
         {collapsed && (
@@ -173,24 +166,6 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
           </div>
         )}
       </div>
-
-      {/* Business Info */}
-      {!collapsed && (
-        <div className="px-4 mb-6">
-          <div className="p-3 rounded-lg border bg-muted/50 flex items-center gap-3">
-             <div className="w-8 h-8 rounded bg-primary/10 flex items-center justify-center text-primary font-bold text-xs">
-                {businessName.charAt(0).toUpperCase()}
-             </div>
-             <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium truncate">{businessName}</p>
-                <div className="flex items-center gap-1">
-                  <span className={cn("w-1.5 h-1.5 rounded-full", apiConnected ? "bg-emerald-500" : "bg-red-500")} />
-                  <span className="text-[10px] text-muted-foreground uppercase">Live</span>
-                </div>
-             </div>
-          </div>
-        </div>
-      )}
 
       {/* Navigation */}
       <nav className={cn("flex-1 space-y-6 overflow-y-auto", collapsed ? "px-2" : "px-3")}>

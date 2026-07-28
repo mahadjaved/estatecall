@@ -145,7 +145,7 @@ export default function HomeWidget() {
               <MessageCircle className="w-4 h-4 text-white" />
             </div>
             <div className="flex-1">
-              <p className="text-[13px] font-semibold text-white">EstateCall AI</p>
+              <p className="text-[13px] font-semibold text-white">AI Assistant</p>
               <div className="flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-green-400" />
                 <span className="text-[11px] text-white/70">Online</span>
@@ -259,7 +259,7 @@ export default function HomeWidget() {
                 <Send className="w-3.5 h-3.5 text-white" />
               </button>
             </div>
-            <p className="text-center text-[10px] mt-2" style={{ color: '#aaa' }}>Powered by EstateCall AI</p>
+            <p className="text-center text-[10px] mt-2" style={{ color: '#aaa' }}>Powered by AI Assistant</p>
           </div>
         </div>
       )}

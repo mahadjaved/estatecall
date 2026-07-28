@@ -157,7 +157,7 @@ export default function SiteFooter({
               { label: 'Services', href: `/#services` },
               { label: 'About', href: `/#about` },
               { label: 'Reviews', href: `/#reviews` },
-              { label: 'Client Portal', href: `/portal` },
+
             ].map((l) => (
               <li key={l.label}>
                 <Link href={l.href} className={linkClass} style={{ color: '#B9B3A8' }}>
@@ -225,7 +225,7 @@ export default function SiteFooter({
             <span className="cursor-default transition-colors hover:text-[#A8A29A]">Terms</span>
             <span className="cursor-default transition-colors hover:text-[#A8A29A]">Fair Housing</span>
             <span className="text-[#4A463F]">·</span>
-            <span>Powered by EstateCall</span>
+            <span>Powered by AI</span>
           </div>
         </div>
       </div>

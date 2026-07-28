@@ -7,7 +7,7 @@ import { AccentBootScript } from '@/components/accent-boot-script'
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' })
 
 export const metadata: Metadata = {
-  title: 'EstateCall AI',
+  title: 'Real Estate Dashboard',
   description: 'AI-powered calling agent for real estate',
 }
 
