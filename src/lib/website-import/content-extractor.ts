@@ -33,6 +33,19 @@ const REMOVE_SELECTORS = [
 ]
 
 /**
+ * Safely execute an extraction function, returning a default value on error.
+ * This ensures a single extraction failure doesn't break the entire pipeline.
+ */
+function safeExtract<T>(fn: () => T, defaultValue: T): T {
+  try {
+    return fn()
+  } catch (err) {
+    console.error('[website-import] Extraction step failed:', err instanceof Error ? err.message : String(err))
+    return defaultValue
+  }
+}
+
+/**
  * Extract the main content from an HTML page.
  * Returns cleaned text plus structured metadata.
  */
@@ -41,29 +54,38 @@ export function extractContent(html: string): ExtractedContent {
 
   // Remove boilerplate elements.
   for (const selector of REMOVE_SELECTORS) {
-    $(selector).remove()
+    try { $(selector).remove() } catch { /* ignore invalid selectors */ }
   }
 
   // Extract title.
-  const title = getPageTitle($)
+  const title = safeExtract(() => getPageTitle($), '')
 
   // Extract meta description.
-  const metaDescription = $('meta[name="description"]').attr('content') || ''
+  const metaDescription = safeExtract(
+    () => $('meta[name="description"]').attr('content') || '',
+    ''
+  )
 
   // Extract Open Graph data.
-  const ogTitle = $('meta[property="og:title"]').attr('content') || ''
-  const ogDescription = $('meta[property="og:description"]').attr('content') || ''
+  const ogTitle = safeExtract(
+    () => $('meta[property="og:title"]').attr('content') || '',
+    ''
+  )
+  const ogDescription = safeExtract(
+    () => $('meta[property="og:description"]').attr('content') || '',
+    ''
+  )
 
-  // Try to find the main content area first.
-  const mainContent = findMainContent($)
-
-  // Extract structured sections.
-  const headings = extractHeadings(mainContent || $)
-  const paragraphs = extractParagraphs(mainContent || $)
-  const lists = extractLists(mainContent || $)
-  const faqs = extractFAQs($)
-  const contactInfo = extractContactInfo($)
-  const testimonials = extractTestimonials($)
+  // Extract structured sections — always from the full document root.
+  // Boilerplate removal already strips noise, so scoping to a main element
+  // is unnecessary and was causing errors when it returned a Cheerio
+  // collection instead of a CheerioAPI callable.
+  const headings = safeExtract(() => extractHeadings($), [])
+  const paragraphs = safeExtract(() => extractParagraphs($), [])
+  const lists = safeExtract(() => extractLists($), [])
+  const faqs = safeExtract(() => extractFAQs($), [])
+  const contactInfo = safeExtract(() => extractContactInfo($), [])
+  const testimonials = safeExtract(() => extractTestimonials($), [])
 
   // Build the cleaned text.
   const parts: string[] = []
@@ -98,27 +120,6 @@ function getPageTitle($: cheerio.CheerioAPI): string {
   if (h1) return h1
   const titleTag = $('title').text().trim()
   return titleTag.split(' | ')[0].split(' - ')[0].trim()
-}
-
-/**
- * Find the main content container, trying common selectors.
- */
-function findMainContent($: cheerio.CheerioAPI): cheerio.CheerioAPI | null {
-  const mainSelectors = [
-    'main', '[role="main"]', '.main-content', '#main-content',
-    '.content', '#content', '.post-content', '.entry-content',
-    '.page-content', '.article-content', '#primary', '.site-content',
-    'article',
-  ]
-
-  for (const selector of mainSelectors) {
-    const el = $(selector).first()
-    if (el.length > 0 && el.text().trim().length > 100) {
-      return el as unknown as cheerio.CheerioAPI
-    }
-  }
-
-  return null
 }
 
 function extractHeadings($: cheerio.CheerioAPI): string[] {
