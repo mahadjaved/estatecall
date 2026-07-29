@@ -32,15 +32,16 @@ async function loadRole(): Promise<RoleState> {
 
   inflight = (async () => {
     try {
-      const res = await fetch('/api/account/members', { cache: 'no-store' })
+      const res = await fetch('/api/account/access', { cache: 'no-store' })
       if (!res.ok) return { role: null, userId: null }
       const json = (await res.json()) as {
-        current_role?: BusinessRole
-        current_user_id?: string
+        is_owner?: boolean
+        user_id?: string
       }
       const state: RoleState = {
-        role: json.current_role ?? null,
-        userId: json.current_user_id ?? null,
+        // Compatibility only: granular permissions are authoritative.
+        role: json.is_owner ? 'owner' : 'agent',
+        userId: json.user_id ?? null,
       }
       cache = state
       return state

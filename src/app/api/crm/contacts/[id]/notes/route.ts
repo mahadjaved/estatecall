@@ -1,15 +1,14 @@
 /** Internal notes on a contact — never sent to the customer. */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { getAuthedBusiness } from '@/lib/whatsapp/auth'
-import { requireRole, isDenied } from '@/lib/business/require-role'
+import { requirePermission, isDenied } from '@/lib/business/require-role'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireRole('agent')
+  const auth = await requirePermission('whatsapp', 'full')
   if (isDenied(auth)) return auth.response
 
   const { id } = await params
@@ -29,11 +28,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const { data: contact } = await supabase
     .from('contacts')
-    .select('id')
+    .select('id, assigned_to')
     .eq('id', id)
     .eq('business_id', auth.businessId)
     .maybeSingle()
-  if (!contact) return NextResponse.json({ error: 'Contact not found' }, { status: 404 })
+  if (!contact || (!auth.isOwner && (contact as { assigned_to?: string | null }).assigned_to !== auth.userId)) {
+    return NextResponse.json({ error: 'Contact not found' }, { status: 404 })
+  }
 
   const { data, error } = await supabase
     .from('contact_notes')
@@ -46,7 +47,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireRole('agent')
+  const auth = await requirePermission('whatsapp', 'full')
   if (isDenied(auth)) return auth.response
 
   const { id } = await params
@@ -55,6 +56,10 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
 
   const supabase = createServiceClient()
   if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
+  const { data: contact } = await supabase.from('contacts').select('assigned_to').eq('id', id).eq('business_id', auth.businessId).maybeSingle()
+  if (!contact || (!auth.isOwner && (contact as { assigned_to?: string | null }).assigned_to !== auth.userId)) {
+    return NextResponse.json({ error: 'Contact not found' }, { status: 404 })
+  }
 
   const { error } = await supabase
     .from('contact_notes')

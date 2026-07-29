@@ -82,7 +82,7 @@ export const COMMANDS: CommandItem[] = [
   { id: 'widget', label: 'Widget', description: 'Website chat widget embed', group: 'Navigation', icon: Code, kind: 'page', href: '/admin/widget', keywords: ['embed', 'snippet', 'script'] },
   { id: 'website', label: 'Website', description: 'Public site builder', group: 'Navigation', icon: Globe, kind: 'page', href: '/admin/website', keywords: ['site', 'landing', 'pages', 'branding'] },
   { id: 'tickets', label: 'Tickets', description: 'Client support requests', group: 'Navigation', icon: MessageSquare, kind: 'page', href: '/admin/tickets', keywords: ['support', 'help', 'requests'] },
-  { id: 'team', label: 'Team', description: 'Invites, roles, and ownership', group: 'Navigation', icon: UsersRound, kind: 'page', href: '/admin/team', keywords: ['members', 'invite', 'roles', 'permissions', 'staff'] },
+  { id: 'sales-agents', label: 'Sales Agents', description: 'Agent performance, routing and invitations', group: 'Navigation', icon: UsersRound, kind: 'page', href: '/admin/sales-agents', keywords: ['members', 'invite', 'permissions', 'staff', 'performance', 'routing'] },
   { id: 'notifications', label: 'Notifications', description: 'Alerts and updates', group: 'Navigation', icon: Bell, kind: 'page', href: '/admin/notifications', keywords: ['alerts', 'unread'] },
   { id: 'settings', label: 'Settings', description: 'Organization and account', group: 'Navigation', icon: Settings, kind: 'page', href: '/admin/settings', keywords: ['preferences', 'config'] },
   { id: 'ai-agent', label: 'AI Agent', description: 'Configure the assistant', group: 'Navigation', icon: Bot, kind: 'page', href: '/admin/agents', keywords: ['ai', 'assistant', 'bot'] },
@@ -107,7 +107,6 @@ export const COMMANDS: CommandItem[] = [
   { id: 'settings-business', label: 'Settings → Business profile', description: 'Agency name, phone, address, branding', group: 'Settings', icon: Building2, kind: 'page', href: `/admin/settings?${TAB_PARAM}=business-profile`, keywords: ['branding', 'company', 'agency', 'logo', 'business name'] },
   { id: 'settings-whatsapp', label: 'Settings → WhatsApp', description: 'Workspace WhatsApp connection summary', group: 'Settings', icon: MessageCircle, kind: 'page', href: `/admin/settings?${TAB_PARAM}=whatsapp`, keywords: ['meta', 'cloud api'] },
   { id: 'settings-fields', label: 'Settings → Fields & tags', description: 'Custom CRM fields and contact tags', group: 'Settings', icon: Tags, kind: 'page', href: `/admin/settings?${TAB_PARAM}=fields`, keywords: ['custom fields', 'tags', 'crm fields'] },
-  { id: 'settings-members', label: 'Settings → Team members', description: 'Roles, invites, and ownership', group: 'Settings', icon: UsersRound, kind: 'page', href: `/admin/settings?${TAB_PARAM}=members`, keywords: ['staff', 'permissions', 'invite'] },
 
   // ----------------------------------------------------------- Actions
   {
@@ -182,12 +181,12 @@ export const COMMANDS: CommandItem[] = [
   },
   {
     id: 'invite-member',
-    label: 'Invite a team member',
-    description: 'Opens the invite dialog on the Team page',
+    label: 'Invite a Sales Agent',
+    description: 'Opens the invite dialog on the Sales Agents page',
     group: 'Actions',
     icon: UserPlus,
     kind: 'action',
-    href: `/admin/team?${ACTION_PARAM}=invite`,
+    href: `/admin/sales-agents?${ACTION_PARAM}=invite`,
     keywords: ['add user', 'add teammate', 'invite', 'team', 'members', 'access'],
   },
   {
@@ -202,13 +201,13 @@ export const COMMANDS: CommandItem[] = [
   },
   {
     id: 'team-members',
-    label: 'Manage team members',
-    description: 'Roles, removal, and pending invites',
+    label: 'Manage Sales Agents',
+    description: 'Permissions, performance, routing, and pending invites',
     group: 'Actions',
     icon: Users,
     kind: 'action',
-    href: `/admin/team`,
-    keywords: ['roles', 'permissions', 'staff', 'team'],
+    href: `/admin/sales-agents`,
+    keywords: ['permissions', 'staff', 'team', 'sales agents'],
   },
   {
     id: 'toggle-theme',

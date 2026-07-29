@@ -11,6 +11,7 @@ import AiUsage from './ai-usage'
 import type { AiProviderMeta, PublicAiConfig } from './ai-types'
 import { cn } from '@/lib/utils'
 import { useDeepLinkTab } from '@/hooks/use-deep-link-action'
+import { useModuleAccess } from '@/hooks/use-business-access'
 
 type Tab = 'setup' | 'playground' | 'knowledge' | 'usage' | 'agents'
 
@@ -25,6 +26,7 @@ const TABS: Array<{ id: Tab; label: string; icon: typeof Bot }> = [
 const TAB_IDS = TABS.map((t) => t.id) as readonly Tab[]
 
 export default function AgentsPage() {
+  const { canEdit } = useModuleAccess('ai_agent')
   const [tab, setTab] = useState<Tab>('setup')
 
   // Global search can land on a specific sub-page, e.g. AI Agent → Knowledge.
@@ -102,6 +104,7 @@ export default function AgentsPage() {
             {error.includes('business') && ' Please create your business in Settings first.'}
           </div>
         ) : (
+          <fieldset disabled={!canEdit} className="contents">
           <motion.div
             key={tab}
             initial={{ opacity: 0, x: 10 }}
@@ -115,6 +118,7 @@ export default function AgentsPage() {
             {tab === 'usage' && <AiUsage />}
             {tab === 'agents' && <AgentsList />}
           </motion.div>
+          </fieldset>
         )}
       </div>
     </div>

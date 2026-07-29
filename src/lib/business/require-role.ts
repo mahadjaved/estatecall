@@ -22,6 +22,11 @@
 import { NextResponse } from 'next/server'
 import { getAuthedBusiness, type AuthedBusiness } from '@/lib/whatsapp/auth'
 import { hasMinRole, type BusinessRole } from '@/lib/business/access'
+import {
+  hasPermission,
+  type PermissionAccess,
+  type PermissionKey,
+} from '@/lib/permissions'
 
 export interface RoleGuardFailure {
   response: NextResponse
@@ -70,6 +75,71 @@ export async function requireRole(
     }
   }
 
+  return auth
+}
+
+/**
+ * Resolve the caller and enforce one page's explicit access level. Owners
+ * bypass the grid; every Sales Agent is checked against the stored JSON grant.
+ */
+export async function requirePermission(
+  module: PermissionKey,
+  minimum: Exclude<PermissionAccess, 'none'> = 'view'
+): Promise<AuthedBusiness | RoleGuardFailure> {
+  const auth = await getAuthedBusiness()
+  if (!auth) {
+    return {
+      response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }),
+    }
+  }
+  if (!auth.isOwner && !hasPermission(auth.permissions, module, minimum)) {
+    return {
+      response: NextResponse.json(
+        {
+          error: `You do not have ${minimum === 'full' ? 'Full Access' : 'access'} to this page.`,
+          permission: module,
+          required_access: minimum,
+          your_access: auth.permissions[module] ?? 'none',
+        },
+        { status: 403 }
+      ),
+    }
+  }
+  return auth
+}
+
+/** Require at least one of several page grants (for shared data such as tags). */
+export async function requireAnyPermission(
+  modules: readonly PermissionKey[],
+  minimum: Exclude<PermissionAccess, 'none'> = 'view'
+): Promise<AuthedBusiness | RoleGuardFailure> {
+  const auth = await getAuthedBusiness()
+  if (!auth) return { response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
+  if (!auth.isOwner && !modules.some((module) => hasPermission(auth.permissions, module, minimum))) {
+    return {
+      response: NextResponse.json(
+        { error: 'You do not have access to this resource.', permissions: modules, required_access: minimum },
+        { status: 403 }
+      ),
+    }
+  }
+  return auth
+}
+
+/** Owner-only administrative operations: invites, grants and transfers. */
+export async function requireOwner(): Promise<AuthedBusiness | RoleGuardFailure> {
+  const auth = await getAuthedBusiness()
+  if (!auth) {
+    return { response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
+  }
+  if (!auth.isOwner) {
+    return {
+      response: NextResponse.json(
+        { error: 'Only the workspace owner can perform this action.' },
+        { status: 403 }
+      ),
+    }
+  }
   return auth
 }
 

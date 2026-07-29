@@ -1,8 +1,8 @@
 /**
  * POST /api/account/transfer-ownership
  *
- * Owner only. Promotes a member to `owner`, demotes the current owner to
- * `admin`, and repoints `businesses.user_id` at the new owner.
+ * Owner only. Promotes a member to `owner`, returns the current owner to
+ * a Sales Agent with Full Access, and repoints `businesses.user_id` at the new owner.
  *
  * This is deliberately a separate endpoint rather than a role PATCH: the
  * operation demotes the caller as a side effect, so it should never be
@@ -12,6 +12,7 @@
 import { NextResponse } from 'next/server'
 import { getAuthedBusiness } from '@/lib/whatsapp/auth'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
+import { FULL_PERMISSIONS } from '@/lib/permissions'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -65,7 +66,7 @@ export async function POST(request: Request) {
     // Roll the promotion back so we don't leave a half-applied transfer.
     await supabase
       .from('business_members')
-      .update({ role: 'admin' })
+      .update({ role: 'agent', permissions: FULL_PERMISSIONS })
       .eq('business_id', auth.businessId)
       .eq('user_id', targetId)
     return NextResponse.json({ error: businessError.message }, { status: 500 })
@@ -73,7 +74,7 @@ export async function POST(request: Request) {
 
   const { error: demoteError } = await supabase
     .from('business_members')
-    .update({ role: 'admin' })
+    .update({ role: 'agent', permissions: FULL_PERMISSIONS })
     .eq('business_id', auth.businessId)
     .eq('user_id', auth.userId)
   if (demoteError) return NextResponse.json({ error: demoteError.message }, { status: 500 })

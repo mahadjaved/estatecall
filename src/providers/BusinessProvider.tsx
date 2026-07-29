@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import type { Business } from '@/types'
+import { getAccessibleBusiness } from '@/lib/business/access'
 
 interface BusinessContextType {
   business: Business | null
@@ -47,23 +48,21 @@ export default function BusinessProvider({ children }: BusinessProviderProps) {
         return
       }
 
+      const accessible = await getAccessibleBusiness(supabase, user, 'id')
+      if (!accessible) {
+        setBusiness(null)
+        return
+      }
       const { data, error: fetchError } = await supabase
         .from('businesses')
         .select('*')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false })
-        .limit(1)
+        .eq('id', accessible.id)
         .single()
 
       if (fetchError) {
-        if (fetchError.code === 'PGRST116') {
-          setBusiness(null)
-        } else {
-          setError(fetchError.message)
-        }
+        setError(fetchError.message)
         return
       }
-
       setBusiness(data as Business)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch business')

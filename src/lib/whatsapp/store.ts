@@ -99,6 +99,8 @@ export interface RecordMessageInput {
   contactId: string
   businessId: string
   sender: MessageSender
+  /** Auth user responsible for a human-agent message (performance attribution). */
+  senderUserId?: string | null
   content: string
   messageType?: string
   mediaUrl?: string | null
@@ -124,6 +126,7 @@ export async function recordMessage(input: RecordMessageInput): Promise<StoredMe
     contact_id: input.contactId,
     business_id: input.businessId,
     sender: input.sender,
+    sender_user_id: input.senderUserId ?? null,
     content: input.content,
     message_type: input.messageType || 'text',
     media_url: input.mediaUrl ?? null,
@@ -259,22 +262,54 @@ export async function ensureLead(businessId: string, phoneNumber: string, name?:
     if (name && (existing as { name: string }).name === 'WhatsApp Lead') {
       await supabase.from('leads').update({ name }).eq('id', (existing as { id: string }).id)
     }
+    await supabase
+      .from('contacts')
+      .update({ lead_id: (existing as { id: string }).id })
+      .eq('business_id', businessId)
+      .eq('phone_number', phone)
     return
   }
 
-  await supabase.from('leads').insert({
+  const { data: created } = await supabase.from('leads').insert({
     business_id: businessId,
     name: name || 'WhatsApp Lead',
     phone,
     source: 'whatsapp',
-  })
+  }).select('id').single()
+  if (created?.id) {
+    await supabase
+      .from('contacts')
+      .update({ lead_id: created.id })
+      .eq('business_id', businessId)
+      .eq('phone_number', phone)
+  }
 }
 
-/** Reopen a closed conversation when the customer messages again. */
+/**
+ * A new inbound after closure starts a fresh query: release the old agent,
+ * reset the AI budget, and close the old assignment history row.
+ */
 export async function reopenConversation(contactId: string): Promise<void> {
   const supabase = createServiceClient()
   if (!supabase) return
-  const { error } = await supabase.from('contacts').update({ status: 'open' }).eq('id', contactId)
+  const now = new Date().toISOString()
+  await supabase
+    .from('chat_assignments')
+    .update({ closed_at: now })
+    .eq('contact_id', contactId)
+    .is('closed_at', null)
+  const { error } = await supabase.from('contacts').update({
+    status: 'open',
+    closed_at: null,
+    assigned_to: null,
+    assigned_at: null,
+    assignment_source: null,
+    assignment_listing_id: null,
+    ai_handoff_summary: null,
+    bot_status: 'active',
+    ai_autoreply_disabled: false,
+    ai_reply_count: 0,
+  }).eq('id', contactId)
   if (error) console.error('[whatsapp] failed to reopen conversation:', error.message)
 }
 

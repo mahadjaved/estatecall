@@ -31,7 +31,7 @@ import {
 import { format } from 'date-fns'
 
 import { addToast } from '@/lib/toast-store'
-import { RequireRole } from '@/components/require-role'
+import { useModuleAccess } from '@/hooks/use-business-access'
 import { createClient } from '@/lib/supabase/client'
 import { RUN_STATUS_META } from '@/lib/flows/node-meta'
 import type { FlowRunEventRow, FlowRunRow } from '@/lib/flows/types'
@@ -62,6 +62,7 @@ const EVENT_LABEL: Record<string, string> = {
 }
 
 export default function FlowRunsPage() {
+  const { canEdit } = useModuleAccess('flows')
   const params = useParams<{ id: string }>()
   const flowId = params.id
 
@@ -132,7 +133,7 @@ export default function FlowRunsPage() {
               <RefreshCw className={cn('mr-1.5 h-3.5 w-3.5', loading && 'animate-spin')} />
               Refresh
             </button>
-            <RequireRole min="agent">
+            {canEdit ? <>
               <button
                 type="button"
                 onClick={() => setRunDialogOpen(true)}
@@ -140,7 +141,7 @@ export default function FlowRunsPage() {
               >
                 <Play className="mr-1.5 h-3.5 w-3.5" /> Run for a contact
               </button>
-            </RequireRole>
+            </> : null}
           </div>
         </div>
       </div>
@@ -309,7 +310,7 @@ export default function FlowRunsPage() {
         </div>
       )}
 
-      {runDialogOpen && (
+      {canEdit && runDialogOpen && (
         <RunForContactDialog
           flowId={flowId}
           onClose={() => setRunDialogOpen(false)}

@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
 
 import { useBusinessRole } from '@/hooks/use-business-role'
+import { useModuleAccess } from '@/hooks/use-business-access'
 import { useSettingsRegistry, groupSettings } from '@/lib/settings-registry'
 import { SettingsRail } from './settings-rail'
 import { SettingsOverview } from './settings-overview'
@@ -45,6 +46,7 @@ function SettingsShellInner() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const { role, loading: roleLoading } = useBusinessRole()
+  const { canEdit } = useModuleAccess('settings')
 
   const [specifiers, setSpecifiers] = useState<string[] | null>(null)
   useEffect(() => {
@@ -98,7 +100,9 @@ function SettingsShellInner() {
           {active === 'overview' || !activeGroup ? (
             <SettingsOverview groups={groups} onSelect={go} />
           ) : (
-            <CategoryPanel group={activeGroup} />
+            <fieldset disabled={!canEdit} className="contents">
+              <CategoryPanel group={activeGroup} />
+            </fieldset>
           )}
         </div>
       </div>

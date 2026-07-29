@@ -33,8 +33,12 @@ import ListingFormModal from './listing-form-modal'
 import { useDeepLinkAction } from '@/hooks/use-deep-link-action'
 import { useBusinessCurrency } from '@/hooks/use-business-currency'
 import { cn, formatPrice } from '@/lib/utils'
+import { getAccessibleBusiness } from '@/lib/business/access'
+import { useModuleAccess } from '@/hooks/use-business-access'
+import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
 
 export default function ListingsPage() {
+  const { canEdit } = useModuleAccess('listings')
   const router = useRouter()
   const { currency } = useBusinessCurrency()
   const [listings, setListings] = useState<Listing[]>([])
@@ -52,11 +56,7 @@ export default function ListingsPage() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
 
-    const { data: business } = await supabase
-      .from('businesses')
-      .select('id')
-      .eq('user_id', user.id)
-      .single()
+    const business = await getAccessibleBusiness(supabase, user, 'id')
 
     if (!business) {
       setLoading(false)
@@ -97,9 +97,10 @@ export default function ListingsPage() {
   })
 
   const openCreate = useCallback(() => {
+    if (!canEdit) return
     setEditingListing(null)
     setModalOpen(true)
-  }, [])
+  }, [canEdit])
 
   // Lets global search ("Create new listing") open this modal directly.
   useDeepLinkAction({ new: openCreate })
@@ -143,10 +144,12 @@ export default function ListingsPage() {
           <h1 className="text-3xl font-bold tracking-tight">Listings</h1>
           <p className="text-muted-foreground">Manage and showcase your property portfolio.</p>
         </div>
-        <button onClick={openCreate} className="btn-primary h-11 px-6">
-          <Plus className="w-5 h-5 mr-2" />
-          Add Property
-        </button>
+        {canEdit ? (
+          <button onClick={openCreate} className="btn-primary h-11 px-6">
+            <Plus className="w-5 h-5 mr-2" />
+            Add Property
+          </button>
+        ) : null}
       </div>
 
       {/* Stats Summary */}
@@ -168,7 +171,7 @@ export default function ListingsPage() {
       <div className="bg-card border rounded-xl p-2 shadow-sm flex flex-col md:flex-row items-center gap-2">
          <div className="relative flex-1 w-full">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <input 
+            <input
               className="w-full bg-transparent border-none focus:ring-0 text-sm pl-10 h-10"
               placeholder="Search by title, address, city..."
               value={searchQuery}
@@ -178,7 +181,7 @@ export default function ListingsPage() {
          <div className="h-6 w-px bg-border hidden md:block" />
          <div className="flex items-center gap-2 w-full md:w-auto px-2">
             <Filter className="w-4 h-4 text-muted-foreground hidden lg:block" />
-            <select 
+            <select
               className="bg-transparent text-sm border-none focus:ring-0 cursor-pointer h-10"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as any)}
@@ -186,7 +189,7 @@ export default function ListingsPage() {
                <option value="all">All Status</option>
                {LISTING_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
             </select>
-            <select 
+            <select
               className="bg-transparent text-sm border-none focus:ring-0 cursor-pointer h-10"
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value as any)}
@@ -212,7 +215,7 @@ export default function ListingsPage() {
         ) : (
           <div className="grid gap-4">
             {filteredListings.map((listing) => (
-              <div 
+              <div
                 key={listing.id}
                 className="group bg-card border rounded-xl overflow-hidden flex flex-col sm:flex-row sm:h-[148px] hover:shadow-md transition-shadow"
               >
@@ -271,35 +274,47 @@ export default function ListingsPage() {
                           <Square className="w-4 h-4 text-muted-foreground" /> {listing.area_sqft?.toLocaleString() || 0} <span className="text-[10px] text-muted-foreground font-normal">sqft</span>
                        </div>
                        <div className="ml-auto flex items-center gap-1">
-                          <button 
+                          <OperationalAssignmentSelect
+                            type="listing"
+                            permission="listings"
+                            recordId={listing.id}
+                            value={listing.assigned_to}
+                            compact
+                            onAssigned={(assigned_to) => setListings((current) => current.map((item) => item.id === listing.id ? { ...item, assigned_to } : item))}
+                          />
+                          <button
                             onClick={() => router.push(`/admin/listings/${listing.id}`)}
                             className="p-2 hover:bg-muted rounded-lg transition-colors text-muted-foreground hover:text-primary"
                             title="View Details"
                           >
                              <Eye className="w-5 h-5" />
                           </button>
-                          <button 
-                            onClick={() => openEdit(listing)}
-                            className="p-2 hover:bg-muted rounded-lg transition-colors text-muted-foreground hover:text-foreground"
-                            title="Edit Listing"
-                          >
-                             <Pencil className="w-5 h-5" />
-                          </button>
-                          <div className="w-px h-4 bg-border mx-1" />
-                          <button 
-                             onClick={() => toggleActive(listing)}
-                             className={cn("p-2 rounded-lg transition-colors", listing.is_active ? "text-emerald-500 hover:bg-emerald-50" : "text-muted-foreground hover:bg-muted")}
-                             title={listing.is_active ? "Active" : "Inactive"}
-                          >
-                             {listing.is_active ? <Power className="w-5 h-5" /> : <PowerOff className="w-5 h-5" />}
-                          </button>
-                          <button 
-                             onClick={() => deleteListing(listing.id)}
-                             className="p-2 hover:bg-destructive/10 rounded-lg transition-colors text-muted-foreground hover:text-destructive"
-                             title="Delete"
-                          >
-                             <Trash2 className="w-5 h-5" />
-                          </button>
+                          {canEdit ? (
+                            <>
+                              <button
+                                onClick={() => openEdit(listing)}
+                                className="p-2 hover:bg-muted rounded-lg transition-colors text-muted-foreground hover:text-foreground"
+                                title="Edit Listing"
+                              >
+                                <Pencil className="w-5 h-5" />
+                              </button>
+                              <div className="w-px h-4 bg-border mx-1" />
+                              <button
+                                onClick={() => toggleActive(listing)}
+                                className={cn("p-2 rounded-lg transition-colors", listing.is_active ? "text-emerald-500 hover:bg-emerald-50" : "text-muted-foreground hover:bg-muted")}
+                                title={listing.is_active ? "Active" : "Inactive"}
+                              >
+                                {listing.is_active ? <Power className="w-5 h-5" /> : <PowerOff className="w-5 h-5" />}
+                              </button>
+                              <button
+                                onClick={() => deleteListing(listing.id)}
+                                className="p-2 hover:bg-destructive/10 rounded-lg transition-colors text-muted-foreground hover:text-destructive"
+                                title="Delete"
+                              >
+                                <Trash2 className="w-5 h-5" />
+                              </button>
+                            </>
+                          ) : null}
                        </div>
                     </div>
                  </div>
@@ -310,7 +325,7 @@ export default function ListingsPage() {
       </div>
 
       <AnimatePresence>
-        {modalOpen && (
+        {canEdit && modalOpen && (
           <ListingFormModal
             listing={editingListing}
             agents={agents}

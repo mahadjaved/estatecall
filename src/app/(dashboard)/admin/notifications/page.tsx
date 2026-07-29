@@ -16,6 +16,7 @@ import {
   Ticket,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useModuleAccess } from '@/hooks/use-business-access'
 
 interface Notification {
   id: string
@@ -64,6 +65,7 @@ function hrefForNotification(n: Notification): string | null {
 }
 
 export default function NotificationsPage() {
+  const { canEdit } = useModuleAccess('notifications')
   const router = useRouter()
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [loading, setLoading] = useState(true)
@@ -102,12 +104,14 @@ export default function NotificationsPage() {
   }, [fetchNotifications])
 
   const markAsRead = async (id: string) => {
+    if (!canEdit) return
     const supabase = createClient()
     await supabase.from('notifications').update({ is_read: true }).eq('id', id)
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)))
   }
 
   const markAllRead = async () => {
+    if (!canEdit) return
     setMarkingAll(true)
     try {
       const supabase = createClient()
@@ -151,7 +155,7 @@ export default function NotificationsPage() {
           )}
           <button
             onClick={markAllRead}
-            disabled={unreadCount === 0 || markingAll}
+            disabled={!canEdit || unreadCount === 0 || markingAll}
             className="btn-secondary text-[12px] h-9 disabled:opacity-50"
           >
             {markingAll ? (

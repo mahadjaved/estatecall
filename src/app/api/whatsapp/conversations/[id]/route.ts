@@ -4,8 +4,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { getAuthedBusiness } from '@/lib/whatsapp/auth'
-import { requireRole, isDenied } from '@/lib/business/require-role'
+import { requirePermission, isDenied } from '@/lib/business/require-role'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 import type { StoredContact } from '@/lib/whatsapp/types'
 
@@ -26,15 +25,17 @@ async function loadContact(businessId: string, contactId: string): Promise<Store
 }
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await getAuthedBusiness()
-  if (!auth) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+  const auth = await requirePermission('whatsapp', 'view')
+  if (isDenied(auth)) return auth.response
 
   const { id } = await params
   const supabase = createServiceClient()
   if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
 
   const contact = await loadContact(auth.businessId, id)
-  if (!contact) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
+  if (!contact || (!auth.isOwner && contact.assigned_to !== auth.userId)) {
+    return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
+  }
 
   const limit = Math.min(Number(request.nextUrl.searchParams.get('limit') || 200), 500)
 
@@ -50,8 +51,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: 'Failed to load messages' }, { status: 500 })
   }
 
-  // Opening a conversation clears its unread badge.
-  if (contact.unread_count > 0) {
+  // View-only access never mutates state merely by opening a thread.
+  if (contact.unread_count > 0 && (auth.isOwner || auth.permissions.whatsapp === 'full')) {
     await supabase.from('contacts').update({ unread_count: 0 }).eq('id', id)
     contact.unread_count = 0
   }
@@ -60,7 +61,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 }
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireRole('agent')
+  const auth = await requirePermission('whatsapp', 'full')
   if (isDenied(auth)) return auth.response
 
   const { id } = await params
@@ -75,7 +76,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   }
 
   const contact = await loadContact(auth.businessId, id)
-  if (!contact) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
+  if (!contact || (!auth.isOwner && contact.assigned_to !== auth.userId)) {
+    return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
+  }
 
   const updates: Record<string, unknown> = {}
   if (body.bot_status) {
@@ -83,6 +86,20 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       return NextResponse.json({ error: 'bot_status must be "active" or "paused"' }, { status: 400 })
     }
     updates.bot_status = body.bot_status
+    if (body.bot_status === 'active') {
+      updates.ai_autoreply_disabled = false
+      updates.ai_reply_count = 0
+      updates.ai_handoff_summary = null
+      updates.status = 'open'
+      updates.closed_at = null
+      updates.assigned_to = null
+      updates.assigned_at = null
+      updates.assignment_source = null
+      updates.assignment_listing_id = null
+    } else {
+      updates.status = 'pending'
+      updates.ai_autoreply_disabled = true
+    }
   }
   if (body.mark_read) updates.unread_count = 0
   if (typeof body.name === 'string') updates.name = body.name.trim() || null
@@ -102,6 +119,14 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   if (error) {
     console.error('[whatsapp] failed to update conversation:', error.message)
     return NextResponse.json({ error: error.message }, { status: 500 })
+  }
+
+  if (body.bot_status === 'active') {
+    await supabase
+      .from('chat_assignments')
+      .update({ closed_at: new Date().toISOString() })
+      .eq('contact_id', id)
+      .is('closed_at', null)
   }
 
   return NextResponse.json({ contact: updated as StoredContact })

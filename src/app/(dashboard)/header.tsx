@@ -3,13 +3,15 @@
 import { Suspense } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Home } from 'lucide-react'
+import { Home, Palette } from 'lucide-react'
 import { NAV_LINKS } from '@/constants'
 import { ModeToggle } from '@/components/mode-toggle'
 import { GlobalSearch } from '@/components/global-search'
+import { useAccentTheme } from '@/hooks/use-accent-theme'
 
 export default function DashboardHeader() {
   const pathname = usePathname()
+  const { hex, setCustomHex } = useAccentTheme()
 
   const currentPage = NAV_LINKS.find((link) =>
     link.href === '/admin'
@@ -39,6 +41,19 @@ export default function DashboardHeader() {
           Back to site
         </Link>
         <div className="h-4 w-[1px] bg-border" />
+        <label
+          className="relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-input bg-background transition-colors hover:bg-accent hover:text-accent-foreground"
+          title="Choose my dashboard accent"
+        >
+          <Palette className="h-[1.1rem] w-[1.1rem]" style={{ color: hex }} />
+          <input
+            type="color"
+            value={hex}
+            onChange={(event) => setCustomHex(event.target.value)}
+            className="absolute inset-0 cursor-pointer opacity-0"
+            aria-label="Choose dashboard accent color"
+          />
+        </label>
         <ModeToggle />
       </div>
     </header>

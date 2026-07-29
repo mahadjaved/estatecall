@@ -6,19 +6,22 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { getAuthedBusiness } from '@/lib/whatsapp/auth'
+import { requirePermission, isDenied } from '@/lib/business/require-role'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
+import { closeInactiveChats } from '@/lib/whatsapp/routing'
 import type { StoredContact, StoredMessage } from '@/lib/whatsapp/types'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function GET(request: NextRequest) {
-  const auth = await getAuthedBusiness()
-  if (!auth) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+  const auth = await requirePermission('whatsapp', 'view')
+  if (isDenied(auth)) return auth.response
 
   const supabase = createServiceClient()
   if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
+
+  await closeInactiveChats(auth.businessId)
 
   const search = (request.nextUrl.searchParams.get('search') || '').trim()
   const status = (request.nextUrl.searchParams.get('status') || '').trim()
@@ -30,6 +33,10 @@ export async function GET(request: NextRequest) {
     .eq('business_id', auth.businessId)
     .order('last_message_at', { ascending: false, nullsFirst: false })
     .limit(200)
+
+  // Sales Agents can never enumerate another agent's transfers. The service
+  // client bypasses RLS, so this explicit predicate is mandatory.
+  if (!auth.isOwner) query = query.eq('assigned_to', auth.userId)
 
   if (search) {
     const term = search.replace(/[%_,()]/g, ' ').trim()
@@ -97,12 +104,39 @@ export async function GET(request: NextRequest) {
     tagsByContact.set(row.contact_id, list)
   }
 
+  const assignedIds = [...new Set(rows.map((row) => row.assigned_to).filter(Boolean))] as string[]
+  const assigneeNames = new Map<string, string>()
+  await Promise.all(assignedIds.map(async (userId) => {
+    const { data } = await supabase.auth.admin.getUserById(userId)
+    const user = data?.user
+    const meta = (user?.user_metadata || {}) as Record<string, unknown>
+    assigneeNames.set(
+      userId,
+      (typeof meta.full_name === 'string' && meta.full_name) ||
+        (typeof meta.name === 'string' && meta.name) ||
+        user?.email ||
+        'Sales Agent'
+    )
+  }))
+
   const conversations = rows
-    .map((contact) => ({
-      ...contact,
-      last_message: previews.get(contact.id) || null,
-      tags: tagsByContact.get(contact.id) || [],
-    }))
+    .map((contact) => {
+      const assigneeName = contact.assigned_to ? assigneeNames.get(contact.assigned_to) || 'Sales Agent' : null
+      const systemTag = contact.status === 'closed'
+        ? { key: 'closed', label: 'Closed', color: '#64748b' }
+        : contact.assigned_to
+          ? { key: `agent:${contact.assigned_to}`, label: assigneeName, color: '#7c3aed' }
+          : contact.bot_status === 'active'
+            ? { key: 'open', label: 'Open', color: '#16a34a' }
+            : { key: 'waiting', label: 'Waiting', color: '#d97706' }
+      return {
+        ...contact,
+        last_message: previews.get(contact.id) || null,
+        tags: tagsByContact.get(contact.id) || [],
+        assignee: contact.assigned_to ? { user_id: contact.assigned_to, full_name: assigneeName } : null,
+        system_tag: systemTag,
+      }
+    })
     .sort((a, b) => {
       const at = a.last_message?.timestamp || a.last_message_at || a.created_at
       const bt = b.last_message?.timestamp || b.last_message_at || b.created_at

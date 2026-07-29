@@ -27,6 +27,7 @@ export async function sendAndRecordText(
     to: string
     content: string
     sender: MessageSender
+    senderUserId?: string | null
     replyToMessageId?: string
   }
 ): Promise<SendResult> {
@@ -38,6 +39,7 @@ export async function sendAndRecordText(
       contactId: params.contactId,
       businessId: config.business_id,
       sender: params.sender,
+      senderUserId: params.senderUserId,
       content: params.content,
       status: 'failed',
       errorMessage: result.error,
@@ -66,6 +68,7 @@ export async function sendAndRecordText(
       contactId: params.contactId,
       businessId: config.business_id,
       sender: params.sender,
+      senderUserId: params.senderUserId,
       content: chunk,
       waMessageId: waId,
       status: response.ok ? 'sent' : 'failed',
@@ -105,6 +108,7 @@ export async function sendAndRecordTemplate(
     languageCode?: string
     bodyParameters?: string[]
     transcriptText?: string
+    senderUserId?: string | null
   }
 ): Promise<SendResult> {
   const result: SendResult = { ok: false, messages: [], waMessageIds: [], error: null, errorCode: null }
@@ -127,6 +131,7 @@ export async function sendAndRecordTemplate(
     contactId: params.contactId,
     businessId: config.business_id,
     sender: 'agent',
+    senderUserId: params.senderUserId,
     content: params.transcriptText || `[template: ${params.templateName}]`,
     messageType: 'template',
     waMessageId: waId,
@@ -159,6 +164,7 @@ export async function sendAndRecordMedia(
     caption?: string
     filename?: string
     sender: MessageSender
+    senderUserId?: string | null
   }
 ): Promise<SendResult> {
   const result: SendResult = { ok: false, messages: [], waMessageIds: [], error: null, errorCode: null }
@@ -169,6 +175,7 @@ export async function sendAndRecordMedia(
       contactId: params.contactId,
       businessId: config.business_id,
       sender: params.sender,
+      senderUserId: params.senderUserId,
       content: params.caption || `[${params.mediaType}]`,
       messageType: params.mediaType,
       mediaUrl: params.mediaUrl,
@@ -196,6 +203,7 @@ export async function sendAndRecordMedia(
     contactId: params.contactId,
     businessId: config.business_id,
     sender: params.sender,
+    senderUserId: params.senderUserId,
     content: params.caption || params.filename || `[${params.mediaType}]`,
     messageType: params.mediaType,
     mediaUrl: params.mediaUrl,

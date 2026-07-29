@@ -9,6 +9,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
+import { saveDashboardPreference } from '@/components/dashboard-preferences-sync'
 import {
   ACCENT_STORAGE_KEY,
   applyAccentToDocument,
@@ -39,16 +40,26 @@ export function useAccentTheme(): {
     const initial = parseAccent(stored)
     setAccentState(initial)
     applyAccentToDocument(initial)
+    const sync = (event: Event) => {
+      const next = parseAccent((event as CustomEvent<string>).detail)
+      setAccentState(next)
+      applyAccentToDocument(next)
+    }
+    window.addEventListener('estatecall:accent-preference', sync)
+    return () => window.removeEventListener('estatecall:accent-preference', sync)
   }, [])
 
   const commit = useCallback((next: AccentValue) => {
     setAccentState(next)
     applyAccentToDocument(next)
+    const serialized = serializeAccent(next)
     try {
-      window.localStorage.setItem(ACCENT_STORAGE_KEY, serializeAccent(next))
+      window.localStorage.setItem(ACCENT_STORAGE_KEY, serialized)
     } catch {
       // private browsing / storage restricted — still applies for the session
     }
+    window.dispatchEvent(new CustomEvent('estatecall:accent-preference', { detail: serialized }))
+    saveDashboardPreference({ accent: serialized })
   }, [])
 
   const setPreset = useCallback(

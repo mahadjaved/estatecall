@@ -14,6 +14,9 @@ import {
 import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
 import { SelectMenu } from '@/components/ui/select-menu'
+import { getAccessibleBusiness } from '@/lib/business/access'
+import { useModuleAccess } from '@/hooks/use-business-access'
+import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
 
 interface Ticket {
   id: string
@@ -22,6 +25,7 @@ interface Ticket {
   client_email: string
   subject: string
   status: string
+  assigned_to?: string | null
   created_at: string
 }
 
@@ -67,6 +71,7 @@ function StatusIcon({ status }: { status: string }) {
 }
 
 export default function TicketsPage() {
+  const { canEdit } = useModuleAccess('tickets')
   const [tickets, setTickets] = useState<Ticket[]>([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<FilterTab>('all')
@@ -87,12 +92,7 @@ export default function TicketsPage() {
       return
     }
 
-    const { data: business } = await supabase
-      .from('businesses')
-      .select('id')
-      .eq('user_id', user.id)
-      .limit(1)
-      .single()
+    const business = await getAccessibleBusiness(supabase, user, 'id')
 
     if (!business) {
       setLoading(false)
@@ -168,6 +168,7 @@ export default function TicketsPage() {
   const activeTicket = tickets.find((t) => t.id === activeTicketId) ?? null
 
   const handleSendReply = async () => {
+    if (!canEdit) return
     if (!activeTicketId || replyText.trim() === '' || sending) return
     setSending(true)
     try {
@@ -193,6 +194,7 @@ export default function TicketsPage() {
   }
 
   const handleStatusChange = async (ticketId: string, newStatus: string) => {
+    if (!canEdit) return
     setUpdatingStatus(true)
     try {
       const supabase = createClient()
@@ -204,7 +206,7 @@ export default function TicketsPage() {
       const ticket = tickets.find((t) => t.id === ticketId)
       const { data: { user } } = await supabase.auth.getUser()
       if (user && ticket) {
-        const { data: business } = await supabase.from('businesses').select('id').eq('user_id', user.id).single()
+        const business = await getAccessibleBusiness(supabase, user, 'id')
         if (business) {
           await supabase.from('notifications').insert({
             business_id: business.id,
@@ -542,12 +544,19 @@ export default function TicketsPage() {
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                  <OperationalAssignmentSelect
+                    type="ticket"
+                    permission="tickets"
+                    recordId={activeTicket.id}
+                    value={activeTicket.assigned_to}
+                    onAssigned={(assigned_to) => setTickets((current) => current.map((ticket) => ticket.id === activeTicket.id ? { ...ticket, assigned_to } : ticket))}
+                  />
                   <StatusIcon status={activeTicket.status} />
                   <SelectMenu
                     size="sm"
                     align="right"
                     aria-label="Ticket status"
-                    disabled={updatingStatus}
+                    disabled={updatingStatus || !canEdit}
                     value={activeTicket.status}
                     onChange={(v) => handleStatusChange(activeTicket.id, v)}
                     options={[
@@ -666,6 +675,7 @@ export default function TicketsPage() {
                   type="text"
                   placeholder="Type your reply..."
                   value={replyText}
+                  disabled={!canEdit}
                   onChange={(e) => setReplyText(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) {
@@ -686,7 +696,7 @@ export default function TicketsPage() {
                 />
                 <button
                   onClick={handleSendReply}
-                  disabled={replyText.trim() === '' || sending}
+                  disabled={!canEdit || replyText.trim() === '' || sending}
                   style={{
                     width: '38px',
                     height: '38px',

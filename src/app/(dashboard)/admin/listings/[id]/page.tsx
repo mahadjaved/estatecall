@@ -28,8 +28,11 @@ import { addToast } from '@/lib/toast-store'
 import { createClient } from '@/lib/supabase/client'
 import { type Listing, PROPERTY_TYPES, LISTING_TYPES, LISTING_STATUSES } from '@/types'
 import PhotoLightbox from '../photo-lightbox'
+import { getAccessibleBusiness } from '@/lib/business/access'
+import { useModuleAccess } from '@/hooks/use-business-access'
 
 export default function ListingDetailPage() {
+  const { canEdit } = useModuleAccess('listings')
   const params = useParams()
   const router = useRouter()
   const listingId = params.id as string
@@ -50,11 +53,8 @@ export default function ListingDetailPage() {
 
     if (data) {
       setListing(data)
-      const { data: business } = await supabase
-        .from('businesses')
-        .select('id')
-        .eq('user_id', (await supabase.auth.getUser()).data.user?.id)
-        .single()
+      const { data: { user } } = await supabase.auth.getUser()
+      const business = await getAccessibleBusiness(supabase, user, 'id')
       if (business) {
         const { data: agentsData } = await supabase
           .from('agents')
@@ -72,14 +72,14 @@ export default function ListingDetailPage() {
   }, [fetchListing])
 
   const toggleActive = async () => {
-    if (!listing) return
+    if (!listing || !canEdit) return
     const supabase = createClient()
     await supabase.from('listings').update({ is_active: !listing.is_active }).eq('id', listing.id)
     setListing({ ...listing, is_active: !listing.is_active })
   }
 
   const toggleVisibleToAI = async () => {
-    if (!listing) return
+    if (!listing || !canEdit) return
     const supabase = createClient()
     await supabase.from('listings').update({ is_visible_to_ai: !listing.is_visible_to_ai }).eq('id', listing.id)
     setListing({ ...listing, is_visible_to_ai: !listing.is_visible_to_ai })
@@ -87,14 +87,14 @@ export default function ListingDetailPage() {
   }
 
   const toggleFeatured = async () => {
-    if (!listing) return
+    if (!listing || !canEdit) return
     const supabase = createClient()
     await supabase.from('listings').update({ is_featured: !listing.is_featured }).eq('id', listing.id)
     setListing({ ...listing, is_featured: !listing.is_featured })
   }
 
   const updateStatus = async (status: string) => {
-    if (!listing) return
+    if (!listing || !canEdit) return
     const supabase = createClient()
     await supabase.from('listings').update({ status }).eq('id', listing.id)
     setListing({ ...listing, status: status as Listing['status'] })
@@ -102,7 +102,7 @@ export default function ListingDetailPage() {
   }
 
   const updateAgent = async (agentId: string | null) => {
-    if (!listing) return
+    if (!listing || !canEdit) return
     const supabase = createClient()
     await supabase.from('listings').update({ agent_id: agentId }).eq('id', listing.id)
     setListing({ ...listing, agent_id: agentId })
@@ -110,7 +110,7 @@ export default function ListingDetailPage() {
   }
 
   const deleteListing = async () => {
-    if (!listing) return
+    if (!listing || !canEdit) return
     if (!confirm('Are you sure you want to delete this listing?')) return
     const supabase = createClient()
     await supabase.from('listings').delete().eq('id', listing.id)
@@ -173,7 +173,7 @@ export default function ListingDetailPage() {
             <p className="text-[12px]" style={{ color: 'var(--text-3)' }}>Property ID: {listing.id.slice(0, 8)}...</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        {canEdit ? <div className="flex items-center gap-2">
           <button onClick={() => router.push('/admin/listings')} className="btn-secondary">
             <Pencil className="w-3.5 h-3.5" />
             Edit
@@ -196,7 +196,7 @@ export default function ListingDetailPage() {
             <Trash2 className="w-3.5 h-3.5" />
             Delete
           </button>
-        </div>
+        </div> : null}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -368,6 +368,7 @@ export default function ListingDetailPage() {
               {LISTING_STATUSES.map((status) => (
                 <button
                   key={status.value}
+                  disabled={!canEdit}
                   onClick={() => updateStatus(status.value)}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-all text-left ${
                     listing.status === status.value
@@ -396,6 +397,7 @@ export default function ListingDetailPage() {
                 </p>
               </div>
               <button
+                disabled={!canEdit}
                 onClick={toggleVisibleToAI}
                 className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors ${
                     listing.is_visible_to_ai ? 'bg-emerald-500' : 'bg-slate-300'
@@ -458,6 +460,7 @@ export default function ListingDetailPage() {
               Assign a dedicated AI agent to handle inquiries about this listing. If no agent is assigned, the default agent will respond.
             </p>
             <select
+              disabled={!canEdit}
               value={listing.agent_id || ''}
               onChange={(e) => updateAgent(e.target.value || null)}
               className="w-full px-3 py-2.5 rounded-lg text-[13px] border outline-none transition-all"

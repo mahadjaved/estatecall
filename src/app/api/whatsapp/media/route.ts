@@ -10,10 +10,8 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { getAuthedBusiness } from '@/lib/whatsapp/auth'
-import { requireRole, isDenied } from '@/lib/business/require-role'
+import { requirePermission, isDenied } from '@/lib/business/require-role'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
-import { canEditOperationalData } from '@/lib/business/access'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -58,11 +56,8 @@ function sanitizeFilename(name: string) {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = await requireRole('agent')
+  const auth = await requirePermission('whatsapp', 'full')
   if (isDenied(auth)) return auth.response
-  if (!canEditOperationalData(auth.role)) {
-    return NextResponse.json({ error: 'Your role cannot send attachments' }, { status: 403 })
-  }
 
   let form: FormData
   try {
