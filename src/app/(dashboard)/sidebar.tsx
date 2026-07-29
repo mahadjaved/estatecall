@@ -168,38 +168,38 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
   const sections = getSections(unreadCount)
     .map((section) => ({ ...section, links: section.links.filter((link) => can(link.permission)) }))
     .filter((section) => section.links.length > 0)
-  const sidebarWidth = collapsed ? 'w-20' : 'w-64'
+  const sidebarWidth = collapsed ? 'w-16' : 'w-64'
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-background border-r">
+    <div className="flex flex-col h-full bg-background rounded-2xl border border-border shadow-soft overflow-hidden">
       {/* Branding */}
-      <div className={cn("p-6 flex items-center justify-between", collapsed && "justify-center px-2")}>
+      <div className={cn("p-3.5 px-4 flex items-center justify-between border-b border-border/40", collapsed && "justify-center px-2 py-3.5")}>
         {!collapsed && (
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center shrink-0 shadow-soft">
               <Bot className="w-5 h-5 text-primary-foreground" />
             </div>
-            <span className="font-bold text-lg tracking-tight truncate">{displayName}</span>
+            <span className="font-bold text-base tracking-tight truncate text-foreground">{displayName}</span>
           </div>
         )}
         {collapsed && (
-          <div className="w-10 h-10 rounded-lg bg-foreground flex items-center justify-center shrink-0">
-             <Bot className="w-5 h-5 text-background" />
+          <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center shrink-0 shadow-soft mx-auto" title={displayName}>
+             <Bot className="w-5 h-5 text-primary-foreground" />
           </div>
         )}
       </div>
 
       {/* Navigation */}
-      <nav className={cn("flex-1 space-y-6 overflow-y-auto", collapsed ? "px-2" : "px-3")}>
+      <nav className={cn("flex-1 space-y-4 overflow-y-auto py-3 no-scrollbar", collapsed ? "px-2" : "px-3")}>
         {sections.map((section) => (
           <div key={section.label} className="space-y-1">
             {!collapsed && (
               <button
                 onClick={() => toggleSection(section.label)}
-                className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider"
+                className="w-full flex items-center justify-between px-3 py-1.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
               >
                 {section.label}
-                <ChevronDown className={cn("w-3 h-3 transition-transform", !expandedSections[section.label] && "-rotate-90")} />
+                <ChevronDown className={cn("w-3 h-3 transition-transform duration-200", !expandedSections[section.label] && "-rotate-90")} />
               </button>
             )}
             
@@ -221,19 +221,19 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
                         onClick={() => setMobileOpen(false)}
                         aria-current={active ? 'page' : undefined}
                         className={cn(
-                          "relative flex items-center rounded-lg transition-all text-sm",
+                          "relative flex items-center rounded-xl transition-all text-sm font-medium",
                           collapsed
                             ? "w-10 h-10 mx-auto justify-center p-0 shrink-0"
                             : "gap-3 px-3 py-2",
                           active
-                            ? "bg-primary/10 text-primary font-medium"
+                            ? "bg-primary/10 text-primary font-medium shadow-xs"
                             : "text-muted-foreground hover:bg-muted hover:text-foreground"
                         )}
                         title={collapsed ? link.label : undefined}
                       >
-                        <Icon className={cn("shrink-0", collapsed ? "w-[18px] h-[18px]" : "w-4 h-4")} />
+                        <Icon className={cn("shrink-0 transition-transform duration-150", collapsed ? "w-5 h-5" : "w-4 h-4")} />
                         {collapsed && link.badge !== undefined && link.badge > 0 && (
-                          <span className="absolute translate-x-3 -translate-y-3 w-2 h-2 rounded-full bg-red-500 ring-2 ring-background" />
+                          <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-destructive ring-2 ring-background" />
                         )}
                         {!collapsed && (
                           <span className="flex-1 truncate">{link.label}</span>
@@ -254,35 +254,35 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
       </nav>
 
       {/* Footer / Collapse Toggle / Logout */}
-      <div className={cn("mt-3 py-4 border-t space-y-2", collapsed ? "px-2" : "px-4")}>
+      <div className={cn("py-3 border-t border-border/40 space-y-1", collapsed ? "px-2" : "px-3")}>
         {!collapsed && (
           <button
             onClick={() => setSidebarCollapsed(true)}
-            className="w-full flex items-center gap-3 px-3 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-all"
+            className="w-full flex items-center gap-3 px-3 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl transition-all"
           >
-            <ChevronLeft className="w-4 h-4" />
-            <span>Collapse Sidebar</span>
+            <ChevronLeft className="w-4 h-4 shrink-0" />
+            <span className="truncate">Collapse Sidebar</span>
           </button>
         )}
         {collapsed && (
            <button
              onClick={() => setSidebarCollapsed(false)}
-             className="w-10 h-10 mx-auto flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-all"
+             className="w-10 h-10 mx-auto flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl transition-all"
              title="Expand sidebar"
            >
-             <ChevronRight className="w-[18px] h-[18px]" />
+             <ChevronRight className="w-5 h-5 shrink-0" />
            </button>
         )}
         <button
           onClick={handleSignOut}
           className={cn(
-            "flex items-center text-sm text-destructive hover:bg-destructive/10 rounded-lg transition-all",
+            "flex items-center text-sm text-destructive hover:bg-destructive/10 rounded-xl transition-all",
             collapsed ? "w-10 h-10 mx-auto justify-center p-0" : "w-full gap-3 px-3 py-2"
           )}
           title={collapsed ? 'Sign Out' : undefined}
         >
-          <LogOut className={cn(collapsed ? "w-[18px] h-[18px]" : "w-4 h-4")} />
-          {!collapsed && <span>Sign Out</span>}
+          <LogOut className={cn("shrink-0", collapsed ? "w-5 h-5" : "w-4 h-4")} />
+          {!collapsed && <span className="truncate">Sign Out</span>}
         </button>
       </div>
     </div>
@@ -298,7 +298,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
       </button>
 
       <aside className={cn(
-        "hidden lg:flex flex-col h-screen transition-all duration-300 ease-in-out",
+        "hidden lg:flex flex-col my-3 ml-3 shrink-0 h-[calc(100vh-1.5rem)] z-20 transition-all duration-300 ease-in-out",
         sidebarWidth
       )}>
         {sidebarContent}
@@ -319,7 +319,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
               animate={{ x: 0 }}
               exit={{ x: "-100%" }}
               transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-              className="fixed left-0 top-0 bottom-0 w-72 z-50 lg:hidden"
+              className="fixed left-0 top-0 bottom-0 w-72 z-50 lg:hidden p-3"
             >
               {sidebarContent}
             </motion.aside>

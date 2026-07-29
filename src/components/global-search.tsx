@@ -128,7 +128,7 @@ export function GlobalSearch() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="group flex items-center gap-2 h-9 w-full max-w-md rounded-lg border bg-background px-3 text-sm text-muted-foreground shadow-soft transition-colors hover:bg-muted hover:border-input"
+        className="group flex items-center gap-2 h-9 w-full max-w-md rounded-xl border bg-background px-3 text-sm text-muted-foreground shadow-soft transition-colors hover:bg-muted hover:border-input"
         aria-label="Open global search"
       >
         <Search className="w-4 h-4 shrink-0" />

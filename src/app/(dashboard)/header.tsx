@@ -152,14 +152,14 @@ export default function DashboardHeader() {
   return (
     <header className="pointer-events-none absolute inset-x-0 top-0 z-30">
       {/* Scroll backdrop: a progressive wash starting at the very top edge and
-          fading out just below the pills (pill row is 3rem tall incl. its
-          0.75rem offset; the wash is 4.5rem). Only appears once scrolled.
+          fading out across the whole top bar (fixed inset-x-0 top-0 h-24).
+          Covers the top area of the sidebar as well as the main header area.
           The colour comes from `.scroll-fade-top` so it tracks the admin's
           accent in light mode and fades from pure black in dark mode. */}
       <div
         aria-hidden
         className={cn(
-          'absolute inset-x-0 top-0 h-[4.5rem] scroll-fade-top transition-opacity duration-300',
+          'fixed inset-x-0 top-0 h-24 pointer-events-none z-10 scroll-fade-top transition-opacity duration-300',
           scrolled ? 'opacity-100' : 'opacity-0'
         )}
       />
@@ -168,7 +168,7 @@ export default function DashboardHeader() {
         {/* Page pill — expands on hover/focus to reveal the page's About
             blurb. Fixed width so the search field never shifts around it. */}
         <div className="group pointer-events-auto relative z-10 hidden w-44 shrink-0 md:block" tabIndex={0}>
-          <div className="overflow-hidden rounded-lg border bg-background shadow-soft transition-shadow duration-200 group-hover:shadow-card">
+          <div className="overflow-hidden rounded-xl border bg-background shadow-soft transition-shadow duration-200 group-hover:shadow-card">
             <div className="flex h-9 items-center gap-2 px-3">
               <PageIcon className="h-4 w-4 shrink-0 text-primary" />
               <span className="truncate text-sm font-semibold text-foreground">{page.label}</span>
@@ -185,7 +185,7 @@ export default function DashboardHeader() {
 
         <div className="pointer-events-auto flex min-w-0 flex-1 justify-center px-2">
           {/* GlobalSearch reads search params, so it needs a Suspense boundary. */}
-          <Suspense fallback={<div className="h-9 w-full max-w-md rounded-lg border bg-background shadow-soft" />}>
+          <Suspense fallback={<div className="h-9 w-full max-w-md rounded-xl border bg-background shadow-soft" />}>
             <GlobalSearch />
           </Suspense>
         </div>
@@ -193,7 +193,7 @@ export default function DashboardHeader() {
         <div className="pointer-events-auto relative z-10 flex shrink-0 items-start gap-2">
           <Link
             href="/"
-            className="hidden h-9 items-center gap-1.5 rounded-lg border bg-background px-3 text-xs font-medium text-muted-foreground shadow-soft transition-colors hover:bg-accent hover:text-accent-foreground sm:flex"
+            className="hidden h-9 items-center gap-1.5 rounded-xl border bg-background px-3 text-xs font-medium text-muted-foreground shadow-soft transition-colors hover:bg-accent hover:text-accent-foreground sm:flex"
           >
             <Home size={14} />
             Back to site
