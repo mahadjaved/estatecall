@@ -251,6 +251,28 @@
     animation: fadeUp 0.35s ease-out both;
   }
 
+  /* Progressive scroll wash behind the floating dashboard header.
+     Light mode tints with the admin's accent (`--primary`, which the accent
+     picker rewrites live) instead of a hard-coded teal-cast slate.
+     Dark mode fades from pure black — no gray cast. */
+  .scroll-fade-top {
+    background-image: linear-gradient(
+      to bottom,
+      hsl(var(--primary) / 0.28) 0%,
+      hsl(var(--primary) / 0.12) 45%,
+      hsl(var(--primary) / 0) 100%
+    );
+  }
+
+  .dark .scroll-fade-top {
+    background-image: linear-gradient(
+      to bottom,
+      rgb(0 0 0 / 0.95) 0%,
+      rgb(0 0 0 / 0.6) 45%,
+      rgb(0 0 0 / 0) 100%
+    );
+  }
+
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }

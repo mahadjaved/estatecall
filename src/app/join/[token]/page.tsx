@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { AlertTriangle, CheckCircle2, Loader2, MailX, ShieldCheck, UsersRound, ArrowLeft } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { authCallbackUrl } from '@/lib/auth-redirect'
 import { addToast } from '@/lib/toast-store'
 import { firstAccessibleHref, normalizePermissions, PERMISSION_DEFINITIONS, type PermissionSet } from '@/lib/permissions'
 
@@ -84,11 +85,21 @@ export default function JoinPage() {
     setSignupLoading(true)
     const supabase = createClient()
 
+    if (!supabase) {
+      setSignupError('Authentication is not configured. Please contact support.')
+      setSignupLoading(false)
+      return
+    }
+
     const { error: authError } = await supabase.auth.signUp({
       email,
       password,
       options: {
         data: { full_name: name },
+        // Send the confirmation link back to the invite page (via the auth
+        // callback, which turns the emailed code into a real session) so the
+        // new member lands exactly where they can accept the invitation.
+        emailRedirectTo: authCallbackUrl(`/join/${encodeURIComponent(token)}`),
       },
     })
 

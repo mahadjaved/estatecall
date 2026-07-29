@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { authCallbackUrl } from '@/lib/auth-redirect'
 import type { User, AuthError } from '@supabase/supabase-js'
 
 interface ClientAuthContextType {
@@ -53,7 +54,12 @@ export function ClientAuthProvider({ children }: { children: ReactNode }) {
     const { error } = await supabase.auth.signUp({
       email,
       password,
-      options: { data: { full_name: name, role: 'client' } },
+      options: {
+        data: { full_name: name, role: 'client' },
+        // Without this the confirmation email points at the project's Site
+        // URL with no handler, so the link never establishes a session.
+        emailRedirectTo: authCallbackUrl('/portal'),
+      },
     })
     if (error) return { error: error.message }
     return {}
