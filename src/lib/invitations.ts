@@ -4,6 +4,7 @@ import {
   PERMISSION_KEYS,
   type PermissionSet,
 } from '@/lib/permissions'
+import { resolveRequestOrigin } from '@/lib/public-url'
 
 /** Server-side cap mirrored by the invite dialog. */
 export const MAX_INVITE_LABEL_LENGTH = 80
@@ -45,28 +46,11 @@ export function inviteExpiresAt(days = 7) {
 /**
  * Resolve the origin invite links should point at.
  *
- * Order: explicit env config → proxy-forwarded host (Vercel/nginx/Cloudflare
- * all set this) → the raw Host header. Getting this wrong produces invite
- * links that 404, so we prefer the operator's explicit value when present.
+ * The host that received the request wins so links created through a custom
+ * domain stay on that domain, even if an old deployment variable still says
+ * localhost. Proxy and malformed-host handling lives in the shared resolver
+ * used by the Supabase auth callback as well.
  */
 export function resolveInviteBaseUrl(request: Request): string {
-  const explicit = (process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || '').trim()
-  if (explicit) {
-    return explicit.startsWith('http') ? explicit.replace(/\/+$/, '') : `https://${explicit.replace(/\/+$/, '')}`
-  }
-
-  const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim()
-  const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim()
-  if (forwardedHost) return `${forwardedProto || 'https'}://${forwardedHost}`
-
-  const host = request.headers.get('host')?.trim()
-  if (host) {
-    const proto = new URL(request.url).protocol.replace(':', '')
-    return `${proto}://${host}`
-  }
-
-  const vercel = process.env.VERCEL_URL?.trim()
-  if (vercel) return `https://${vercel}`
-
-  return 'http://localhost:3000'
+  return resolveRequestOrigin(request)
 }

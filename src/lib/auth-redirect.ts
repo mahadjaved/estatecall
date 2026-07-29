@@ -1,45 +1,51 @@
+import {
+  configuredPublicOrigin,
+  normalizePublicOrigin,
+  resolveRequestOrigin,
+} from '@/lib/public-url'
+
 /**
  * Origin resolution for Supabase auth redirects (email confirmation, magic
  * links, password recovery).
  *
  * Whatever we hand to Supabase as `emailRedirectTo` must be an absolute URL
  * that is also listed in the project's "Redirect URLs" allow-list, otherwise
- * Supabase silently falls back to the Site URL and the link lands somewhere
- * that cannot complete the exchange.
+ * Supabase silently falls back to the Site URL.
  */
 
-/** Browser-side origin for `emailRedirectTo`. */
-export function authCallbackUrl(next = '/admin'): string {
-  const explicit = (process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || '').trim()
-  const origin = explicit
-    ? explicit.startsWith('http')
-      ? explicit.replace(/\/+$/, '')
-      : `https://${explicit.replace(/\/+$/, '')}`
-    : typeof window !== 'undefined'
-      ? window.location.origin
-      : 'http://localhost:3000'
+/** Build the callback URL without hand-concatenating or double-encoding it. */
+export function buildAuthCallbackUrl(origin: string, next = '/admin'): string {
+  const normalizedOrigin = normalizePublicOrigin(origin)
+  if (!normalizedOrigin) throw new Error('A valid public application origin is required')
 
-  return `${origin}/auth/callback?next=${encodeURIComponent(next)}`
+  const callback = new URL('/auth/callback', normalizedOrigin)
+  callback.searchParams.set('next', next)
+  return callback.toString()
 }
 
-/** Server-side origin used when redirecting out of /auth/callback. */
+/**
+ * Browser-side callback for email confirmation.
+ *
+ * The live browser origin is authoritative. In particular, a stale localhost
+ * build variable must never override the custom domain the invitee is using.
+ */
+export function authCallbackUrl(next = '/admin'): string {
+  const origin = typeof window !== 'undefined'
+    ? window.location.origin
+    : configuredPublicOrigin()
+
+  if (!origin) {
+    throw new Error('NEXT_PUBLIC_APP_URL is required when building an auth callback outside the browser')
+  }
+
+  return buildAuthCallbackUrl(origin, next)
+}
+
+/**
+ * Server-side origin used when redirecting out of /auth/callback.
+ * Keeping the redirect on the request origin also keeps the newly issued auth
+ * cookies on the same custom domain.
+ */
 export function resolveAuthBaseUrl(request: Request): string {
-  const explicit = (process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || '').trim()
-  if (explicit) {
-    return explicit.startsWith('http')
-      ? explicit.replace(/\/+$/, '')
-      : `https://${explicit.replace(/\/+$/, '')}`
-  }
-
-  const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim()
-  const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim()
-  if (forwardedHost) return `${forwardedProto || 'https'}://${forwardedHost}`
-
-  const host = request.headers.get('host')?.trim()
-  if (host) {
-    const proto = new URL(request.url).protocol.replace(':', '')
-    return `${proto}://${host}`
-  }
-
-  return 'http://localhost:3000'
+  return resolveRequestOrigin(request)
 }
