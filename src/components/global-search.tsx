@@ -17,7 +17,7 @@ import { permissionForHref } from '@/lib/permissions'
  */
 export function GlobalSearch() {
   const router = useRouter()
-  const { setTheme, resolvedTheme } = useTheme()
+  const { theme, setTheme, resolvedTheme } = useTheme()
   const { can, isOwner } = useBusinessAccess()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -83,13 +83,14 @@ export function GlobalSearch() {
 
       // Theme toggle is a pure client action with no destination route.
       if (item.id === 'toggle-theme') {
-        setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')
+        const current = resolvedTheme ?? theme ?? 'light'
+        setTheme(current === 'dark' ? 'light' : 'dark')
         return
       }
 
       router.push(item.href)
     },
-    [router, setTheme, resolvedTheme]
+    [router, setTheme, resolvedTheme, theme]
   )
 
   const onInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {

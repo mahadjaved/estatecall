@@ -125,29 +125,44 @@ export function getSiteTheme(website?: Website | null): SiteTheme {
       }
 }
 
-/** Injects the Google Fonts stylesheet for the body + paired serif faces. */
+/**
+ * Ensures preconnect + stylesheet tags exist for the body + paired serif faces.
+ * Root layout already loads the common builder fonts; this covers any custom
+ * or late-selected face and keeps public pages working if the root link is
+ * stripped by a host/CSP change.
+ */
 export function useSiteFonts(theme: SiteTheme) {
   useEffect(() => {
+    const ensureLink = (id: string, rel: string, href: string, crossOrigin?: string) => {
+      if (document.getElementById(id)) return
+      const link = document.createElement('link')
+      link.id = id
+      link.rel = rel
+      link.href = href
+      if (crossOrigin) link.crossOrigin = crossOrigin
+      document.head.appendChild(link)
+    }
+
+    ensureLink('gf-preconnect-apis', 'preconnect', 'https://fonts.googleapis.com')
+    ensureLink('gf-preconnect-gstatic', 'preconnect', 'https://fonts.gstatic.com', 'anonymous')
+
     const families = new Set<string>()
     const body = theme.bodyFont
     const serif = theme.serifFont
+    // Google Fonts CSS2 expects spaces as `+` in family names.
+    const familyParam = (name: string) => name.trim().replace(/\s+/g, '+')
+
     families.add(
       body === 'Cormorant Garamond' || body === 'Playfair Display'
-        ? `family=${encodeURIComponent(body)}:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500`
-        : `family=${encodeURIComponent(body)}:wght@300;400;500;600`,
+        ? `family=${familyParam(body)}:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500`
+        : `family=${familyParam(body)}:wght@300;400;500;600;700`,
     )
     if (serif !== body) {
-      families.add(`family=${encodeURIComponent(serif)}:ital,wght@0,400;0,500;0,600;1,400;1,500`)
+      families.add(`family=${familyParam(serif)}:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500`)
     }
     const href = `https://fonts.googleapis.com/css2?${[...families].join('&')}&display=swap`
-    const id = `site-fonts-${body}-${serif}`
-    if (!document.getElementById(id)) {
-      const link = document.createElement('link')
-      link.id = id
-      link.rel = 'stylesheet'
-      link.href = href
-      document.head.appendChild(link)
-    }
+    const id = `site-fonts-${body.replace(/\s+/g, '-')}-${serif.replace(/\s+/g, '-')}`
+    ensureLink(id, 'stylesheet', href)
   }, [theme.bodyFont, theme.serifFont])
 }
 

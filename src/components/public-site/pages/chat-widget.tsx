@@ -248,6 +248,43 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const chrome = getChrome(isPulse, primaryColor, cardBg, textColor)
 
+  // Load the builder-selected face + editorial serif used in chrome headings.
+  useEffect(() => {
+    const body = (font || 'Inter').trim()
+    const serif = 'Cormorant Garamond'
+    const id = `chat-fonts-${body.replace(/\s+/g, '-')}`
+    if (document.getElementById(id)) return
+    if (!document.getElementById('gf-preconnect-apis')) {
+      const a = document.createElement('link')
+      a.id = 'gf-preconnect-apis'
+      a.rel = 'preconnect'
+      a.href = 'https://fonts.googleapis.com'
+      document.head.appendChild(a)
+    }
+    if (!document.getElementById('gf-preconnect-gstatic')) {
+      const b = document.createElement('link')
+      b.id = 'gf-preconnect-gstatic'
+      b.rel = 'preconnect'
+      b.href = 'https://fonts.gstatic.com'
+      b.crossOrigin = 'anonymous'
+      document.head.appendChild(b)
+    }
+    const family = (name: string) => name.replace(/\s+/g, '+')
+    const parts = [
+      body === 'Cormorant Garamond' || body === 'Playfair Display'
+        ? `family=${family(body)}:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500`
+        : `family=${family(body)}:wght@300;400;500;600;700`,
+    ]
+    if (serif !== body) {
+      parts.push(`family=${family(serif)}:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500`)
+    }
+    const link = document.createElement('link')
+    link.id = id
+    link.rel = 'stylesheet'
+    link.href = `https://fonts.googleapis.com/css2?${parts.join('&')}&display=swap`
+    document.head.appendChild(link)
+  }, [font])
+
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages, bookingData, bookingError, bookingSuccess])
   useEffect(() => { setBookingError('') }, [messages])
 

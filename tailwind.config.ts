@@ -10,6 +10,7 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
+        // Inter is loaded from Google Fonts in the root layout stylesheet.
         sans: ["Inter", "system-ui", "sans-serif"],
       },
       colors: {
