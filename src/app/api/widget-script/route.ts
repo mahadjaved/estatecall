@@ -1,12 +1,14 @@
 import { NextResponse } from 'next/server'
+import { getSiteUrl } from '@/lib/site-url'
 
 export async function GET() {
+  const siteUrl = getSiteUrl()
   const script = `
 (function() {
   if (window.__AI_WIDGET_LOADED__) return;
   window.__AI_WIDGET_LOADED__ = true;
 
-  var APP_URL = '${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}';
+  var APP_URL = '${siteUrl}';
   var BUSINESS_ID = '${process.env.NEXT_PUBLIC_DEMO_BUSINESS_ID || ''}';
 
   var container = document.createElement('div');

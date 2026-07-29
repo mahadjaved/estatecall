@@ -38,15 +38,42 @@ messaging is unaffected.
 **Until `add_avatars_bucket.sql` runs**, avatar uploads in Settings → Your
 profile fail with a clear Storage error; name/email editing is unaffected.
 
-## 2. Invite links
+## 2. Invite links and Supabase Auth redirects
 
-Invite URLs resolve their origin from, in order:
+Invite URLs and Supabase email verification redirects now resolve from a
+centralized helper (`src/lib/site-url.ts`) which defaults to
+`https://estatecall-six.vercel.app` in production.
 
-1. `NEXT_PUBLIC_APP_URL` / `NEXT_PUBLIC_SITE_URL`
-2. `X-Forwarded-Host` (set by Vercel, nginx, Cloudflare)
-3. The raw `Host` header
+Priority order:
 
-Setting `NEXT_PUBLIC_APP_URL` explicitly is the reliable option.
+1. `NEXT_PUBLIC_APP_URL` / `NEXT_PUBLIC_SITE_URL` (explicit, recommended)
+2. `X-Forwarded-Host` / `Host` header (Vercel, nginx, Cloudflare)
+3. `VERCEL_PROJECT_PRODUCTION_URL` / `VERCEL_URL`
+4. `https://estatecall-six.vercel.app` (production fallback)
+
+**Fix for localhost verification emails:**
+
+Previously `supabase.auth.signUp()` was called without `emailRedirectTo`,
+so Supabase fell back to its dashboard Site URL (`http://localhost:3000`).
+Now:
+
+- `/join/[token]` passes `emailRedirectTo: https://<site>/auth/callback?next=/join/<token>`
+- `src/app/auth/callback/route.ts` exchanges the code for a session and redirects back to the invite
+- `src/app/auth/confirm/route.ts` handles legacy `token_hash` flows
+- All `localhost:3000` fallbacks now point to `https://estatecall-six.vercel.app`
+
+**Required Vercel + Supabase config:**
+
+1. In Vercel, set `NEXT_PUBLIC_APP_URL=https://estatecall-six.vercel.app`
+2. In Supabase Dashboard → Authentication → URL Configuration:
+   - Site URL: `https://estatecall-six.vercel.app`
+   - Additional Redirect URLs: add
+     `https://estatecall-six.vercel.app/auth/callback`,
+     `https://estatecall-six.vercel.app/auth/confirm`,
+     `https://estatecall-six.vercel.app/join/*`,
+     `https://estatecall-six.vercel.app/admin`
+
+Setting `NEXT_PUBLIC_APP_URL` explicitly is still the most reliable option.
 
 ## 3. Removed routes
 

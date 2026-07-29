@@ -11,8 +11,10 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 
+import { getSiteUrl } from '@/lib/site-url'
+
 export const APP_NAME = 'AI Real Estate Agent'
-export const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
+export const APP_URL = getSiteUrl()
 
 export interface NavLink {
   label: string

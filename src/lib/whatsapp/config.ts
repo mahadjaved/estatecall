@@ -24,14 +24,25 @@ export function envCredentials() {
   }
 }
 
+import { getSiteUrl, PRODUCTION_URL } from '@/lib/site-url'
+
 /** Public base URL of this deployment, used to render the webhook callback URL. */
 export function getAppBaseUrl(requestOrigin?: string | null): string {
   const explicit = process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL
   if (explicit) return explicit.replace(/\/+$/, '')
-  if (requestOrigin) return requestOrigin.replace(/\/+$/, '')
-  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+  if (requestOrigin) {
+    // Avoid returning localhost when running on production — use prod domain instead.
+    if (requestOrigin.includes('localhost') || requestOrigin.includes('127.0.0.1')) {
+      return getSiteUrl()
+    }
+    return requestOrigin.replace(/\/+$/, '')
+  }
+  if (process.env.NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL)
+    return `https://${process.env.NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL}`
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL)
+    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
   if (process.env.VERCEL_URL) return `https://${process.env.VERCEL_URL}`
-  return 'http://localhost:3000'
+  return PRODUCTION_URL
 }
 
 export function getWebhookUrl(requestOrigin?: string | null): string {

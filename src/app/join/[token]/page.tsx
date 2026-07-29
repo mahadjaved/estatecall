@@ -68,6 +68,23 @@ export default function JoinPage() {
     }
   }
 
+  function getBaseUrl() {
+    // Prefer explicit env var, otherwise window origin, otherwise production domain.
+    const envUrl = (process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || '').trim()
+    if (envUrl) {
+      return envUrl.startsWith('http') ? envUrl.replace(/\/+$/, '') : `https://${envUrl.replace(/\/+$/, '')}`
+    }
+    if (typeof window !== 'undefined' && window.location.origin) {
+      const origin = window.location.origin.replace(/\/+$/, '')
+      // Never redirect to localhost from an invite flow — force production domain.
+      if (origin.includes('localhost') || origin.includes('127.0.0.1')) {
+        return 'https://estatecall-six.vercel.app'
+      }
+      return origin
+    }
+    return 'https://estatecall-six.vercel.app'
+  }
+
   async function handleSignup(e: React.FormEvent) {
     e.preventDefault()
     setSignupError(null)
@@ -85,11 +102,18 @@ export default function JoinPage() {
     setSignupLoading(true)
     const supabase = createClient()
 
+    const baseUrl = getBaseUrl()
+    const redirectPath = `/join/${encodeURIComponent(token)}`
+    // Send users through /auth/callback so the session cookie is set server-side,
+    // then redirect back to the invite page.
+    const emailRedirectTo = `${baseUrl}/auth/callback?next=${encodeURIComponent(redirectPath)}`
+
     const { error: authError } = await supabase.auth.signUp({
       email,
       password,
       options: {
         data: { full_name: name },
+        emailRedirectTo,
       },
     })
 
@@ -143,8 +167,12 @@ export default function JoinPage() {
               <CheckCircle2 className="w-6 h-6" style={{ color: 'var(--teal-600)' }} />
             </div>
             <h2 className="text-lg font-semibold mb-2" style={{ color: 'var(--text-1)' }}>Check your email</h2>
-            <p className="text-[13px] mb-4" style={{ color: 'var(--text-3)' }}>
-              We&apos;ve sent a confirmation link to your email address. After confirming, return to this invite link to accept.
+            <p className="text-[13px] mb-4" style={{ color: 'var(--text-3)', lineHeight: 1.6 }}>
+              We&apos;ve sent a confirmation link to <strong>{signupEmail}</strong>. The link will open
+              <br />
+              <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100">https://estatecall-six.vercel.app</span>
+              <br />
+              and automatically return you to this invitation to accept. If you don&apos;t see the email, check spam.
             </p>
             <Link href={`/join/${token}`} className="btn-primary inline-flex" onClick={() => { setSignupSuccess(false); setShowSignup(false) }}>
               Back to invitation

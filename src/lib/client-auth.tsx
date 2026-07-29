@@ -48,12 +48,29 @@ export function ClientAuthProvider({ children }: { children: ReactNode }) {
     return {}
   }
 
+  function getSiteBase(): string {
+    const envUrl = (process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || '').trim()
+    if (envUrl) return envUrl.startsWith('http') ? envUrl.replace(/\/+$/, '') : `https://${envUrl.replace(/\/+$/, '')}`
+    if (typeof window !== 'undefined' && window.location.origin) {
+      const origin = window.location.origin.replace(/\/+$/, '')
+      if (origin.includes('localhost') || origin.includes('127.0.0.1')) {
+        return 'https://estatecall-six.vercel.app'
+      }
+      return origin
+    }
+    return 'https://estatecall-six.vercel.app'
+  }
+
   async function signUp(email: string, password: string, name: string) {
     const supabase = createClient()
+    const base = getSiteBase()
     const { error } = await supabase.auth.signUp({
       email,
       password,
-      options: { data: { full_name: name, role: 'client' } },
+      options: {
+        data: { full_name: name, role: 'client' },
+        emailRedirectTo: `${base}/auth/callback?next=${encodeURIComponent('/admin')}`,
+      },
     })
     if (error) return { error: error.message }
     return {}

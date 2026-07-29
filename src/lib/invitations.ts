@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
+import { getSiteUrlForRequest, PRODUCTION_URL } from './site-url'
 
 /** Roles that can be handed out via an invite link. `owner` is never invitable. */
 export const INVITABLE_ROLES = ['admin', 'agent', 'viewer'] as const
@@ -41,25 +42,14 @@ export function inviteExpiresAt(days = 7) {
  * Order: explicit env config → proxy-forwarded host (Vercel/nginx/Cloudflare
  * all set this) → the raw Host header. Getting this wrong produces invite
  * links that 404, so we prefer the operator's explicit value when present.
+ *
+ * Fixed: previously fell back to http://localhost:3000, which caused
+ * Supabase verification emails to point to localhost. Now defaults to
+ * https://estatecall-six.vercel.app.
  */
 export function resolveInviteBaseUrl(request: Request): string {
-  const explicit = (process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || '').trim()
-  if (explicit) {
-    return explicit.startsWith('http') ? explicit.replace(/\/+$/, '') : `https://${explicit.replace(/\/+$/, '')}`
-  }
-
-  const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim()
-  const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim()
-  if (forwardedHost) return `${forwardedProto || 'https'}://${forwardedHost}`
-
-  const host = request.headers.get('host')?.trim()
-  if (host) {
-    const proto = new URL(request.url).protocol.replace(':', '')
-    return `${proto}://${host}`
-  }
-
-  const vercel = process.env.VERCEL_URL?.trim()
-  if (vercel) return `https://${vercel}`
-
-  return 'http://localhost:3000'
+  return getSiteUrlForRequest(request)
 }
+
+// Re-export for callers that need the production constant directly.
+export { PRODUCTION_URL }
