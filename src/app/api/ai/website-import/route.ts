@@ -68,11 +68,12 @@ export async function GET() {
     title: string | null
     page_type: string | null
     status: string
+    error_message: string | null
   }> = []
   if (latestJob) {
     const { data: pages } = await supabase
       .from('website_import_pages')
-      .select('url, title, page_type, status')
+      .select('url, title, page_type, status, error_message')
       .eq('job_id', (latestJob as { id: string }).id)
       .order('status', { ascending: false })
       .limit(20)

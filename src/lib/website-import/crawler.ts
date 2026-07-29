@@ -295,18 +295,33 @@ async function discoverPagesByCrawling(baseUrl: string, disallowedPaths: string[
  */
 async function processPage(jobId: string, businessId: string, url: string): Promise<'imported' | 'skipped' | 'failed'> {
   const supabase = createServiceClient()
-  if (!supabase) return 'failed'
+  if (!supabase) {
+    console.error('[website-import] Supabase client not configured')
+    return 'failed'
+  }
 
   try {
+    console.log(`[website-import] Processing: ${url}`)
+
     // Fetch the page.
     const result = await fetchPage(url, { timeoutMs: 15_000 })
+    console.log(`[website-import] Fetched ${url}: ${result.body.length} chars, status ${result.status}`)
 
     // Extract content.
-    const extracted = extractContent(result.body)
+    let extracted
+    try {
+      extracted = extractContent(result.body)
+      console.log(`[website-import] Extracted ${url}: ${extracted.wordCount} words, title: ${extracted.title}`)
+    } catch (extractErr) {
+      console.error(`[website-import] Content extraction failed for ${url}:`, extractErr)
+      await markPageFailed(jobId, url, `Content extraction failed: ${extractErr instanceof Error ? extractErr.message : 'Unknown error'}`)
+      return 'failed'
+    }
 
     // Skip pages with insufficient content.
     if (extracted.wordCount < 50) {
-      await markPageSkipped(jobId, url, 'Insufficient content')
+      console.log(`[website-import] Skipping ${url}: insufficient content (${extracted.wordCount} words)`)
+      await markPageSkipped(jobId, url, `Insufficient content (${extracted.wordCount} words)`)
       return 'skipped'
     }
 
@@ -325,6 +340,7 @@ async function processPage(jobId: string, businessId: string, url: string): Prom
       .limit(1)
 
     if (existingPages && existingPages.length > 0) {
+      console.log(`[website-import] Skipping ${url}: duplicate content`)
       await markPageSkipped(jobId, url, 'Duplicate content')
       return 'skipped'
     }
@@ -351,9 +367,11 @@ async function processPage(jobId: string, businessId: string, url: string): Prom
       .eq('job_id', jobId)
       .eq('normalized_url', normalizeUrl(url))
 
+    console.log(`[website-import] Successfully processed ${url}`)
     return 'imported'
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to process page'
+    console.error(`[website-import] Failed to process ${url}:`, err)
     await markPageFailed(jobId, url, message)
     return 'failed'
   }

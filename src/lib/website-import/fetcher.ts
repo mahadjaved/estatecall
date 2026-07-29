@@ -125,14 +125,21 @@ export async function fetchPage(url: string, options: { timeoutMs?: number } = {
 
         const contentType = response.headers.get('content-type') || 'text/html'
 
-        // Only process HTML responses.
-        if (!contentType.includes('text/html') && !contentType.includes('application/xhtml+xml')) {
-          throw new WebsiteImportError(`Non-HTML content type ${contentType} for ${url}`, { code: 'no_content' })
+        // Only process HTML responses (be lenient with charset parameters).
+        const isHtml = contentType.includes('text/html') ||
+                      contentType.includes('application/xhtml+xml') ||
+                      contentType.includes('application/xml') ||
+                      !contentType // If no content type, assume HTML
+
+        if (!isHtml) {
+          console.warn(`[website-import] Skipping non-HTML content type: ${contentType} for ${url}`)
+          throw new WebsiteImportError(`Non-HTML content type: ${contentType}`, { code: 'no_content' })
         }
 
         const body = await response.text()
-        if (!body || body.length < 100) {
-          throw new WebsiteImportError(`Empty or too-short response from ${url}`, { code: 'no_content' })
+        if (!body || body.length < 50) {
+          console.warn(`[website-import] Response too short (${body.length} chars) for ${url}`)
+          throw new WebsiteImportError(`Empty or too-short response (${body.length} chars)`, { code: 'no_content' })
         }
 
         return {

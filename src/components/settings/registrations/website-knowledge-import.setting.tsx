@@ -63,6 +63,7 @@ interface RecentPage {
   title: string | null
   page_type: string | null
   status: string
+  error_message: string | null
 }
 
 export default function WebsiteKnowledgeImportSetting() {
@@ -333,15 +334,22 @@ export default function WebsiteKnowledgeImportSetting() {
               <h4 className="mb-2 text-sm font-medium text-foreground">Recent Pages</h4>
               <div className="max-h-60 space-y-1 overflow-y-auto rounded-lg border bg-muted/20 p-2">
                 {recentPages.slice(0, 15).map((page, i) => (
-                  <div key={i} className="flex items-center gap-2 rounded px-2 py-1.5 text-xs">
-                    <PageStatusIcon status={page.status} />
-                    <span className="min-w-0 flex-1 truncate text-foreground" title={page.url}>
-                      {page.title || page.url}
-                    </span>
-                    {page.page_type && (
-                      <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                        {page.page_type}
+                  <div key={i} className="space-y-1">
+                    <div className="flex items-center gap-2 rounded px-2 py-1.5 text-xs">
+                      <PageStatusIcon status={page.status} />
+                      <span className="min-w-0 flex-1 truncate text-foreground" title={page.url}>
+                        {page.title || page.url}
                       </span>
+                      {page.page_type && (
+                        <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                          {page.page_type}
+                        </span>
+                      )}
+                    </div>
+                    {page.status === 'failed' && page.error_message && (
+                      <div className="ml-5 rounded bg-destructive/10 px-2 py-1 text-[10px] text-destructive">
+                        {page.error_message}
+                      </div>
                     )}
                   </div>
                 ))}
