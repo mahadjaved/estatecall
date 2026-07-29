@@ -12,7 +12,7 @@ import { permissionForHref } from '@/lib/permissions'
 /**
  * Global command palette.
  *
- * Opens with ⌘K / Ctrl+K (or by clicking the top-bar field) and can both
+ * Opens with ⌘K / Ctrl+K (or by clicking the floating header field) and can both
  * navigate and trigger in-page actions — see `src/lib/search/registry.ts`.
  */
 export function GlobalSearch() {
@@ -124,11 +124,11 @@ export function GlobalSearch() {
 
   return (
     <>
-      {/* Top-bar trigger */}
+      {/* Floating search trigger */}
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="group flex items-center gap-2 h-9 w-full max-w-md rounded-lg border bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:border-input"
+        className="group flex items-center gap-2 h-9 w-full max-w-md rounded-lg border bg-background px-3 text-sm text-muted-foreground shadow-soft transition-colors hover:bg-muted hover:border-input"
         aria-label="Open global search"
       >
         <Search className="w-4 h-4 shrink-0" />
