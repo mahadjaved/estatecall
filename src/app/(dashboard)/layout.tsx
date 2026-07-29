@@ -25,9 +25,12 @@ export default async function DashboardLayout({
   return (
     <div className="flex h-screen overflow-hidden bg-background">
       <DashboardSidebar user={user} />
-      <div className="flex-1 flex flex-col overflow-hidden min-w-0">
-        <DashboardHeader />
+      {/* The header is a floating overlay (it renders its pills absolutely
+          positioned above the content), so <main> fills the whole column and
+          scrolls beneath it. */}
+      <div className="relative flex-1 flex flex-col overflow-hidden min-w-0">
         <DashboardMain>{children}</DashboardMain>
+        <DashboardHeader />
       </div>
       <FloatingNotifications />
     </div>
