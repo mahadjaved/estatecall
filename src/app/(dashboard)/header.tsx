@@ -150,10 +150,10 @@ export default function DashboardHeader() {
   const PageIcon = page.icon
 
   return (
-    <header className="pointer-events-none absolute inset-x-0 top-0 z-30">
+    <header className="pointer-events-none absolute inset-x-0 top-0 z-10">
       {/* Scroll backdrop: a progressive wash starting at the very top edge and
           fading out across the whole top bar (fixed inset-x-0 top-0 h-24).
-          Covers the top area of the sidebar as well as the main header area.
+          Renders at z-10 behind both the floating sidebar (z-20) and top elements (z-20).
           The colour comes from `.scroll-fade-top` so it tracks the admin's
           accent in light mode and fades from pure black in dark mode. */}
       <div
@@ -164,7 +164,7 @@ export default function DashboardHeader() {
         )}
       />
 
-      <div className="relative flex items-start gap-3 px-4 pt-3 lg:px-8">
+      <div className="relative z-20 flex items-start gap-3 px-4 pt-3 lg:px-8">
         {/* Page pill — expands on hover/focus to reveal the page's About
             blurb. Fixed width so the search field never shifts around it. */}
         <div className="group pointer-events-auto relative z-10 hidden w-44 shrink-0 md:block" tabIndex={0}>
