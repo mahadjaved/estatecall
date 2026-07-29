@@ -5,7 +5,7 @@
  *
  * Backend gap closed by `src/app/api/crm/custom-fields/route.ts` — the
  * `custom_fields` table already existed (added for the wacrm CRM port)
- * but had no API route and no UI at all (Step 2 audit). Admin-gated:
+ * but had no API route and no UI at all (Step 2 audit). Full Access-gated:
  * the field catalogue is account-wide config, mirroring wacrm's
  * `CustomFieldsSettings` gating.
  */
@@ -14,8 +14,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Loader2, Plus, Shield, SlidersHorizontal, Trash2 } from 'lucide-react'
 
 import { addToast } from '@/lib/toast-store'
-import { useBusinessRole } from '@/hooks/use-business-role'
-import { hasMinRole } from '@/lib/business/access'
+import { useModuleAccess } from '@/hooks/use-business-access'
 import { CATEGORY } from '@/lib/settings-registry'
 import type { SettingRegistration } from '@/lib/settings-registry'
 
@@ -43,8 +42,7 @@ interface CustomField {
 }
 
 export default function CustomFieldsSetting() {
-  const { role, loading: roleLoading } = useBusinessRole()
-  const canEdit = hasMinRole(role, 'admin')
+  const { canEdit, loading: roleLoading } = useModuleAccess('settings')
 
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -117,7 +115,7 @@ export default function CustomFieldsSetting() {
           <SlidersHorizontal className="size-4 text-primary" />
           <h3 className="text-base font-semibold text-foreground">Custom fields</h3>
           <span className="ml-auto inline-flex items-center gap-1 rounded-full border bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-            <Shield className="size-3" /> Admin
+            <Shield className="size-3" /> Full Access
           </span>
         </div>
         <p className="text-sm text-muted-foreground">Only owners and admins can manage custom fields.</p>
@@ -131,7 +129,7 @@ export default function CustomFieldsSetting() {
         <SlidersHorizontal className="size-4 text-primary" />
         <h3 className="text-base font-semibold text-foreground">Custom fields</h3>
         <span className="ml-auto inline-flex items-center gap-1 rounded-full border bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-          <Shield className="size-3" /> Admin
+          <Shield className="size-3" /> Full Access
         </span>
       </div>
       <p className="mb-4 text-sm text-muted-foreground">

@@ -14,11 +14,14 @@
 
 import { NextResponse } from 'next/server'
 import { discoverSettingModules } from '@/lib/settings-registry/discover'
+import { requirePermission, isDenied } from '@/lib/business/require-role'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
+  const auth = await requirePermission('settings', 'view')
+  if (isDenied(auth)) return auth.response
   const specifiers = discoverSettingModules()
   return NextResponse.json({ specifiers })
 }

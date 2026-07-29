@@ -13,7 +13,7 @@
  */
 
 import { NextResponse } from 'next/server'
-import { requireRole, isDenied } from '@/lib/business/require-role'
+import { requirePermission, isDenied } from '@/lib/business/require-role'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 import { validateFlow, hasBlockingIssues } from '@/lib/flows/validate'
 import { FLOW_NODE_TYPES, FLOW_TRIGGER_TYPES, type FlowNodeType } from '@/lib/flows/types'
@@ -66,7 +66,7 @@ function parseNodes(raw: unknown): { nodes: IncomingNode[] } | { error: string }
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
-  const auth = await requireRole('viewer')
+  const auth = await requirePermission('flows', 'view')
   if (isDenied(auth)) return auth.response
 
   const supabase = createServiceClient()
@@ -114,7 +114,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
 
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
-  const auth = await requireRole('agent')
+  const auth = await requirePermission('flows', 'full')
   if (isDenied(auth)) return auth.response
 
   const supabase = createServiceClient()
@@ -235,7 +235,7 @@ export async function DELETE(_request: Request, context: { params: Promise<{ id:
   const { id } = await context.params
   // Deleting takes an audit trail with it, so require admin — one step
   // above the agent role that can edit a flow.
-  const auth = await requireRole('admin')
+  const auth = await requirePermission('flows', 'full')
   if (isDenied(auth)) return auth.response
 
   const supabase = createServiceClient()

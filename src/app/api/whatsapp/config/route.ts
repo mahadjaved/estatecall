@@ -7,8 +7,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { getAuthedBusiness } from '@/lib/whatsapp/auth'
-import { requireRole, isDenied } from '@/lib/business/require-role'
+import { requireAnyPermission, isDenied } from '@/lib/business/require-role'
 import {
   DEFAULT_VERIFY_TOKEN,
   ensureConfigRow,
@@ -25,8 +24,8 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function GET(request: NextRequest) {
-  const auth = await getAuthedBusiness()
-  if (!auth) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+  const auth = await requireAnyPermission(['whatsapp', 'settings'], 'view')
+  if (isDenied(auth)) return auth.response
 
   const webhookUrl = getWebhookUrl(request.nextUrl.origin)
   const config = (await ensureConfigRow(auth.businessId, webhookUrl)) || (await getConfigByBusinessId(auth.businessId))
@@ -48,7 +47,7 @@ interface PatchBody {
 }
 
 export async function PATCH(request: NextRequest) {
-  const auth = await requireRole('admin')
+  const auth = await requireAnyPermission(['whatsapp', 'settings'], 'full')
   if (isDenied(auth)) return auth.response
 
   let body: PatchBody

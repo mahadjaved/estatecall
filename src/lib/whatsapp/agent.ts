@@ -32,6 +32,7 @@ export interface AgentReply {
   handedOff: boolean
   usedTools: string[]
   agentId: string | null
+  listingId: string | null
   error: string | null
 }
 
@@ -179,7 +180,7 @@ export async function generateWhatsAppReply(params: {
   customerPhone: string
   incomingText: string
 }): Promise<AgentReply> {
-  const reply: AgentReply = { text: '', handedOff: false, usedTools: [], agentId: null, error: null }
+  const reply: AgentReply = { text: '', handedOff: false, usedTools: [], agentId: null, listingId: null, error: null }
 
   const aiConfig = await loadAiConfig(params.businessId)
 
@@ -212,6 +213,7 @@ export async function generateWhatsAppReply(params: {
         suggestedAgentId: whatsappDefaultAgentId,
       })
       reply.agentId = resolved.agentId
+      reply.listingId = resolved.activeListing?.id || null
 
       const systemPrompt = buildSystemPrompt({
         businessName: params.businessName,
@@ -279,6 +281,7 @@ export async function generateWhatsAppReply(params: {
       suggestedAgentId: whatsappDefaultAgentId,
     })
     reply.agentId = resolved.agentId
+    reply.listingId = resolved.activeListing?.id || null
 
     // Gemini requires the history to start with a user turn.
     const firstUserIdx = priorTurns.findIndex((m) => m.sender === 'user')

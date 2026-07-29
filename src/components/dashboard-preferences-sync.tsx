@@ -1,0 +1,42 @@
+'use client'
+
+import { useEffect } from 'react'
+import { useTheme } from 'next-themes'
+import { ACCENT_STORAGE_KEY, applyAccentToDocument, parseAccent } from '@/lib/themes'
+
+/** Hydrates user-scoped preferences whenever an authenticated dashboard opens. */
+export function DashboardPreferencesSync() {
+  const { setTheme } = useTheme()
+
+  useEffect(() => {
+    let active = true
+    fetch('/api/account/preferences', { cache: 'no-store' })
+      .then((response) => response.ok ? response.json() : null)
+      .then((json) => {
+        if (!active || !json?.preferences) return
+        const preferences = json.preferences
+        if (preferences.theme) setTheme(preferences.theme)
+        if (preferences.accent) {
+          try { localStorage.setItem(ACCENT_STORAGE_KEY, preferences.accent) } catch {}
+          applyAccentToDocument(parseAccent(preferences.accent))
+          window.dispatchEvent(new CustomEvent('estatecall:accent-preference', { detail: preferences.accent }))
+        }
+        if (typeof preferences.sidebar_collapsed === 'boolean') {
+          try { localStorage.setItem('estatecall_sidebar_collapsed', String(preferences.sidebar_collapsed)) } catch {}
+          window.dispatchEvent(new CustomEvent('estatecall:sidebar-preference', { detail: preferences.sidebar_collapsed }))
+        }
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [setTheme])
+
+  return null
+}
+
+export function saveDashboardPreference(patch: Record<string, unknown>) {
+  void fetch('/api/account/preferences', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  }).catch(() => {})
+}

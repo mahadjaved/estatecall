@@ -17,17 +17,15 @@ import { sendAndRecordText } from './outbound'
 import { createServiceClient } from './supabase'
 import {
   applyDeliveryStatus,
-  disableAutoReply,
   ensureLead,
   incrementAiReplyCount,
   isDuplicateInbound,
-  markConversationPending,
   recordMessage,
   reopenConversation,
-  setBotStatus,
   upsertContactDetailed,
 } from './store'
 import { loadAiConfig } from '@/lib/ai/config'
+import { routeAutomaticTransfer } from '@/lib/whatsapp/routing'
 import { dispatchInboundToFlows, dispatchNewContactToFlows } from '@/lib/flows/engine'
 import type { ParsedInbound } from '@/lib/flows/types'
 import type {
@@ -167,6 +165,7 @@ async function notifyWhatsAppInbound(input: {
   contactId: string
   contactName: string
   preview: string
+  recipientUserId?: string | null
 }) {
   const supabase = createServiceClient()
   if (!supabase) return
@@ -178,6 +177,7 @@ async function notifyWhatsAppInbound(input: {
       title: `WhatsApp · ${input.contactName}`,
       description: preview,
       ref_id: input.contactId,
+      recipient_user_id: input.recipientUserId || null,
       is_read: false,
     })
   } catch (err) {
@@ -256,13 +256,21 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
       contactId: contact.id,
       contactName: profileName || contact.name || customerPhone,
       preview: text,
+      recipientUserId: contact.status === 'closed' ? null : contact.assigned_to,
     })
   }
 
   await ensureLead(config.business_id, customerPhone, profileName)
 
-  // A customer replying to a closed thread reopens it.
-  if (contact.status === 'closed') await reopenConversation(contact.id)
+  // A customer replying to a closed thread starts a fresh AI-owned query.
+  if (contact.status === 'closed') {
+    await reopenConversation(contact.id)
+    contact.status = 'open'
+    contact.assigned_to = null
+    contact.bot_status = 'active'
+    contact.ai_autoreply_disabled = false
+    contact.ai_reply_count = 0
+  }
 
   summary.processed += 1
 
@@ -328,9 +336,14 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
   if (aiConfig) {
     if (!aiConfig.isActive || !aiConfig.autoReplyEnabled) return
     if ((contact.ai_reply_count ?? 0) >= aiConfig.autoReplyMaxPerConversation) {
-      // Cap reached: stop answering and queue the thread for a human once.
-      await markConversationPending(contact.id)
-      await disableAutoReply(contact.id)
+      // Cap reached: stop answering and immediately transfer using the
+      // configured listing rule / fixed / round-robin routing policy.
+      await routeAutomaticTransfer({
+        businessId: config.business_id,
+        contactId: contact.id,
+        incomingText: aiText,
+        summary: `AI reached the ${aiConfig.autoReplyMaxPerConversation}-reply limit. Last customer message: “${text.slice(0, 180)}”`,
+      })
       return
     }
   }
@@ -357,11 +370,15 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
     await incrementAiReplyCount(contact.id)
   } else if (sent.error) summary.errors.push(sent.error)
 
-  // The AI asked for a human — stop auto-replying and queue it for an agent.
+  // The AI asked for a human — stop auto-replying and assign the chat now.
   if (reply.handedOff) {
-    await setBotStatus(contact.id, 'paused')
-    await markConversationPending(contact.id)
-    await disableAutoReply(contact.id)
+    await routeAutomaticTransfer({
+      businessId: config.business_id,
+      contactId: contact.id,
+      incomingText: aiText,
+      listingId: reply.listingId,
+      summary: `AI requested a human handoff. Last customer message: “${text.slice(0, 180)}”`,
+    })
   }
 }
 

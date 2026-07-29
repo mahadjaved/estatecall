@@ -4,16 +4,15 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { getAuthedBusiness } from '@/lib/whatsapp/auth'
-import { requireRole, isDenied } from '@/lib/business/require-role'
+import { requirePermission, isDenied } from '@/lib/business/require-role'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
-  const auth = await getAuthedBusiness()
-  if (!auth) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+  const auth = await requirePermission('whatsapp', 'view')
+  if (isDenied(auth)) return auth.response
 
   const supabase = createServiceClient()
   if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
@@ -29,7 +28,7 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = await requireRole('agent')
+  const auth = await requirePermission('whatsapp', 'full')
   if (isDenied(auth)) return auth.response
 
   let body: { shortcut?: string; body?: string }
@@ -64,7 +63,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const auth = await requireRole('agent')
+  const auth = await requirePermission('whatsapp', 'full')
   if (isDenied(auth)) return auth.response
 
   const id = request.nextUrl.searchParams.get('id')

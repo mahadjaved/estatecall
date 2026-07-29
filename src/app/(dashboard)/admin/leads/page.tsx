@@ -27,6 +27,9 @@ import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
 import { cn } from '@/lib/utils'
 import { SelectMenu } from '@/components/ui/select-menu'
+import { getAccessibleBusiness } from '@/lib/business/access'
+import { useModuleAccess } from '@/hooks/use-business-access'
+import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
 
 const leadSchema = z.object({
   name: z.string().min(1, 'Name is required'),
@@ -46,6 +49,7 @@ interface Lead {
   source: string | null
   status: string
   notes: string | null
+  assigned_to?: string | null
   created_at: string
 }
 
@@ -80,6 +84,7 @@ const statusColors: Record<string, string> = {
 const statuses = ['all', 'new', 'active', 'contacted', 'qualified', 'converted', 'lost']
 
 export default function LeadsPage() {
+  const { canEdit } = useModuleAccess('clients')
   const [leads, setLeads] = useState<Lead[]>([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState('all')
@@ -107,11 +112,7 @@ export default function LeadsPage() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
 
-    const { data: business } = await supabase
-      .from('businesses')
-      .select('id')
-      .eq('user_id', user.id)
-      .single()
+    const business = await getAccessibleBusiness(supabase, user, 'id')
 
     if (!business) {
       setLoading(false)
@@ -142,11 +143,7 @@ export default function LeadsPage() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
 
-    const { data: business } = await supabase
-      .from('businesses')
-      .select('id')
-      .eq('user_id', user.id)
-      .single()
+    const business = await getAccessibleBusiness(supabase, user, 'id')
 
     if (!business) return
 
@@ -188,16 +185,13 @@ export default function LeadsPage() {
   }
 
   const onSubmit = async (data: LeadForm) => {
+    if (!canEdit) return
     setSubmitting(true)
     const supabase = createClient()
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
 
-    const { data: business } = await supabase
-      .from('businesses')
-      .select('id')
-      .eq('user_id', user.id)
-      .single()
+    const business = await getAccessibleBusiness(supabase, user, 'id')
 
     if (!business) return
 
@@ -218,9 +212,23 @@ export default function LeadsPage() {
   }
 
   const updateStatus = async (id: string, status: string) => {
+    if (!canEdit) return
     const supabase = createClient()
     await supabase.from('leads').update({ status }).eq('id', id)
     fetchLeads()
+  }
+
+  const deleteClient = async (lead: Lead) => {
+    if (!canEdit || !window.confirm(`Delete ${lead.name}?`)) return
+    const supabase = createClient()
+    const { error } = await supabase.from('leads').delete().eq('id', lead.id)
+    if (error) {
+      addToast({ title: error.message, type: 'error', variant: 'compact' })
+      return
+    }
+    setLeads((current) => current.filter((item) => item.id !== lead.id))
+    setExpandedId(null)
+    addToast({ title: 'Client deleted', type: 'success', variant: 'compact' })
   }
 
   const openTranscript = (transcript: string) => {
@@ -228,8 +236,8 @@ export default function LeadsPage() {
     setTranscriptOpen(true)
   }
 
-  const filteredLeads = leads.filter(l => 
-    l.name.toLowerCase().includes(search.toLowerCase()) || 
+  const filteredLeads = leads.filter(l =>
+    l.name.toLowerCase().includes(search.toLowerCase()) ||
     l.email?.toLowerCase().includes(search.toLowerCase()) ||
     l.phone?.includes(search)
   )
@@ -241,13 +249,15 @@ export default function LeadsPage() {
           <h1 className="text-3xl font-bold tracking-tight">Clients</h1>
           <p className="text-muted-foreground">Monitor and organize your database of potential clients.</p>
         </div>
-        <button 
-           onClick={() => { reset(); setDialogOpen(true) }} 
-           className="btn-primary h-11 px-6 shadow-sm"
-        >
-          <Plus className="w-5 h-5 mr-2" />
-          Add Client
-        </button>
+        {canEdit ? (
+          <button
+            onClick={() => { reset(); setDialogOpen(true) }}
+            className="btn-primary h-11 px-6 shadow-sm"
+          >
+            <Plus className="w-5 h-5 mr-2" />
+            Add Client
+          </button>
+        ) : null}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
@@ -258,15 +268,15 @@ export default function LeadsPage() {
                   <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Search</label>
                   <div className="relative">
                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                     <input 
-                       className="input-field pl-9 h-9 text-xs" 
-                       placeholder="Name, email, phone..." 
+                     <input
+                       className="input-field pl-9 h-9 text-xs"
+                       placeholder="Name, email, phone..."
                        value={search}
                        onChange={e => setSearch(e.target.value)}
                      />
                   </div>
                </div>
-               
+
                <div className="space-y-2">
                   <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Status Filter</label>
                   <div className="flex flex-col gap-1">
@@ -287,7 +297,7 @@ export default function LeadsPage() {
                </div>
 
                <div className="pt-4 border-t">
-                  <button 
+                  <button
                      onClick={() => setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc')}
                      className="w-full flex items-center justify-between text-[10px] font-bold uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors"
                   >
@@ -313,7 +323,7 @@ export default function LeadsPage() {
               <div className="space-y-3">
                 {filteredLeads.map((lead) => (
                   <div key={lead.id} className="bg-card border rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow">
-                    <div 
+                    <div
                       className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer"
                       onClick={() => toggleExpand(lead.id, lead)}
                     >
@@ -329,7 +339,7 @@ export default function LeadsPage() {
                              </div>
                           </div>
                        </div>
-                       
+
                        <div className="flex items-center gap-4 shrink-0">
                           <div className="text-right hidden sm:block">
                              <span className={cn("text-[10px] font-bold px-2 py-0.5 rounded-full border uppercase tracking-tighter", statusColors[lead.status])}>
@@ -345,7 +355,7 @@ export default function LeadsPage() {
 
                     <AnimatePresence>
                        {expandedId === lead.id && (
-                         <motion.div 
+                         <motion.div
                            initial={{ height: 0, opacity: 0 }}
                            animate={{ height: 'auto', opacity: 1 }}
                            exit={{ height: 0, opacity: 0 }}
@@ -382,7 +392,7 @@ export default function LeadsPage() {
                                              <p className="font-bold">{log.message_count} messages</p>
                                              <p className="text-muted-foreground">{format(new Date(log.created_at), 'MMM d, yyyy')}</p>
                                           </div>
-                                          <button 
+                                          <button
                                             onClick={() => openTranscript(log.transcript || "")}
                                             className="text-primary hover:underline font-bold text-[10px] uppercase"
                                           >
@@ -394,9 +404,17 @@ export default function LeadsPage() {
 
                                   <div className="pt-4 border-t space-y-3">
                                      <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Administrative Actions</label>
-                                     <div className="flex items-center gap-2">
+                                     <div className="flex flex-wrap items-center gap-2">
+                                        <OperationalAssignmentSelect
+                                          type="client"
+                                          permission="clients"
+                                          recordId={lead.id}
+                                          value={lead.assigned_to}
+                                          onAssigned={(assigned_to) => setLeads((current) => current.map((item) => item.id === lead.id ? { ...item, assigned_to } : item))}
+                                        />
                                         <SelectMenu
                                           size="sm"
+                                          disabled={!canEdit}
                                           className="flex-1"
                                           aria-label={`Update status for ${lead.name}`}
                                           value={lead.status}
@@ -405,7 +423,7 @@ export default function LeadsPage() {
                                             .filter((s) => s !== 'all')
                                             .map((s) => ({ value: s, label: s.charAt(0).toUpperCase() + s.slice(1) }))}
                                         />
-                                        <button className="p-2 text-destructive hover:bg-destructive/10 rounded transition-colors" title="Delete Client">
+                                        <button onClick={() => void deleteClient(lead)} disabled={!canEdit} className="p-2 text-destructive hover:bg-destructive/10 rounded transition-colors disabled:opacity-40" title="Delete Client">
                                            <X className="w-4 h-4" />
                                         </button>
                                      </div>
@@ -424,13 +442,13 @@ export default function LeadsPage() {
 
       {/* New Client Modal */}
       <AnimatePresence>
-        {dialogOpen && (
+        {canEdit && dialogOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={() => !submitting && setDialogOpen(false)}>
-             <motion.div 
+             <motion.div
                initial={{ opacity: 0, scale: 0.95 }}
                animate={{ opacity: 1, scale: 1 }}
                exit={{ opacity: 0, scale: 0.95 }}
-               className="bg-card border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden" 
+               className="bg-card border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden"
                onClick={e => e.stopPropagation()}
              >
                 <div className="p-6 border-b bg-muted/20 flex items-center justify-between">
@@ -484,10 +502,10 @@ export default function LeadsPage() {
       <AnimatePresence>
         {transcriptOpen && (
           <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setTranscriptOpen(false)}>
-             <motion.div 
+             <motion.div
                initial={{ opacity: 0, y: 20 }}
                animate={{ opacity: 1, y: 0 }}
-               className="bg-card border rounded-2xl shadow-2xl w-full max-w-2xl max-h-[80vh] flex flex-col overflow-hidden" 
+               className="bg-card border rounded-2xl shadow-2xl w-full max-w-2xl max-h-[80vh] flex flex-col overflow-hidden"
                onClick={e => e.stopPropagation()}
              >
                 <div className="p-4 border-b flex items-center justify-between">

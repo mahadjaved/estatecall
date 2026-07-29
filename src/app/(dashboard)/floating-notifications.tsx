@@ -6,6 +6,7 @@ import { X, CheckCircle2, Info, AlertTriangle, AlertCircle } from 'lucide-react'
 import { subscribeToasts, removeToast, addToast, type Toast } from '@/lib/toast-store'
 import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
+import { getAccessibleBusiness } from '@/lib/business/access'
 
 const typeConfig: Record<string, { icon: React.ElementType; color: string; bg: string; border: string }> = {
   success: { icon: CheckCircle2, color: 'text-emerald-500', bg: 'bg-emerald-500/10', border: 'border-emerald-500/20' },
@@ -42,12 +43,7 @@ export default function FloatingNotifications() {
       if (membership?.business_id) {
         businessId = membership.business_id as string
       } else {
-        const { data: owned } = await supabase
-          .from('businesses')
-          .select('id')
-          .eq('user_id', user.id)
-          .limit(1)
-          .maybeSingle()
+        const owned = await getAccessibleBusiness(supabase, user, 'id')
         businessId = owned?.id ?? null
       }
       if (!businessId) return

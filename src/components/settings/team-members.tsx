@@ -1,86 +1,50 @@
 'use client'
 
-/**
- * Team management (Settings → Team Members).
- *
- * Modelled on wacrm's members tab, adapted to EstateCall's business/role
- * model:
- *   - Roster with inline role editing, removal, and ownership transfer.
- *   - Pending invite links with copy / revoke and live expiry countdown.
- *   - A two-step invite dialog: configure → one-time share link.
- *
- * The plaintext invite token exists only in the create response, so the
- * result step makes it explicit that dismissing loses the link.
- */
-
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
   Check,
   Copy,
   Crown,
-  Eye,
+  KeyRound,
   Loader2,
   Mail,
   MessageCircle,
   Plus,
   RefreshCw,
-  ShieldCheck,
   Trash2,
-  UserCog,
   UserPlus,
   Users,
   X,
 } from 'lucide-react'
+import { PermissionGrid } from '@/components/permission-grid'
+import {
+  EMPTY_PERMISSIONS,
+  FULL_PERMISSIONS,
+  normalizePermissions,
+  PERMISSION_DEFINITIONS,
+  type PermissionSet,
+} from '@/lib/permissions'
 import { addToast } from '@/lib/toast-store'
-import type { BusinessRole } from '@/lib/business/access'
 import { cn } from '@/lib/utils'
-
-type InviteRole = 'admin' | 'agent' | 'viewer'
 
 interface TeamMember {
   user_id: string
   full_name: string
   email: string | null
-  role: BusinessRole
+  role: string
+  permissions: PermissionSet
   joined_at: string
-  last_sign_in_at?: string | null
+  is_active: boolean
   is_self?: boolean
 }
 
 interface Invitation {
   id: string
-  role: InviteRole
+  permissions: PermissionSet
   label: string | null
   created_at: string
   expires_at: string
-}
-
-const ROLE_META: Record<BusinessRole, { label: string; blurb: string; icon: typeof Crown; tone: string }> = {
-  owner: {
-    label: 'Owner',
-    blurb: 'Full control of the workspace, including ownership transfer.',
-    icon: Crown,
-    tone: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30',
-  },
-  admin: {
-    label: 'Admin',
-    blurb: 'Manage the workspace, team, and every module.',
-    icon: ShieldCheck,
-    tone: 'bg-primary/10 text-primary border-primary/30',
-  },
-  agent: {
-    label: 'Agent',
-    blurb: 'Work listings, clients, viewings, and the shared inbox.',
-    icon: UserCog,
-    tone: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30',
-  },
-  viewer: {
-    label: 'Viewer',
-    blurb: 'Read-only access across the dashboard.',
-    icon: Eye,
-    tone: 'bg-muted text-muted-foreground border-border',
-  },
 }
 
 const EXPIRY_OPTIONS = [
@@ -105,45 +69,55 @@ function formatExpiry(iso: string) {
 function initials(member: TeamMember) {
   const source = member.full_name || member.email || '?'
   const parts = source.trim().split(/\s+/).filter(Boolean)
-  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase()
-  return source.charAt(0).toUpperCase()
+  return (parts.length > 1 ? `${parts[0][0]}${parts[1][0]}` : source[0]).toUpperCase()
+}
+
+function permissionSummary(permissions: PermissionSet) {
+  const enabled = PERMISSION_DEFINITIONS.filter((item) => permissions[item.key] !== 'none')
+  const full = enabled.filter((item) => permissions[item.key] === 'full').length
+  return `${enabled.length} page${enabled.length === 1 ? '' : 's'} · ${full} Full Access`
 }
 
 export default function TeamMembersSection({ openInvite = false }: { openInvite?: boolean }) {
   const [members, setMembers] = useState<TeamMember[]>([])
   const [invitations, setInvitations] = useState<Invitation[]>([])
-  const [canManage, setCanManage] = useState(false)
-  const [isOwner, setIsOwner] = useState(false)
   const [currentUserId, setCurrentUserId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [busyMember, setBusyMember] = useState<string | null>(null)
   const [inviteOpen, setInviteOpen] = useState(false)
+  const [permissionTarget, setPermissionTarget] = useState<TeamMember | null>(null)
   const [transferTarget, setTransferTarget] = useState<TeamMember | null>(null)
   const [removeTarget, setRemoveTarget] = useState<TeamMember | null>(null)
 
   const load = useCallback(async () => {
+    setLoading(true)
     try {
-      const membersRes = await fetch('/api/account/members', { cache: 'no-store' })
+      const [membersRes, invitesRes] = await Promise.all([
+        fetch('/api/account/members', { cache: 'no-store' }),
+        fetch('/api/account/invitations', { cache: 'no-store' }),
+      ])
       const membersJson = await membersRes.json().catch(() => ({}))
-      if (!membersRes.ok) throw new Error(membersJson.error || 'Could not load team members')
+      if (!membersRes.ok) throw new Error(membersJson.error || 'Could not load Sales Agents')
+      const inviteJson = invitesRes.ok ? await invitesRes.json().catch(() => ({})) : {}
 
-      setMembers(membersJson.members || [])
-      setCanManage(!!membersJson.can_manage)
-      setIsOwner(!!membersJson.is_owner)
+      setMembers(
+        (membersJson.members || []).map((member: TeamMember) => ({
+          ...member,
+          permissions: member.role === 'owner'
+            ? { ...FULL_PERMISSIONS }
+            : normalizePermissions(member.permissions),
+        }))
+      )
+      setInvitations(
+        (inviteJson.invitations || []).map((invite: Invitation) => ({
+          ...invite,
+          permissions: normalizePermissions(invite.permissions),
+        }))
+      )
       setCurrentUserId(membersJson.current_user_id || null)
-
-      if (membersJson.can_manage) {
-        const invitesRes = await fetch('/api/account/invitations', { cache: 'no-store' })
-        if (invitesRes.ok) {
-          const invitesJson = await invitesRes.json().catch(() => ({}))
-          setInvitations(invitesJson.invitations || [])
-        }
-      } else {
-        setInvitations([])
-      }
-    } catch (err) {
+    } catch (error) {
       addToast({
-        title: err instanceof Error ? err.message : 'Could not load team members',
+        title: error instanceof Error ? error.message : 'Could not load Sales Agents',
         type: 'error',
         variant: 'compact',
       })
@@ -152,553 +126,351 @@ export default function TeamMembersSection({ openInvite = false }: { openInvite?
     }
   }, [])
 
-  useEffect(() => {
-    load()
-  }, [load])
+  useEffect(() => { void load() }, [load])
+  useEffect(() => { if (openInvite) setInviteOpen(true) }, [openInvite])
 
-  // Global search / deep link can request the invite dialog on arrival.
-  useEffect(() => {
-    if (openInvite) setInviteOpen(true)
-  }, [openInvite])
-
-  async function updateRole(member: TeamMember, role: InviteRole) {
-    if (member.role === role) return
-    const previous = members
+  async function savePermissions(member: TeamMember, permissions: PermissionSet) {
     setBusyMember(member.user_id)
-    setMembers((prev) => prev.map((m) => (m.user_id === member.user_id ? { ...m, role } : m)))
-
     try {
-      const res = await fetch(`/api/account/members/${member.user_id}`, {
+      const response = await fetch(`/api/account/members/${member.user_id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role }),
+        body: JSON.stringify({ permissions }),
       })
-      const json = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(json.error || 'Could not update role')
-      addToast({ title: `${member.full_name} is now ${ROLE_META[role].label}`, type: 'success', variant: 'compact' })
-    } catch (err) {
-      setMembers(previous)
-      addToast({
-        title: err instanceof Error ? err.message : 'Could not update role',
-        type: 'error',
-        variant: 'compact',
-      })
+      const json = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(json.error || 'Could not save permissions')
+      setMembers((current) => current.map((item) =>
+        item.user_id === member.user_id ? { ...item, permissions } : item
+      ))
+      setPermissionTarget(null)
+      addToast({ title: `${member.full_name}'s permissions were updated`, type: 'success', variant: 'compact' })
+    } catch (error) {
+      addToast({ title: error instanceof Error ? error.message : 'Could not save permissions', type: 'error', variant: 'compact' })
     } finally {
       setBusyMember(null)
     }
   }
 
   async function confirmRemove() {
+    if (!removeTarget) return
     const member = removeTarget
-    if (!member) return
     setBusyMember(member.user_id)
     try {
-      const res = await fetch(`/api/account/members/${member.user_id}`, { method: 'DELETE' })
-      const json = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(json.error || 'Could not remove member')
-
-      setMembers((prev) => prev.filter((m) => m.user_id !== member.user_id))
-      addToast({ title: `${member.full_name} removed from the workspace`, type: 'success', variant: 'compact' })
+      const response = await fetch(`/api/account/members/${member.user_id}`, { method: 'DELETE' })
+      const json = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(json.error || 'Could not remove Sales Agent')
+      setMembers((current) => current.filter((item) => item.user_id !== member.user_id))
       setRemoveTarget(null)
-
-      // Removing yourself means losing access — bounce to the dashboard root.
-      if (json.left) window.location.href = '/admin'
-    } catch (err) {
-      addToast({
-        title: err instanceof Error ? err.message : 'Could not remove member',
-        type: 'error',
-        variant: 'compact',
-      })
+      addToast({ title: `${member.full_name} was removed`, type: 'success', variant: 'compact' })
+    } catch (error) {
+      addToast({ title: error instanceof Error ? error.message : 'Could not remove Sales Agent', type: 'error', variant: 'compact' })
     } finally {
       setBusyMember(null)
     }
   }
 
   async function confirmTransfer() {
+    if (!transferTarget) return
     const member = transferTarget
-    if (!member) return
     setBusyMember(member.user_id)
     try {
-      const res = await fetch('/api/account/transfer-ownership', {
+      const response = await fetch('/api/account/transfer-ownership', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId: member.user_id }),
       })
-      const json = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(json.error || 'Could not transfer ownership')
-
-      addToast({ title: `${member.full_name} is now the owner`, type: 'success', variant: 'full' })
+      const json = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(json.error || 'Could not transfer ownership')
       setTransferTarget(null)
+      addToast({ title: `${member.full_name} is now the workspace owner`, type: 'success', variant: 'full' })
       await load()
-    } catch (err) {
-      addToast({
-        title: err instanceof Error ? err.message : 'Could not transfer ownership',
-        type: 'error',
-        variant: 'compact',
-      })
+    } catch (error) {
+      addToast({ title: error instanceof Error ? error.message : 'Could not transfer ownership', type: 'error', variant: 'compact' })
     } finally {
       setBusyMember(null)
     }
   }
 
   async function revokeInvite(invite: Invitation) {
-    const previous = invitations
-    setInvitations((prev) => prev.filter((i) => i.id !== invite.id))
-    const res = await fetch(`/api/account/invitations/${invite.id}`, { method: 'DELETE' })
-    if (!res.ok) {
-      setInvitations(previous)
+    const response = await fetch(`/api/account/invitations/${invite.id}`, { method: 'DELETE' })
+    if (!response.ok) {
       addToast({ title: 'Could not revoke invitation', type: 'error', variant: 'compact' })
-    } else {
-      addToast({ title: 'Invitation revoked', type: 'success', variant: 'compact' })
+      return
     }
+    setInvitations((current) => current.filter((item) => item.id !== invite.id))
+    addToast({ title: 'Invitation revoked', type: 'success', variant: 'compact' })
   }
 
   return (
-    <section id="members" className="bg-card border rounded-xl shadow-sm overflow-hidden scroll-mt-24">
-      <div className="p-6 border-b bg-muted/30 flex flex-wrap items-start justify-between gap-4">
+    <section id="members" className="overflow-hidden rounded-xl border bg-card shadow-sm scroll-mt-24">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b bg-muted/30 p-6">
         <div>
           <div className="flex items-center gap-2">
-            <Users className="w-5 h-5 text-primary" />
-            <h2 className="font-semibold text-lg">Team Members</h2>
+            <Users className="h-5 w-5 text-primary" />
+            <h2 className="text-lg font-semibold">Workspace access</h2>
           </div>
-          <p className="text-sm text-muted-foreground mt-1">
-            Invite teammates and control what each of them can do.
+          <p className="mt-1 text-sm text-muted-foreground">
+            Every invite creates a Sales Agent. Access is controlled page by page, not by a preset role.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            onClick={load}
-            className="p-2 rounded-md text-muted-foreground hover:bg-muted transition-colors"
-            title="Refresh"
-          >
-            <RefreshCw className="w-4 h-4" />
+          <button onClick={() => void load()} className="rounded-md p-2 text-muted-foreground hover:bg-muted" title="Refresh">
+            <RefreshCw className="h-4 w-4" />
           </button>
-          {canManage && (
-            <button onClick={() => setInviteOpen(true)} className="btn-primary">
-              <Plus className="w-4 h-4 mr-2" /> Invite Member
-            </button>
-          )}
+          <button onClick={() => setInviteOpen(true)} className="btn-primary">
+            <Plus className="mr-2 h-4 w-4" /> Invite Sales Agent
+          </button>
         </div>
       </div>
 
-      <div className="p-6 space-y-6">
+      <div className="space-y-6 p-6">
         {loading ? (
-          <div className="py-12 flex justify-center">
-            <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-          </div>
+          <div className="flex justify-center py-12"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>
         ) : (
           <>
             <div className="space-y-3">
               {members.map((member) => {
-                const meta = ROLE_META[member.role]
-                const RoleIcon = meta.icon
-                const isSelf = member.user_id === currentUserId
-                const editable = canManage && member.role !== 'owner' && !isSelf
+                const owner = member.role === 'owner'
+                const self = member.user_id === currentUserId
                 const busy = busyMember === member.user_id
-
                 return (
-                  <div
-                    key={member.user_id}
-                    className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-lg border bg-muted/20"
-                  >
-                    <div className="flex items-center gap-4 min-w-0">
-                      <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-sm shrink-0">
+                  <div key={member.user_id} className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-muted/20 p-4">
+                    <div className="flex min-w-0 items-center gap-4">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary">
                         {initials(member)}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold truncate flex items-center gap-2">
+                        <p className="flex items-center gap-2 truncate text-sm font-semibold">
                           {member.full_name}
-                          {isSelf && (
-                            <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground border rounded px-1.5 py-0.5">
-                              You
-                            </span>
-                          )}
+                          {self ? <span className="rounded border px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">You</span> : null}
                         </p>
-                        <p className="text-xs text-muted-foreground truncate">
-                          {member.email || 'Email hidden'} · Joined {formatDate(member.joined_at)}
+                        <p className="truncate text-xs text-muted-foreground">
+                          {member.email || 'No email'} · Joined {formatDate(member.joined_at)}
+                        </p>
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          {owner ? 'Workspace Owner · Full Access to every page' : permissionSummary(member.permissions)}
                         </p>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2">
-                      {editable ? (
-                        <select
-                          className="text-xs bg-background border rounded-md px-2 py-1.5 outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
-                          value={member.role}
-                          disabled={busy}
-                          onChange={(e) => updateRole(member, e.target.value as InviteRole)}
-                        >
-                          <option value="admin">Admin</option>
-                          <option value="agent">Agent</option>
-                          <option value="viewer">Viewer</option>
-                        </select>
-                      ) : (
-                        <span
-                          className={cn(
-                            'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium',
-                            meta.tone
-                          )}
-                          title={meta.blurb}
-                        >
-                          <RoleIcon className="w-3 h-3" />
-                          {meta.label}
+                      {owner ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-300">
+                          <Crown className="h-3 w-3" /> Owner
                         </span>
-                      )}
-
-                      {isOwner && member.role !== 'owner' && (
-                        <button
-                          onClick={() => setTransferTarget(member)}
-                          disabled={busy}
-                          className="p-2 text-muted-foreground hover:text-amber-600 hover:bg-amber-500/10 rounded-md transition-colors disabled:opacity-50"
-                          title="Transfer ownership"
-                        >
-                          <Crown className="w-4 h-4" />
+                      ) : (
+                        <button onClick={() => setPermissionTarget(member)} disabled={busy} className="btn-secondary h-9 text-xs">
+                          <KeyRound className="mr-1.5 h-3.5 w-3.5" /> Permissions
                         </button>
                       )}
-
-                      {(editable || (isSelf && member.role !== 'owner')) && (
-                        <button
-                          onClick={() => setRemoveTarget(member)}
-                          disabled={busy}
-                          className="p-2 text-destructive hover:bg-destructive/10 rounded-md transition-colors disabled:opacity-50"
-                          title={isSelf ? 'Leave workspace' : 'Remove member'}
-                        >
-                          {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                      {!owner ? (
+                        <button onClick={() => setTransferTarget(member)} disabled={busy} className="rounded-md p-2 text-muted-foreground hover:bg-amber-500/10 hover:text-amber-600" title="Transfer ownership">
+                          <Crown className="h-4 w-4" />
                         </button>
-                      )}
+                      ) : null}
+                      {!owner ? (
+                        <button onClick={() => setRemoveTarget(member)} disabled={busy} className="rounded-md p-2 text-destructive hover:bg-destructive/10" title="Remove">
+                          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                        </button>
+                      ) : null}
                     </div>
                   </div>
                 )
               })}
             </div>
 
-            {canManage && (
-              <div className="space-y-3">
-                <h3 className="text-sm font-semibold flex items-center gap-2">
-                  <Mail className="w-4 h-4 text-muted-foreground" />
-                  Pending Invitations
-                  {invitations.length > 0 && (
-                    <span className="text-xs font-normal text-muted-foreground">({invitations.length})</span>
-                  )}
-                </h3>
-
-                {invitations.length === 0 ? (
-                  <p className="text-xs text-muted-foreground border border-dashed rounded-lg p-4 text-center">
-                    No pending invitations. Create one to add a teammate.
-                  </p>
-                ) : (
-                  <div className="grid gap-3">
-                    {invitations.map((invite) => (
-                      <div
-                        key={invite.id}
-                        className="flex items-center justify-between gap-4 p-4 rounded-lg border border-dashed bg-muted/10"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium truncate">{invite.label || 'Invite link'}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {ROLE_META[invite.role].label} · {formatExpiry(invite.expires_at)}
-                          </p>
-                        </div>
-                        <button
-                          onClick={() => revokeInvite(invite)}
-                          className="p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md transition-colors"
-                          title="Revoke invitation"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ))}
+            <div className="space-y-3">
+              <h3 className="flex items-center gap-2 text-sm font-semibold"><Mail className="h-4 w-4 text-muted-foreground" /> Pending invitations</h3>
+              {invitations.length === 0 ? (
+                <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">No pending invitations.</p>
+              ) : invitations.map((invite) => (
+                <div key={invite.id} className="flex items-center justify-between gap-4 rounded-lg border border-dashed p-4">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{invite.label || 'Sales Agent invite'}</p>
+                    <p className="text-xs text-muted-foreground">{permissionSummary(invite.permissions)} · {formatExpiry(invite.expires_at)}</p>
                   </div>
-                )}
-              </div>
-            )}
+                  <button onClick={() => void revokeInvite(invite)} className="rounded-md p-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive" title="Revoke invitation">
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
           </>
         )}
       </div>
 
-      {inviteOpen && (
+      {inviteOpen ? (
         <InviteDialog
           onClose={() => setInviteOpen(false)}
-          onCreated={(invitation) => setInvitations((prev) => [invitation, ...prev])}
+          onCreated={(invite) => setInvitations((current) => [invite, ...current])}
         />
-      )}
-
-      {transferTarget && (
+      ) : null}
+      {permissionTarget ? (
+        <PermissionDialog
+          member={permissionTarget}
+          busy={busyMember === permissionTarget.user_id}
+          onClose={() => setPermissionTarget(null)}
+          onSave={(permissions) => void savePermissions(permissionTarget, permissions)}
+        />
+      ) : null}
+      {transferTarget ? (
         <ConfirmDialog
-          title="Transfer ownership"
-          tone="warning"
+          title="Transfer workspace ownership"
+          body={<p><strong>{transferTarget.full_name}</strong> will become the sole owner. Your account will become a Sales Agent with Full Access.</p>}
           confirmLabel="Transfer ownership"
           busy={busyMember === transferTarget.user_id}
+          tone="warning"
           onCancel={() => setTransferTarget(null)}
-          onConfirm={confirmTransfer}
-          body={
-            <>
-              <p>
-                <strong>{transferTarget.full_name}</strong> will become the workspace owner, and you will be
-                demoted to <strong>Admin</strong>.
-              </p>
-              <p className="mt-2">Only the new owner can transfer ownership back.</p>
-            </>
-          }
+          onConfirm={() => void confirmTransfer()}
         />
-      )}
-
-      {removeTarget && (
+      ) : null}
+      {removeTarget ? (
         <ConfirmDialog
-          title={removeTarget.user_id === currentUserId ? 'Leave workspace' : 'Remove member'}
-          tone="danger"
-          confirmLabel={removeTarget.user_id === currentUserId ? 'Leave workspace' : 'Remove member'}
+          title="Remove Sales Agent"
+          body={<p><strong>{removeTarget.full_name}</strong> will immediately lose dashboard access. Assignment history is retained.</p>}
+          confirmLabel="Remove Sales Agent"
           busy={busyMember === removeTarget.user_id}
+          tone="danger"
           onCancel={() => setRemoveTarget(null)}
-          onConfirm={confirmRemove}
-          body={
-            removeTarget.user_id === currentUserId ? (
-              <p>You will immediately lose access to this workspace. An admin will have to invite you back.</p>
-            ) : (
-              <p>
-                <strong>{removeTarget.full_name}</strong> will immediately lose access. Their past activity is
-                kept.
-              </p>
-            )
-          }
+          onConfirm={() => void confirmRemove()}
         />
-      )}
+      ) : null}
     </section>
   )
 }
 
-/** Two-step invite dialog: configure the link, then share it exactly once. */
-function InviteDialog({
-  onClose,
-  onCreated,
-}: {
-  onClose: () => void
-  onCreated: (invitation: Invitation) => void
-}) {
-  const [role, setRole] = useState<InviteRole>('agent')
+function InviteDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (invite: Invitation) => void }) {
+  const [permissions, setPermissions] = useState<PermissionSet>({ ...EMPTY_PERMISSIONS })
   const [label, setLabel] = useState('')
   const [expiresInDays, setExpiresInDays] = useState(7)
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [inviteUrl, setInviteUrl] = useState('')
+  const [url, setUrl] = useState('')
   const [copied, setCopied] = useState(false)
-
-  const roleBlurb = useMemo(() => ROLE_META[role].blurb, [role])
+  const enabledCount = useMemo(() => Object.values(permissions).filter((access) => access !== 'none').length, [permissions])
 
   async function create() {
     setCreating(true)
     setError(null)
     try {
-      const res = await fetch('/api/account/invitations', {
+      const response = await fetch('/api/account/invitations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role, label: label.trim() || null, expiresInDays }),
+        body: JSON.stringify({ permissions, label: label.trim() || null, expiresInDays }),
       })
-      const json = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(json.error || 'Could not create invitation')
-
-      setInviteUrl(json.url)
-      onCreated(json.invitation)
-      addToast({ title: 'Invite link created', type: 'success', variant: 'compact' })
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create invitation')
+      const json = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(json.error || 'Could not create invitation')
+      setUrl(json.url)
+      onCreated({ ...json.invitation, permissions: normalizePermissions(json.invitation.permissions) })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not create invitation')
     } finally {
       setCreating(false)
     }
   }
 
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(inviteUrl)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      addToast({ title: 'Copy failed — select the link manually', type: 'error', variant: 'compact' })
-    }
+    await navigator.clipboard.writeText(url)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1800)
   }
 
-  const whatsappHref = `https://wa.me/?text=${encodeURIComponent(
-    `You've been invited to join our workspace as ${ROLE_META[role].label}. Accept here: ${inviteUrl}`
-  )}`
+  const whatsappHref = `https://wa.me/?text=${encodeURIComponent(`You've been invited as a Sales Agent. Accept here: ${url}`)}`
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={onClose}>
-      <div
-        className="popover-surface w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="p-6 border-b flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <UserPlus className="w-5 h-5 text-primary" />
-            <h3 className="font-semibold text-lg">{inviteUrl ? 'Share the invite' : 'Invite teammate'}</h3>
+    <ModalShell onClose={onClose} wide={!url} title={url ? 'Share the invite' : 'Invite Sales Agent'} icon={<UserPlus className="h-5 w-5 text-primary" />}>
+      {url ? (
+        <div className="space-y-4 p-6">
+          <div className="flex gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> This link is shown once. Copy it before closing.
           </div>
-          <button onClick={onClose} className="p-1 hover:bg-muted rounded-full">
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex gap-2">
+            <input readOnly value={url} onFocus={(event) => event.currentTarget.select()} className="input-field font-mono text-xs" />
+            <button onClick={() => void copy()} className="btn-primary px-3">{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}</button>
+          </div>
+          <a href={whatsappHref} target="_blank" rel="noreferrer" className="btn-secondary w-full"><MessageCircle className="mr-2 h-4 w-4" /> Share via WhatsApp</a>
+          <button onClick={onClose} className="btn-primary w-full">Done</button>
         </div>
-
-        {inviteUrl ? (
-          <div className="p-6 space-y-4">
-            <div className="flex gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <p>
-                This link is shown once. Only its hash is stored, so if you close this dialog without copying it
-                you will need to revoke and issue a new one.
-              </p>
+      ) : (
+        <>
+          <div className="max-h-[70vh] space-y-5 overflow-y-auto p-6">
+            <div>
+              <h4 className="text-sm font-semibold">Page permissions</h4>
+              <p className="mt-1 text-xs text-muted-foreground">Toggle a page, click its card, then choose View only or Full Access.</p>
             </div>
-
-            <div className="space-y-2">
-              <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Invite URL
-              </label>
-              <div className="flex gap-2">
-                <input
-                  readOnly
-                  value={inviteUrl}
-                  onFocus={(e) => e.currentTarget.select()}
-                  className="input-field text-xs font-mono"
-                />
-                <button onClick={copy} className="btn-primary px-3 shrink-0" title="Copy link">
-                  {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-
-            <a href={whatsappHref} target="_blank" rel="noopener noreferrer" className="btn-secondary w-full">
-              <MessageCircle className="w-4 h-4 mr-2" />
-              Share via WhatsApp
-            </a>
-
-            <button onClick={onClose} className="btn-primary w-full">
-              Done
-            </button>
-          </div>
-        ) : (
-          <>
-            <div className="p-6 space-y-4">
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Role</label>
-                <select
-                  className="input-field"
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as InviteRole)}
-                >
-                  <option value="admin">Admin</option>
-                  <option value="agent">Agent</option>
-                  <option value="viewer">Viewer</option>
-                </select>
-                <p className="text-xs text-muted-foreground">{roleBlurb}</p>
-              </div>
-
+            <PermissionGrid value={permissions} onChange={setPermissions} />
+            <div className="grid gap-4 border-t pt-5 sm:grid-cols-2">
               <div className="space-y-2">
                 <label className="text-sm font-medium">Link expires after</label>
                 <div className="flex gap-2">
                   {EXPIRY_OPTIONS.map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => setExpiresInDays(option.value)}
-                      className={cn(
-                        'flex-1 rounded-md border px-3 py-2 text-xs font-medium transition-colors',
-                        expiresInDays === option.value
-                          ? 'bg-primary text-primary-foreground border-primary'
-                          : 'hover:bg-muted'
-                      )}
-                    >
-                      {option.label}
-                    </button>
+                    <button key={option.value} type="button" onClick={() => setExpiresInDays(option.value)} className={cn('flex-1 rounded-md border px-3 py-2 text-xs font-medium', expiresInDays === option.value && 'border-primary bg-primary text-primary-foreground')}>{option.label}</button>
                   ))}
                 </div>
               </div>
-
               <div className="space-y-2">
-                <label className="text-sm font-medium">
-                  Label <span className="text-muted-foreground font-normal">(optional)</span>
-                </label>
-                <input
-                  className="input-field"
-                  value={label}
-                  maxLength={80}
-                  onChange={(e) => setLabel(e.target.value)}
-                  placeholder="e.g. Sales team — Q3 hires"
-                />
-                <p className="text-xs text-muted-foreground">
-                  Only you see this. It helps identify the link in the pending list.
-                </p>
+                <label className="text-sm font-medium">Label <span className="font-normal text-muted-foreground">(optional)</span></label>
+                <input value={label} onChange={(event) => setLabel(event.target.value)} maxLength={80} className="input-field" placeholder="e.g. John — Sales" />
               </div>
-
-              {error && (
-                <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                  {error}
-                </p>
-              )}
             </div>
-
-            <div className="p-6 border-t flex justify-end gap-3 bg-muted/30">
-              <button onClick={onClose} className="btn-secondary">
-                Cancel
-              </button>
-              <button onClick={create} disabled={creating} className="btn-primary min-w-[150px]">
-                {creating ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Plus className="w-4 h-4 mr-2" />}
-                Create invite
+            {error ? <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p> : null}
+          </div>
+          <div className="flex items-center justify-between gap-3 border-t bg-muted/30 p-5">
+            <span className="text-xs text-muted-foreground">{enabledCount} page{enabledCount === 1 ? '' : 's'} enabled</span>
+            <div className="flex gap-3">
+              <button onClick={onClose} className="btn-secondary">Cancel</button>
+              <button onClick={() => void create()} disabled={creating} className="btn-primary min-w-[150px]">
+                {creating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />} Create invite
               </button>
             </div>
-          </>
-        )}
+          </div>
+        </>
+      )}
+    </ModalShell>
+  )
+}
+
+function PermissionDialog({ member, busy, onClose, onSave }: { member: TeamMember; busy: boolean; onClose: () => void; onSave: (permissions: PermissionSet) => void }) {
+  const [permissions, setPermissions] = useState<PermissionSet>(() => normalizePermissions(member.permissions))
+  return (
+    <ModalShell onClose={onClose} wide title={`Permissions · ${member.full_name}`} icon={<KeyRound className="h-5 w-5 text-primary" />}>
+      <div className="max-h-[70vh] space-y-4 overflow-y-auto p-6">
+        <p className="text-xs text-muted-foreground">Changes apply immediately on the agent’s next request. Untoggled pages disappear from navigation and search.</p>
+        <PermissionGrid value={permissions} onChange={setPermissions} />
+      </div>
+      <div className="flex justify-end gap-3 border-t bg-muted/30 p-5">
+        <button onClick={onClose} className="btn-secondary">Cancel</button>
+        <button onClick={() => onSave(permissions)} disabled={busy} className="btn-primary min-w-[140px]">
+          {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null} Save permissions
+        </button>
+      </div>
+    </ModalShell>
+  )
+}
+
+function ModalShell({ onClose, wide = false, title, icon, children }: { onClose: () => void; wide?: boolean; title: string; icon: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" onClick={onClose}>
+      <div className={cn('popover-surface w-full overflow-hidden', wide ? 'max-w-5xl' : 'max-w-md')} onClick={(event) => event.stopPropagation()}>
+        <div className="flex items-center justify-between border-b p-5">
+          <div className="flex items-center gap-2">{icon}<h3 className="text-lg font-semibold">{title}</h3></div>
+          <button onClick={onClose} className="rounded-full p-1 hover:bg-muted"><X className="h-5 w-5" /></button>
+        </div>
+        {children}
       </div>
     </div>
   )
 }
 
-function ConfirmDialog({
-  title,
-  body,
-  confirmLabel,
-  tone,
-  busy,
-  onCancel,
-  onConfirm,
-}: {
-  title: string
-  body: React.ReactNode
-  confirmLabel: string
-  tone: 'danger' | 'warning'
-  busy: boolean
-  onCancel: () => void
-  onConfirm: () => void
-}) {
+function ConfirmDialog({ title, body, confirmLabel, tone, busy, onCancel, onConfirm }: { title: string; body: React.ReactNode; confirmLabel: string; tone: 'danger' | 'warning'; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={onCancel}>
-      <div
-        className="popover-surface w-full max-w-sm overflow-hidden animate-in zoom-in-95 duration-200"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="p-6 space-y-3">
-          <div
-            className={cn(
-              'w-10 h-10 rounded-lg flex items-center justify-center',
-              tone === 'danger' ? 'bg-destructive/10 text-destructive' : 'bg-amber-500/10 text-amber-600'
-            )}
-          >
-            {tone === 'danger' ? <Trash2 className="w-5 h-5" /> : <Crown className="w-5 h-5" />}
-          </div>
-          <h3 className="font-semibold text-lg">{title}</h3>
-          <div className="text-sm text-muted-foreground leading-relaxed">{body}</div>
-        </div>
-        <div className="p-4 border-t flex justify-end gap-3 bg-muted/30">
-          <button onClick={onCancel} className="btn-secondary">
-            Cancel
-          </button>
-          <button
-            onClick={onConfirm}
-            disabled={busy}
-            className={cn(
-              'btn-primary min-w-[140px]',
-              tone === 'danger' && 'bg-destructive hover:bg-destructive/90 text-destructive-foreground'
-            )}
-          >
-            {busy && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
-            {confirmLabel}
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" onClick={onCancel}>
+      <div className="popover-surface w-full max-w-sm overflow-hidden" onClick={(event) => event.stopPropagation()}>
+        <div className="space-y-3 p-6"><h3 className="text-lg font-semibold">{title}</h3><div className="text-sm leading-relaxed text-muted-foreground">{body}</div></div>
+        <div className="flex justify-end gap-3 border-t bg-muted/30 p-4">
+          <button onClick={onCancel} className="btn-secondary">Cancel</button>
+          <button onClick={onConfirm} disabled={busy} className={cn('btn-primary min-w-[150px]', tone === 'danger' && 'bg-destructive text-destructive-foreground hover:bg-destructive/90')}>
+            {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}{confirmLabel}
           </button>
         </div>
       </div>

@@ -7,8 +7,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { getAuthedBusiness } from '@/lib/whatsapp/auth'
-import { requireRole, isDenied } from '@/lib/business/require-role'
+import { requireAnyPermission, isDenied } from '@/lib/business/require-role'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 
 export const runtime = 'nodejs'
@@ -18,8 +17,8 @@ const DEFAULT_COLOR = '#25D366'
 const HEX = /^#[0-9a-fA-F]{6}$/
 
 export async function GET() {
-  const auth = await getAuthedBusiness()
-  if (!auth) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+  const auth = await requireAnyPermission(['whatsapp', 'clients', 'settings'], 'view')
+  if (isDenied(auth)) return auth.response
 
   const supabase = createServiceClient()
   if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
@@ -35,7 +34,7 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = await requireRole('agent')
+  const auth = await requireAnyPermission(['whatsapp', 'clients', 'settings'], 'full')
   if (isDenied(auth)) return auth.response
 
   let body: { name?: string; color?: string }
@@ -76,7 +75,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const auth = await requireRole('agent')
+  const auth = await requireAnyPermission(['whatsapp', 'clients', 'settings'], 'full')
   if (isDenied(auth)) return auth.response
 
   const id = request.nextUrl.searchParams.get('id')

@@ -31,11 +31,15 @@ import { createClient } from '@/lib/supabase/client'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import type { User as SupabaseUser } from '@supabase/supabase-js'
 import { cn } from '@/lib/utils'
+import { useBusinessAccess } from '@/hooks/use-business-access'
+import type { PermissionKey } from '@/lib/permissions'
+import { saveDashboardPreference } from '@/components/dashboard-preferences-sync'
 
 interface NavLink {
   href: string
   label: string
   icon: React.ElementType
+  permission: PermissionKey
   badge?: number
 }
 
@@ -48,31 +52,31 @@ const getSections = (unreadCount: number): NavSection[] => [
   {
     label: 'Operations',
     links: [
-      { href: '/admin', label: 'Overview', icon: LayoutDashboard },
-      { href: '/admin/listings', label: 'Listings', icon: Building2 },
-      { href: '/admin/appointments', label: 'Viewings', icon: Eye },
-      { href: '/admin/calendar', label: 'Schedule', icon: Calendar },
-      { href: '/admin/leads', label: 'Clients', icon: Users },
-      { href: '/admin/logs', label: 'Logs', icon: ScrollText },
+      { href: '/admin', label: 'Overview', icon: LayoutDashboard, permission: 'overview' },
+      { href: '/admin/listings', label: 'Listings', icon: Building2, permission: 'listings' },
+      { href: '/admin/appointments', label: 'Viewings', icon: Eye, permission: 'viewings' },
+      { href: '/admin/calendar', label: 'Schedule', icon: Calendar, permission: 'schedule' },
+      { href: '/admin/leads', label: 'Clients', icon: Users, permission: 'clients' },
+      { href: '/admin/logs', label: 'Logs', icon: ScrollText, permission: 'logs' },
     ],
   },
   {
     label: 'Tools',
     links: [
-      { href: '/admin/agents', label: 'AI Agent', icon: Bot },
-      { href: '/admin/whatsapp', label: 'WhatsApp', icon: MessageCircle },
-      { href: '/admin/flows', label: 'Flows', icon: Workflow },
-      { href: '/admin/widget', label: 'Widget', icon: Code },
-      { href: '/admin/website', label: 'Website', icon: Globe },
-      { href: '/admin/tickets', label: 'Tickets', icon: MessageSquare },
+      { href: '/admin/agents', label: 'AI Agent', icon: Bot, permission: 'ai_agent' },
+      { href: '/admin/whatsapp', label: 'WhatsApp', icon: MessageCircle, permission: 'whatsapp' },
+      { href: '/admin/flows', label: 'Flows', icon: Workflow, permission: 'flows' },
+      { href: '/admin/widget', label: 'Widget', icon: Code, permission: 'widget' },
+      { href: '/admin/website', label: 'Website', icon: Globe, permission: 'website' },
+      { href: '/admin/tickets', label: 'Tickets', icon: MessageSquare, permission: 'tickets' },
     ],
   },
   {
-    label: 'Settings',
+    label: 'Administration',
     links: [
-      { href: '/admin/notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
-      { href: '/admin/team', label: 'Team', icon: UsersRound },
-      { href: '/admin/settings', label: 'Settings', icon: Settings },
+      { href: '/admin/notifications', label: 'Notifications', icon: Bell, badge: unreadCount, permission: 'notifications' },
+      { href: '/admin/sales-agents', label: 'Sales Agents', icon: UsersRound, permission: 'sales_agents' },
+      { href: '/admin/settings', label: 'Settings', icon: Settings, permission: 'settings' },
     ],
   },
 ]
@@ -84,6 +88,7 @@ interface DashboardSidebarProps {
 export default function DashboardSidebar({ user }: DashboardSidebarProps) {
   const pathname = usePathname()
   const router = useRouter()
+  const { can } = useBusinessAccess()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
@@ -97,11 +102,19 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
   useEffect(() => {
     const saved = localStorage.getItem('estatecall_sidebar_collapsed')
     if (saved === 'true') setCollapsed(true)
+    const sync = (event: Event) => setCollapsed(Boolean((event as CustomEvent<boolean>).detail))
+    window.addEventListener('estatecall:sidebar-preference', sync)
+    return () => window.removeEventListener('estatecall:sidebar-preference', sync)
   }, [])
 
   useEffect(() => {
     localStorage.setItem('estatecall_sidebar_collapsed', String(collapsed))
   }, [collapsed])
+
+  const setSidebarCollapsed = (next: boolean) => {
+    setCollapsed(next)
+    saveDashboardPreference({ sidebar_collapsed: next })
+  }
 
   const fetchBusinessData = useCallback(async () => {
     try {
@@ -110,7 +123,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
       if (authError || !u) return
       const business = await getAccessibleBusiness(supabase, u, 'id, name, slug, brand_name')
       if (business) {
-        setBrandName((business as any).brand_name || '')
+        setBrandName(business.brand_name || '')
         const { count } = await supabase
           .from('notifications')
           .select('*', { count: 'exact', head: true })
@@ -153,6 +166,8 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
 
   const displayName = brandName || 'Dashboard'
   const sections = getSections(unreadCount)
+    .map((section) => ({ ...section, links: section.links.filter((link) => can(link.permission)) }))
+    .filter((section) => section.links.length > 0)
   const sidebarWidth = collapsed ? 'w-20' : 'w-64'
 
   const sidebarContent = (
@@ -242,7 +257,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
       <div className={cn("mt-3 py-4 border-t space-y-2", collapsed ? "px-2" : "px-4")}>
         {!collapsed && (
           <button
-            onClick={() => setCollapsed(true)}
+            onClick={() => setSidebarCollapsed(true)}
             className="w-full flex items-center gap-3 px-3 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-all"
           >
             <ChevronLeft className="w-4 h-4" />
@@ -251,7 +266,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
         )}
         {collapsed && (
            <button
-             onClick={() => setCollapsed(false)}
+             onClick={() => setSidebarCollapsed(false)}
              className="w-10 h-10 mx-auto flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-all"
              title="Expand sidebar"
            >

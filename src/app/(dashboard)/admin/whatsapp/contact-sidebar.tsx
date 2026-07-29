@@ -19,13 +19,14 @@ import type { Conversation, ContactNote, LeadRef, Tag } from './types'
 
 interface Props {
   conversation: Conversation
+  readOnly?: boolean
   onClose: () => void
   onUpdated: (patch: Partial<Conversation>) => void
 }
 
 const SWATCHES = ['#25D366', '#2563eb', '#f59e0b', '#ef4444', '#8b5cf6', '#0891b2', '#65a30d', '#db2777']
 
-export default function ContactSidebar({ conversation, onClose, onUpdated }: Props) {
+export default function ContactSidebar({ conversation, readOnly = false, onClose, onUpdated }: Props) {
   const [loading, setLoading] = useState(true)
   const [tags, setTags] = useState<Tag[]>([])
   const [allTags, setAllTags] = useState<Tag[]>([])
@@ -182,7 +183,7 @@ export default function ContactSidebar({ conversation, onClose, onUpdated }: Pro
             <Loader2 className="w-5 h-5 animate-spin" style={{ color: WA.icon }} />
           </div>
         ) : (
-          <>
+          <fieldset disabled={readOnly} className="contents">
             {/* Identity */}
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
               <Avatar name={conversation.name} phone={conversation.phone_number} size={72} />
@@ -434,7 +435,7 @@ export default function ContactSidebar({ conversation, onClose, onUpdated }: Pro
                 )}
               </div>
             </Section>
-          </>
+          </fieldset>
         )}
       </div>
     </div>

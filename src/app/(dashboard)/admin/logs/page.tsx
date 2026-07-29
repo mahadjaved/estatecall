@@ -20,6 +20,7 @@ import {
 import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
 import { cn } from '@/lib/utils'
+import { getAccessibleBusiness } from '@/lib/business/access'
 
 interface ChatLog {
   id: string
@@ -52,11 +53,7 @@ export default function LogsPage() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
 
-    const { data: business } = await supabase
-      .from('businesses')
-      .select('id')
-      .eq('user_id', user.id)
-      .single()
+    const business = await getAccessibleBusiness(supabase, user, 'id')
 
     if (!business) return
 

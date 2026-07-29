@@ -97,6 +97,11 @@ export interface StoredContact {
   lead_id: string | null
   status: ConversationStatus
   assigned_to: string | null
+  assigned_at: string | null
+  assignment_source: string | null
+  assignment_listing_id: string | null
+  closed_at: string | null
+  ai_handoff_summary: string | null
   bot_status: 'active' | 'paused'
   ai_reply_count: number
   ai_autoreply_disabled: boolean

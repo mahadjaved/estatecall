@@ -6,8 +6,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { getAuthedBusiness } from '@/lib/whatsapp/auth'
-import { requireRole, isDenied } from '@/lib/business/require-role'
+import { requirePermission, isDenied } from '@/lib/business/require-role'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 
 export const runtime = 'nodejs'
@@ -16,8 +15,8 @@ export const dynamic = 'force-dynamic'
 const STATUSES = ['open', 'pending', 'closed']
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await getAuthedBusiness()
-  if (!auth) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+  const auth = await requirePermission('whatsapp', 'view')
+  if (isDenied(auth)) return auth.response
 
   const { id } = await params
   const supabase = createServiceClient()
@@ -30,7 +29,9 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     .eq('business_id', auth.businessId)
     .maybeSingle()
 
-  if (!contact) return NextResponse.json({ error: 'Contact not found' }, { status: 404 })
+  if (!contact || (!auth.isOwner && (contact as { assigned_to?: string | null }).assigned_to !== auth.userId)) {
+    return NextResponse.json({ error: 'Contact not found' }, { status: 404 })
+  }
 
   const [tagsRes, notesRes, leadRes] = await Promise.all([
     supabase.from('contact_tags').select('tag_id, tags(id, name, color)').eq('contact_id', id),
@@ -62,7 +63,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 }
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireRole('agent')
+  const auth = await requirePermission('whatsapp', 'full')
   if (isDenied(auth)) return auth.response
 
   const { id } = await params
@@ -85,7 +86,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   if (body.name !== undefined) updates.name = body.name?.trim() || null
   if (body.email !== undefined) updates.email = body.email?.trim() || null
   if (body.company !== undefined) updates.company = body.company?.trim() || null
-  if (body.assigned_to !== undefined) updates.assigned_to = body.assigned_to || null
+  if (body.assigned_to !== undefined) {
+    if (!auth.isOwner) return NextResponse.json({ error: 'Only the owner can transfer chats' }, { status: 403 })
+    updates.assigned_to = body.assigned_to || null
+  }
   if (body.bot_status !== undefined) {
     if (!['active', 'paused'].includes(body.bot_status)) {
       return NextResponse.json({ error: 'Invalid bot_status' }, { status: 400 })
@@ -97,6 +101,12 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       return NextResponse.json({ error: `status must be one of ${STATUSES.join(', ')}` }, { status: 400 })
     }
     updates.status = body.status
+    if (body.status === 'closed') {
+      updates.closed_at = new Date().toISOString()
+      updates.bot_status = 'paused'
+    } else if (body.status === 'open') {
+      updates.closed_at = null
+    }
   }
 
   if (Object.keys(updates).length === 0) {
@@ -105,6 +115,17 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
   const supabase = createServiceClient()
   if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
+
+  if (!auth.isOwner) {
+    const { data: assigned } = await supabase
+      .from('contacts')
+      .select('id')
+      .eq('id', id)
+      .eq('business_id', auth.businessId)
+      .eq('assigned_to', auth.userId)
+      .maybeSingle()
+    if (!assigned) return NextResponse.json({ error: 'Contact not found' }, { status: 404 })
+  }
 
   const { data, error } = await supabase
     .from('contacts')
@@ -115,6 +136,14 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     .single()
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+
+  if (body.status === 'closed') {
+    await supabase
+      .from('chat_assignments')
+      .update({ closed_at: updates.closed_at })
+      .eq('contact_id', id)
+      .is('closed_at', null)
+  }
 
   // Keep the linked lead in sync so Leads and Contacts stay one record.
   const leadId = (data as { lead_id: string | null }).lead_id

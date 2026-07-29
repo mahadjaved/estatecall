@@ -10,7 +10,7 @@
  */
 
 import { NextResponse } from 'next/server'
-import { requireRole, isDenied } from '@/lib/business/require-role'
+import { requirePermission, isDenied } from '@/lib/business/require-role'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 import { getTemplate } from '@/lib/flows/templates'
 import { validateFlow, hasBlockingIssues } from '@/lib/flows/validate'
@@ -20,7 +20,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
-  const auth = await requireRole('viewer')
+  const auth = await requirePermission('flows', 'view')
   if (isDenied(auth)) return auth.response
 
   const supabase = createServiceClient()
@@ -56,7 +56,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const auth = await requireRole('agent')
+  const auth = await requirePermission('flows', 'full')
   if (isDenied(auth)) return auth.response
 
   const supabase = createServiceClient()

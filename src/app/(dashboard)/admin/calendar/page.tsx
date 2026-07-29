@@ -8,6 +8,8 @@ import Link from 'next/link'
 import { cn } from '@/lib/utils'
 import { addToast } from '@/lib/toast-store'
 import { useDeepLinkAction } from '@/hooks/use-deep-link-action'
+import { getAccessibleBusiness } from '@/lib/business/access'
+import { useModuleAccess } from '@/hooks/use-business-access'
 
 interface Appointment {
   id: string
@@ -42,6 +44,7 @@ interface CalendarDay {
 }
 
 export default function CalendarPage() {
+  const { canEdit } = useModuleAccess('schedule')
   const [currentDate, setCurrentDate] = useState(new Date())
   const [selectedDate, setSelectedDate] = useState(new Date())
   const [appointments, setAppointments] = useState<Appointment[]>([])
@@ -56,11 +59,7 @@ export default function CalendarPage() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
 
-      const { data: business } = await supabase
-        .from('businesses')
-        .select('id')
-        .eq('user_id', user.id)
-        .single()
+      const business = await getAccessibleBusiness(supabase, user, 'id')
 
       if (!business) return
       setBusinessId(business.id)
@@ -104,7 +103,7 @@ export default function CalendarPage() {
 
   // Global search: "Book a viewing" and "View upcoming appointments".
   useDeepLinkAction({
-    new: () => setBookOpen(true),
+    new: () => { if (canEdit) setBookOpen(true) },
     upcoming: () => document.getElementById('upcoming')?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
   })
 
@@ -219,10 +218,12 @@ export default function CalendarPage() {
           <h1 className="text-3xl font-bold tracking-tight">Schedule</h1>
           <p className="text-muted-foreground">Coordinate viewings and appointments.</p>
         </div>
-        <button onClick={() => setBookOpen(true)} className="btn-primary h-11 px-6 shadow-sm">
-          <Plus className="w-5 h-5 mr-2" />
-          Book Viewing
-        </button>
+        {canEdit ? (
+          <button onClick={() => setBookOpen(true)} className="btn-primary h-11 px-6 shadow-sm">
+            <Plus className="w-5 h-5 mr-2" />
+            Book Viewing
+          </button>
+        ) : null}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
@@ -404,7 +405,7 @@ export default function CalendarPage() {
         </div>
       </div>
 
-      {bookOpen && (
+      {canEdit && bookOpen && (
         <BookViewingDialog
           businessId={businessId}
           defaultDate={selectedDate}
@@ -473,11 +474,7 @@ function BookViewingDialog({
       if (!targetBusinessId) {
         const { data: { user } } = await supabase.auth.getUser()
         if (!user) throw new Error('You are signed out.')
-        const { data: business } = await supabase
-          .from('businesses')
-          .select('id')
-          .eq('user_id', user.id)
-          .single()
+        const business = await getAccessibleBusiness(supabase, user, 'id')
         targetBusinessId = business?.id ?? null
       }
       if (!targetBusinessId) throw new Error('No business found for this account.')

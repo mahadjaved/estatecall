@@ -73,6 +73,8 @@ export interface Listing {
   photos: string[]
   features: string[]
   agent_id: string | null
+  created_by?: string | null
+  assigned_to?: string | null
   is_active: boolean
   is_visible_to_ai: boolean
   is_featured: boolean

@@ -11,8 +11,7 @@ import { useEffect, useState } from 'react'
 import { Sparkles, Loader2 } from 'lucide-react'
 
 import { addToast } from '@/lib/toast-store'
-import { useBusinessRole } from '@/hooks/use-business-role'
-import { hasMinRole } from '@/lib/business/access'
+import { useModuleAccess } from '@/hooks/use-business-access'
 import { useBrandName, invalidateBrandName } from '@/hooks/use-brand-name'
 import type { SettingCategory, SettingRegistration } from '@/lib/settings-registry'
 
@@ -31,8 +30,7 @@ export const setting: SettingRegistration = {
 }
 
 export default function BrandNameSetting() {
-  const { role } = useBusinessRole()
-  const canEdit = hasMinRole(role, 'admin')
+  const { canEdit } = useModuleAccess('settings')
   const { brandName, loading } = useBrandName()
 
   const [value, setValue] = useState(brandName)

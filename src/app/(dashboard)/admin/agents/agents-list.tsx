@@ -20,6 +20,7 @@ import {
 import { addToast } from '@/lib/toast-store'
 import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
+import { getAccessibleBusiness } from '@/lib/business/access'
 
 const agentSchema = z.object({
   name: z.string().min(1, 'Agent name is required'),
@@ -74,11 +75,7 @@ export default function AgentsList() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
 
-    const { data: business } = await supabase
-      .from('businesses')
-      .select('id')
-      .eq('user_id', user.id)
-      .single()
+    const business = await getAccessibleBusiness(supabase, user, 'id')
 
     if (!business) {
       setLoading(false)
@@ -144,11 +141,7 @@ export default function AgentsList() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) { setError('Not authenticated'); setSubmitting(false); return }
 
-      const { data: business } = await supabase
-        .from('businesses')
-        .select('id')
-        .eq('user_id', user.id)
-        .single()
+      const business = await getAccessibleBusiness(supabase, user, 'id')
 
       if (!business) { setError('No business found. Complete setup first.'); setSubmitting(false); return }
 
@@ -532,7 +525,7 @@ export default function AgentsList() {
                                 const supabase = createClient()
                                 const { data: { user } } = await supabase.auth.getUser()
                                 if (!user) return
-                                const { data: business } = await supabase.from('businesses').select('id').eq('user_id', user.id).single()
+                                const business = await getAccessibleBusiness(supabase, user, 'id')
                                 if (!business) return
 
                                 const res = await supabase.from('ai_knowledge_documents').insert({
