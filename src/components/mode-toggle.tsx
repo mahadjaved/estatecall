@@ -16,7 +16,7 @@ export function ModeToggle() {
 
   return (
     <button
-      onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+      onClick={toggle}
       className="relative inline-flex items-center justify-center rounded-lg w-9 h-9 border border-input bg-background shadow-soft hover:bg-accent hover:text-accent-foreground transition-colors"
       title="Toggle theme"
     >
