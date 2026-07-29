@@ -35,10 +35,13 @@ export default function JoinPage() {
   const [signupLoading, setSignupLoading] = useState(false)
   const [signupError, setSignupError] = useState<string | null>(null)
   const [signupSuccess, setSignupSuccess] = useState(false)
+  const [resendLoading, setResendLoading] = useState(false)
+  const [resendSuccess, setResendSuccess] = useState(false)
 
   const load = useCallback(async () => {
     setPeek(null)
     setUserId(undefined)
+    setResendSuccess(false)
     try {
       const [peekRes, authRes] = await Promise.all([
         fetch(`/api/invitations/${encodeURIComponent(token)}/peek`, { cache: 'no-store' }),
@@ -113,6 +116,30 @@ export default function JoinPage() {
     setSignupLoading(false)
   }
 
+  async function handleResend() {
+    setResendLoading(true)
+    setSignupError(null)
+    const supabase = createClient()
+    if (!supabase) {
+      setSignupError('Authentication is not configured.')
+      setResendLoading(false)
+      return
+    }
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: signupEmail,
+      options: {
+        emailRedirectTo: authCallbackUrl(`/join/${encodeURIComponent(token)}`),
+      },
+    })
+    if (error) {
+      setSignupError(error.message)
+    } else {
+      setResendSuccess(true)
+    }
+    setResendLoading(false)
+  }
+
   if (!peek || userId === undefined) {
     return (
       <Shell>
@@ -156,9 +183,26 @@ export default function JoinPage() {
             <p className="text-[13px] mb-4" style={{ color: 'var(--text-3)' }}>
               We&apos;ve sent a confirmation link to your email address. After confirming, return to this invite link to accept.
             </p>
-            <Link href={`/join/${token}`} className="btn-primary inline-flex" onClick={() => { setSignupSuccess(false); setShowSignup(false) }}>
-              Back to invitation
-            </Link>
+            
+            {signupError && (
+              <div className="mb-4 p-3 rounded-lg text-[13px] bg-red-50 text-red-700 border border-red-200">
+                {signupError}
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2">
+              <button
+                onClick={handleResend}
+                disabled={resendLoading || resendSuccess}
+                className="text-[13px] font-medium transition-colors hover:text-teal-700 disabled:opacity-50"
+                style={{ color: 'var(--teal-600)' }}
+              >
+                {resendLoading ? 'Sending…' : resendSuccess ? 'New link sent!' : 'Didn\'t get an email? Resend'}
+              </button>
+              <Link href={`/join/${token}`} className="btn-primary inline-flex justify-center" onClick={() => { setSignupSuccess(false); setShowSignup(false) }}>
+                Back to invitation
+              </Link>
+            </div>
           </div>
         </Shell>
       )

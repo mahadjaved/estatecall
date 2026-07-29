@@ -6,6 +6,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { ArrowRight, LockKeyhole, Mail } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { authCallbackUrl } from '@/lib/auth-redirect'
 import { loginSchema, type LoginFormData } from '@/validations'
 
 export default function LoginPage() {
@@ -21,22 +22,63 @@ function LoginForm() {
   const searchParams = useSearchParams()
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const { register, handleSubmit, formState: { errors } } = useForm<LoginFormData>({ resolver: zodResolver(loginSchema) })
+  const [unverified, setUnverified] = useState(false)
+  const [resending, setResending] = useState(false)
+  const [resent, setResent] = useState(false)
+  const { register, handleSubmit, getValues, formState: { errors } } = useForm<LoginFormData>({ resolver: zodResolver(loginSchema) })
 
   // Surface failures bounced back from /auth/callback (expired or already-used
   // verification links) instead of dropping the user on a silent login form.
   useEffect(() => {
+    if (searchParams.get('unverified') === 'true') {
+      setUnverified(true)
+    }
     const callbackError = searchParams.get('error')
     if (callbackError) setError(decodeURIComponent(callbackError))
   }, [searchParams])
 
   async function onSubmit(data: LoginFormData) {
-    setLoading(true); setError(null)
+    setLoading(true); setError(null); setUnverified(false); setResent(false)
     const supabase = createClient()
     if (!supabase) { setError('Authentication is not configured. Please contact support.'); setLoading(false); return }
-    const { error: authError } = await supabase.auth.signInWithPassword({ email: data.email, password: data.password })
-    if (authError) { setError(authError.message); setLoading(false); return }
+    const { data: { user }, error: authError } = await supabase.auth.signInWithPassword({ email: data.email, password: data.password })
+    
+    if (authError) {
+      setError(authError.message)
+      setLoading(false)
+      return
+    }
+
+    if (user && !user.email_confirmed_at) {
+      setUnverified(true)
+      setLoading(false)
+      // Sign out so they don't have a partial session that lets them past
+      // middleware but shows empty dashboards.
+      await supabase.auth.signOut()
+      return
+    }
+
     router.push('/admin'); router.refresh()
+  }
+
+  async function onResend() {
+    setResending(true); setError(null)
+    const supabase = createClient()
+    if (!supabase) return
+    const email = getValues('email')
+    const { error: resendError } = await supabase.auth.resend({
+      type: 'signup',
+      email,
+      options: {
+        emailRedirectTo: authCallbackUrl('/admin'),
+      },
+    })
+    if (resendError) {
+      setError(resendError.message)
+    } else {
+      setResent(true)
+    }
+    setResending(false)
   }
 
   return (
@@ -44,7 +86,24 @@ function LoginForm() {
       <p className="text-sm font-medium text-teal-700">Welcome back</p>
       <h2 className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">Sign in to your dashboard</h2>
       <p className="mt-3 text-sm leading-6 text-slate-500">Manage the day-to-day details that keep your business running smoothly.</p>
+      
       {error && <div role="alert" className="mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+      
+      {unverified && (
+        <div role="alert" className="mt-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <p className="font-semibold">Verify your email</p>
+          <p className="mt-1">You need to confirm your email address before you can sign in.</p>
+          <button
+            type="button"
+            onClick={onResend}
+            disabled={resending || resent}
+            className="mt-3 font-semibold text-amber-900 underline underline-offset-2 hover:no-underline disabled:opacity-50"
+          >
+            {resending ? 'Sending…' : resent ? 'Verification email sent!' : 'Resend verification email'}
+          </button>
+        </div>
+      )}
+
       <form onSubmit={handleSubmit(onSubmit)} className="mt-8 space-y-5">
         <div>
           <label className="mb-2 block text-sm font-medium text-slate-700">Email address</label>

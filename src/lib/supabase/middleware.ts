@@ -46,6 +46,16 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser()
 
+  const isUnverified = user && !user.email_confirmed_at
+  const isAdminRoute = request.nextUrl.pathname.startsWith('/admin')
+
+  if (isUnverified && isAdminRoute) {
+    const url = request.nextUrl.clone()
+    url.pathname = '/login'
+    url.searchParams.set('unverified', 'true')
+    return NextResponse.redirect(url)
+  }
+
   if (
     !user &&
     !request.nextUrl.pathname.startsWith('/login') &&
