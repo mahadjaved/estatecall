@@ -6,6 +6,8 @@ import { useTheme } from 'next-themes'
 import { Search, CornerDownLeft, ArrowUp, ArrowDown } from 'lucide-react'
 import { searchCommands, type CommandItem } from '@/lib/search/registry'
 import { cn } from '@/lib/utils'
+import { useBusinessAccess } from '@/hooks/use-business-access'
+import { permissionForHref } from '@/lib/permissions'
 
 /**
  * Global command palette.
@@ -16,13 +18,25 @@ import { cn } from '@/lib/utils'
 export function GlobalSearch() {
   const router = useRouter()
   const { setTheme, resolvedTheme } = useTheme()
+  const { can, isOwner } = useBusinessAccess()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [highlighted, setHighlighted] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
 
-  const results = useMemo(() => searchCommands(query), [query])
+  const results = useMemo(
+    () =>
+      searchCommands(query, 30)
+        .filter((item) => {
+          if ((item.id === 'invite-member' || item.id === 'team-members') && !isOwner) return false
+          const permission = permissionForHref(item.href)
+          if (!permission) return true
+          return can(permission, item.kind === 'action' ? 'full' : 'view')
+        })
+        .slice(0, 8),
+    [query, can, isOwner]
+  )
 
   // Keep the highlight in range whenever the result set changes.
   useEffect(() => {

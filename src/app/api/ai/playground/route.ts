@@ -7,8 +7,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { getAuthedBusiness } from '@/lib/whatsapp/auth'
-import { requireRole, isDenied } from '@/lib/business/require-role'
+import { requirePermission, isDenied } from '@/lib/business/require-role'
 import { loadAiConfig } from '@/lib/ai/config'
 import { buildSystemPrompt, generateReply, knowledgeContextFor, logAiUsage } from '@/lib/ai/generate'
 import { searchKnowledge } from '@/lib/ai/knowledge'
@@ -29,7 +28,7 @@ interface Body {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = await requireRole('agent')
+  const auth = await requirePermission('ai_agent', 'full')
   if (isDenied(auth)) return auth.response
 
   let body: Body

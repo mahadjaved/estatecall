@@ -14,6 +14,7 @@ import {
   AVAILABLE_FEATURES,
   type Listing,
 } from '@/types'
+import { getAccessibleBusiness } from '@/lib/business/access'
 
 interface Props {
   listing: Listing | null
@@ -150,11 +151,7 @@ export default function ListingFormModal({ listing, agents, onClose, onSaved }: 
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) { setError('Not authenticated'); setSubmitting(false); return }
 
-      const { data: business } = await supabase
-        .from('businesses')
-        .select('id')
-        .eq('user_id', user.id)
-        .single()
+      const business = await getAccessibleBusiness(supabase, user, 'id')
 
       if (!business) { setError('No business found.'); setSubmitting(false); return }
 

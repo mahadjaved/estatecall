@@ -12,7 +12,7 @@ export async function GET(_request: Request, context: { params: Promise<{ token:
 
   const { data, error } = await supabase
     .from('business_invitations')
-    .select('role, expires_at, accepted_at, businesses(name)')
+    .select('permissions, expires_at, accepted_at, businesses(name)')
     .eq('token_hash', hashInviteToken(token))
     .maybeSingle()
 
@@ -22,5 +22,10 @@ export async function GET(_request: Request, context: { params: Promise<{ token:
   if (new Date((data as any).expires_at).getTime() < Date.now()) return NextResponse.json({ ok: false, reason: 'expired' })
 
   const business = Array.isArray((data as any).businesses) ? (data as any).businesses[0] : (data as any).businesses
-  return NextResponse.json({ ok: true, business_name: business?.name || 'Workspace', role: (data as any).role, expires_at: (data as any).expires_at })
+  return NextResponse.json({
+    ok: true,
+    business_name: business?.name || 'Workspace',
+    permissions: (data as any).permissions || {},
+    expires_at: (data as any).expires_at,
+  })
 }

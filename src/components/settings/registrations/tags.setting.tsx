@@ -13,8 +13,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Loader2, Plus, Tag as TagIcon, X } from 'lucide-react'
 
 import { addToast } from '@/lib/toast-store'
-import { useBusinessRole } from '@/hooks/use-business-role'
-import { hasMinRole } from '@/lib/business/access'
+import { useModuleAccess } from '@/hooks/use-business-access'
 import { CATEGORY } from '@/lib/settings-registry'
 import type { SettingRegistration } from '@/lib/settings-registry'
 
@@ -44,8 +43,7 @@ const PRESET_COLORS = [
 ]
 
 export default function TagManagerSetting() {
-  const { role } = useBusinessRole()
-  const canEdit = hasMinRole(role, 'agent')
+  const { canEdit } = useModuleAccess('settings')
 
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)

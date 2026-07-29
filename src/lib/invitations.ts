@@ -1,14 +1,21 @@
 import { createHash, randomBytes } from 'node:crypto'
-
-/** Roles that can be handed out via an invite link. `owner` is never invitable. */
-export const INVITABLE_ROLES = ['admin', 'agent', 'viewer'] as const
-export type InvitableRole = (typeof INVITABLE_ROLES)[number]
+import {
+  normalizePermissions,
+  PERMISSION_KEYS,
+  type PermissionSet,
+} from '@/lib/permissions'
 
 /** Server-side cap mirrored by the invite dialog. */
 export const MAX_INVITE_LABEL_LENGTH = 80
 
-export function isInvitableRole(value: unknown): value is InvitableRole {
-  return typeof value === 'string' && (INVITABLE_ROLES as readonly string[]).includes(value)
+/** Strictly normalize the permission JSON accepted from an owner. */
+export function parseInvitePermissions(value: unknown): PermissionSet | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const source = value as Record<string, unknown>
+  for (const key of Object.keys(source)) {
+    if (!(PERMISSION_KEYS as string[]).includes(key)) return null
+  }
+  return normalizePermissions(source)
 }
 
 export function generateInviteToken() {

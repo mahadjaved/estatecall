@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useDeepLinkTab } from '@/hooks/use-deep-link-action'
+import { getAccessibleBusiness } from '@/lib/business/access'
 
 type Framework = 'html' | 'react' | 'nextjs' | 'vue'
 
@@ -197,6 +198,7 @@ export default function ChatWidget() {
 
 <script setup>
 import { ref } from 'vue';
+import { getAccessibleBusiness } from '@/lib/business/access'
 const isOpen = ref(false);
 </script>`
   }
@@ -239,14 +241,10 @@ export default function WidgetPage() {
       return
     }
 
-    const { data: biz } = await supabase
-      .from('businesses')
-      .select('slug, name')
-      .eq('user_id', authUser.id)
-      .single()
+    const biz = await getAccessibleBusiness(supabase, authUser, 'slug, name')
 
     if (biz) {
-      setBusiness({ slug: biz.slug, name: biz.name })
+      setBusiness({ slug: biz.slug || '', name: biz.name })
     }
 
     setLoading(false)

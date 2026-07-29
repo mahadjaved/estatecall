@@ -34,6 +34,7 @@ import { type Listing, type Lead } from '@/types'
 import Link from 'next/link'
 import { cn, formatPrice } from '@/lib/utils'
 import { useBusinessCurrency } from '@/hooks/use-business-currency'
+import { getAccessibleBusiness } from '@/lib/business/access'
 
 interface Stats {
   totalAgents: number
@@ -155,11 +156,7 @@ export default function DashboardPage() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
 
-    const { data: business } = await supabase
-      .from('businesses')
-      .select('id')
-      .eq('user_id', user.id)
-      .single()
+    const business = await getAccessibleBusiness(supabase, user, 'id')
 
     if (!business) {
       setLoading(false)

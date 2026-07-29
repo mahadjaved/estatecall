@@ -17,8 +17,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Loader2, MessageCircle, ShieldCheck, ShieldAlert, ShieldQuestion } from 'lucide-react'
 
 import { addToast } from '@/lib/toast-store'
-import { useBusinessRole } from '@/hooks/use-business-role'
-import { hasMinRole } from '@/lib/business/access'
+import { useModuleAccess } from '@/hooks/use-business-access'
 import { CATEGORY } from '@/lib/settings-registry'
 import type { SettingRegistration } from '@/lib/settings-registry'
 
@@ -52,8 +51,7 @@ const STATUS_META: Record<PublicConfig['connection_status'], { icon: typeof Shie
 }
 
 export default function WhatsAppSetting() {
-  const { role } = useBusinessRole()
-  const canEdit = hasMinRole(role, 'admin')
+  const { canEdit } = useModuleAccess('settings')
 
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)

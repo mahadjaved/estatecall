@@ -23,11 +23,9 @@ import {
 } from 'lucide-react'
 
 import { addToast } from '@/lib/toast-store'
-import { RequireRole } from '@/components/require-role'
-import { useBusinessRole } from '@/hooks/use-business-role'
+import { useModuleAccess } from '@/hooks/use-business-access'
 import { useDeepLinkAction } from '@/hooks/use-deep-link-action'
 import { TRIGGER_META, triggerMeta } from '@/lib/flows/node-meta'
-import { hasMinRole } from '@/lib/business/access'
 import type { FlowRow } from '@/lib/flows/types'
 import { cn } from '@/lib/utils'
 
@@ -47,8 +45,7 @@ type StatusFilter = 'all' | 'active' | 'draft' | 'archived'
 
 export default function FlowsPage() {
   const router = useRouter()
-  const { role } = useBusinessRole()
-  const canEdit = hasMinRole(role, 'agent')
+  const { canEdit } = useModuleAccess('flows')
 
   const [flows, setFlows] = useState<FlowListItem[]>([])
   const [templates, setTemplates] = useState<TemplateSummary[]>([])
@@ -164,7 +161,7 @@ export default function FlowsPage() {
             finger.
           </p>
         </div>
-        <RequireRole min="agent">
+        {canEdit ? <>
           <button
             type="button"
             onClick={() => create()}
@@ -178,7 +175,7 @@ export default function FlowsPage() {
             )}
             New flow
           </button>
-        </RequireRole>
+        </> : null}
       </div>
 
       {/* ---- filters ---- */}
@@ -271,7 +268,7 @@ export default function FlowsPage() {
                   >
                     <History className="h-4 w-4" />
                   </Link>
-                  <RequireRole min="agent">
+                  {canEdit ? <>
                     <button
                       type="button"
                       onClick={() => toggleActive(flow)}
@@ -287,7 +284,7 @@ export default function FlowsPage() {
                         <Play className="h-4 w-4" />
                       )}
                     </button>
-                  </RequireRole>
+                  </> : null}
                 </div>
               </div>
             )

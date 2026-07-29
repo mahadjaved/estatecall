@@ -52,6 +52,11 @@ export interface Conversation {
   lead_id: string | null
   status: 'open' | 'pending' | 'closed'
   assigned_to: string | null
+  assigned_at?: string | null
+  assignment_source?: string | null
+  ai_handoff_summary?: string | null
+  assignee: { user_id: string; full_name: string | null } | null
+  system_tag: { key: string; label: string | null; color: string }
   tags: { id: string; name: string; color: string }[]
   bot_status: 'active' | 'paused'
   unread_count: number

@@ -8,7 +8,7 @@
  */
 
 import { NextResponse } from 'next/server'
-import { requireRole, isDenied } from '@/lib/business/require-role'
+import { requirePermission, isDenied } from '@/lib/business/require-role'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 
 export const runtime = 'nodejs'
@@ -18,7 +18,7 @@ const PAGE_SIZE = 25
 
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
-  const auth = await requireRole('viewer')
+  const auth = await requirePermission('flows', 'view')
   if (isDenied(auth)) return auth.response
 
   const supabase = createServiceClient()

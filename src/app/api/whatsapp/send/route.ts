@@ -7,8 +7,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { getAuthedBusiness } from '@/lib/whatsapp/auth'
-import { requireRole, isDenied } from '@/lib/business/require-role'
+import { requirePermission, isDenied } from '@/lib/business/require-role'
 import { ensureConfigRow, getWebhookUrl } from '@/lib/whatsapp/config'
 import { normalizePhone } from '@/lib/whatsapp/graph'
 import { sendAndRecordText, sendAndRecordTemplate, sendAndRecordMedia } from '@/lib/whatsapp/outbound'
@@ -37,7 +36,7 @@ interface SendBody {
 const MEDIA_TYPES: OutboundMediaType[] = ['image', 'video', 'document', 'audio']
 
 export async function POST(request: NextRequest) {
-  const auth = await requireRole('agent')
+  const auth = await requirePermission('whatsapp', 'full')
   if (isDenied(auth)) return auth.response
 
   let body: SendBody
@@ -79,8 +78,13 @@ export async function POST(request: NextRequest) {
       .limit(1)
       .maybeSingle()
     contact = (data as StoredContact) || null
-    if (!contact) return NextResponse.json({ error: 'Contact not found' }, { status: 404 })
+    if (!contact || (!auth.isOwner && contact.assigned_to !== auth.userId)) {
+      return NextResponse.json({ error: 'Contact not found' }, { status: 404 })
+    }
   } else if (body.to) {
+    if (!auth.isOwner) {
+      return NextResponse.json({ error: 'Sales Agents can only reply to chats transferred to them.' }, { status: 403 })
+    }
     const phone = normalizePhone(body.to)
     if (phone.length < 8) return NextResponse.json({ error: 'Invalid phone number' }, { status: 400 })
     const upserted = await upsertContactDetailed({ businessId: auth.businessId, phoneNumber: phone })
@@ -98,6 +102,32 @@ export async function POST(request: NextRequest) {
 
   if (!contact) return NextResponse.json({ error: 'contactId or to is required' }, { status: 400 })
 
+  // A human reply to an inactivity-closed assigned query resumes that same
+  // transfer so the first-response metric is recorded by the message trigger.
+  if (contact.status === 'closed') {
+    await supabase.from('contacts').update({ status: 'pending', closed_at: null }).eq('id', contact.id)
+    if (contact.assigned_to) {
+      const { data: latest } = await supabase
+        .from('chat_assignments')
+        .select('id')
+        .eq('contact_id', contact.id)
+        .eq('assigned_to', contact.assigned_to)
+        .order('assigned_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      if (latest?.id) await supabase.from('chat_assignments').update({ closed_at: null }).eq('id', latest.id)
+    }
+  }
+
+  // A human message owns the next turn; keep AI from racing the agent on the
+  // customer's reply. Assigned chats already have these values, so this is
+  // also safe/idempotent for normal Sales Agent responses.
+  await supabase.from('contacts').update({
+    status: 'pending',
+    bot_status: 'paused',
+    ai_autoreply_disabled: true,
+  }).eq('id', contact.id).eq('business_id', auth.businessId)
+
   const config = await ensureConfigRow(auth.businessId, getWebhookUrl(request.nextUrl.origin))
   if (!config) return NextResponse.json({ error: 'WhatsApp is not configured' }, { status: 503 })
 
@@ -110,6 +140,7 @@ export async function POST(request: NextRequest) {
         caption: content || undefined,
         filename: body.filename,
         sender: 'agent',
+        senderUserId: auth.userId,
       })
     : body.templateName
     ? await sendAndRecordTemplate(config, {
@@ -119,12 +150,14 @@ export async function POST(request: NextRequest) {
         languageCode: body.templateLanguage,
         bodyParameters: body.templateParameters,
         transcriptText: content || undefined,
+        senderUserId: auth.userId,
       })
     : await sendAndRecordText(config, {
         contactId: contact.id,
         to: contact.phone_number,
         content,
         sender: 'agent',
+        senderUserId: auth.userId,
       })
 
   await markConversationRead(contact.id)

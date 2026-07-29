@@ -7,13 +7,13 @@
  */
 
 import { NextResponse } from 'next/server'
-import { requireRole, isDenied } from '@/lib/business/require-role'
+import { requirePermission, isDenied } from '@/lib/business/require-role'
 import { FLOW_TEMPLATES } from '@/lib/flows/templates'
 
 export const runtime = 'nodejs'
 
 export async function GET() {
-  const auth = await requireRole('viewer')
+  const auth = await requirePermission('flows', 'view')
   if (isDenied(auth)) return auth.response
 
   return NextResponse.json({

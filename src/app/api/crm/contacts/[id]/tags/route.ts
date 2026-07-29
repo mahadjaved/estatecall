@@ -1,31 +1,30 @@
 /** Attach / detach tags on a contact. */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { getAuthedBusiness } from '@/lib/whatsapp/auth'
-import { requireRole, isDenied } from '@/lib/business/require-role'
+import { requirePermission, isDenied } from '@/lib/business/require-role'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-async function assertOwned(businessId: string, contactId: string) {
+async function assertOwned(businessId: string, contactId: string, userId: string, isOwner: boolean) {
   const supabase = createServiceClient()
   if (!supabase) return null
   const { data } = await supabase
     .from('contacts')
-    .select('id')
+    .select('id, assigned_to')
     .eq('id', contactId)
     .eq('business_id', businessId)
     .maybeSingle()
-  return data ? supabase : null
+  return data && (isOwner || (data as { assigned_to?: string | null }).assigned_to === userId) ? supabase : null
 }
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireRole('agent')
+  const auth = await requirePermission('whatsapp', 'full')
   if (isDenied(auth)) return auth.response
 
   const { id } = await params
-  const supabase = await assertOwned(auth.businessId, id)
+  const supabase = await assertOwned(auth.businessId, id, auth.userId, auth.isOwner)
   if (!supabase) return NextResponse.json({ error: 'Contact not found' }, { status: 404 })
 
   let body: { tag_id?: string }
@@ -54,14 +53,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireRole('agent')
+  const auth = await requirePermission('whatsapp', 'full')
   if (isDenied(auth)) return auth.response
 
   const { id } = await params
   const tagId = request.nextUrl.searchParams.get('tag_id')
   if (!tagId) return NextResponse.json({ error: 'tag_id is required' }, { status: 400 })
 
-  const supabase = await assertOwned(auth.businessId, id)
+  const supabase = await assertOwned(auth.businessId, id, auth.userId, auth.isOwner)
   if (!supabase) return NextResponse.json({ error: 'Contact not found' }, { status: 404 })
 
   const { error } = await supabase.from('contact_tags').delete().eq('contact_id', id).eq('tag_id', tagId)

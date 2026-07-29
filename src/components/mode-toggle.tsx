@@ -3,9 +3,16 @@
 import * as React from "react"
 import { Moon, Sun } from "lucide-react"
 import { useTheme } from "next-themes"
+import { saveDashboardPreference } from '@/components/dashboard-preferences-sync'
 
 export function ModeToggle() {
-  const { setTheme, theme } = useTheme()
+  const { setTheme, resolvedTheme } = useTheme()
+
+  const toggle = () => {
+    const next = resolvedTheme === 'light' ? 'dark' : 'light'
+    setTheme(next)
+    saveDashboardPreference({ theme: next })
+  }
 
   return (
     <button

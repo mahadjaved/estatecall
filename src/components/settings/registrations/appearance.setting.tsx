@@ -16,6 +16,7 @@ import { useEffect, useState } from 'react'
 import { useAccentTheme } from '@/hooks/use-accent-theme'
 import { ACCENT_PRESETS, normalizeHex } from '@/lib/themes'
 import { cn } from '@/lib/utils'
+import { saveDashboardPreference } from '@/components/dashboard-preferences-sync'
 import { CATEGORY } from '@/lib/settings-registry'
 import type { SettingRegistration } from '@/lib/settings-registry'
 
@@ -60,7 +61,10 @@ export default function AppearanceSetting() {
                 type="button"
                 role="radio"
                 aria-checked={isActive}
-                onClick={() => setTheme(m)}
+                onClick={() => {
+                  setTheme(m)
+                  saveDashboardPreference({ theme: m })
+                }}
                 className={cn(
                   'flex items-center gap-3 rounded-lg border bg-card p-4 text-left transition-colors',
                   isActive ? 'border-primary/60 ring-2 ring-primary/30' : 'hover:bg-muted/40'

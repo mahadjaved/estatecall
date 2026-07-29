@@ -20,6 +20,9 @@ import { addToast } from '@/lib/toast-store'
 import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
 import { SelectMenu } from '@/components/ui/select-menu'
+import { getAccessibleBusiness } from '@/lib/business/access'
+import { useModuleAccess } from '@/hooks/use-business-access'
+import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
 
 const appointmentSchema = z.object({
   lead_name: z.string().min(1, 'Lead name is required'),
@@ -39,6 +42,7 @@ interface Appointment {
   scheduled_at: string
   status: string
   notes: string | null
+  assigned_to?: string | null
 }
 
 interface RescheduleRequest {
@@ -63,6 +67,7 @@ const statusColors: Record<string, string> = {
 const statuses = ['all', 'scheduled', 'confirmed', 'completed', 'cancelled', 'pending']
 
 export default function AppointmentsPage() {
+  const { canEdit } = useModuleAccess('viewings')
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [rescheduleRequests, setRescheduleRequests] = useState<RescheduleRequest[]>([])
   const [loading, setLoading] = useState(true)
@@ -85,11 +90,7 @@ export default function AppointmentsPage() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
 
-    const { data: business } = await supabase
-      .from('businesses')
-      .select('id')
-      .eq('user_id', user.id)
-      .single()
+    const business = await getAccessibleBusiness(supabase, user, 'id')
 
     if (!business) {
       setLoading(false)
@@ -125,16 +126,13 @@ export default function AppointmentsPage() {
   }, [fetchData])
 
   const onSubmit = async (data: AppointmentForm) => {
+    if (!canEdit) return
     setSubmitting(true)
     const supabase = createClient()
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
 
-    const { data: business } = await supabase
-      .from('businesses')
-      .select('id')
-      .eq('user_id', user.id)
-      .single()
+    const business = await getAccessibleBusiness(supabase, user, 'id')
 
     if (!business) return
 
@@ -161,6 +159,7 @@ export default function AppointmentsPage() {
   }
 
   const updateStatus = async (id: string, status: string) => {
+    if (!canEdit) return
     const supabase = createClient()
     await supabase.from('appointments').update({ status }).eq('id', id)
 
@@ -168,7 +167,7 @@ export default function AppointmentsPage() {
     if (apt) {
       const { data: { user } } = await supabase.auth.getUser()
       if (user) {
-        const { data: business } = await supabase.from('businesses').select('id').eq('user_id', user.id).single()
+        const business = await getAccessibleBusiness(supabase, user, 'id')
         if (business) {
           await supabase.from('notifications').insert({
             business_id: business.id,
@@ -185,6 +184,7 @@ export default function AppointmentsPage() {
   }
 
   const handleReschedule = async (request: RescheduleRequest, approve: boolean) => {
+    if (!canEdit) return
     const supabase = createClient()
     await supabase
       .from('reschedule_requests')
@@ -200,7 +200,7 @@ export default function AppointmentsPage() {
 
     const { data: { user } } = await supabase.auth.getUser()
     if (user) {
-      const { data: business } = await supabase.from('businesses').select('id').eq('user_id', user.id).single()
+      const business = await getAccessibleBusiness(supabase, user, 'id')
       if (business) {
         await supabase.from('notifications').insert({
           business_id: business.id,
@@ -222,10 +222,12 @@ export default function AppointmentsPage() {
           <h1 className="text-xl font-bold" style={{ color: 'var(--text-1)' }}>Appointments</h1>
           <p className="text-sm mt-0.5" style={{ color: 'var(--text-3)' }}>Manage your scheduled appointments</p>
         </div>
-        <button onClick={() => { reset({ lead_name: '', lead_email: '', lead_phone: '', scheduled_at: '', notes: '' }); setDialogOpen(true) }} className="btn-primary">
-          <Plus className="w-4 h-4" />
-          New Appointment
-        </button>
+        {canEdit ? (
+          <button onClick={() => { reset({ lead_name: '', lead_email: '', lead_phone: '', scheduled_at: '', notes: '' }); setDialogOpen(true) }} className="btn-primary">
+            <Plus className="w-4 h-4" />
+            New Appointment
+          </button>
+        ) : null}
       </div>
 
       {rescheduleRequests.length > 0 && (
@@ -259,6 +261,7 @@ export default function AppointmentsPage() {
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => handleReschedule(req, true)}
+                      disabled={!canEdit}
                       className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white"
                       style={{ background: '#16a34a' }}
                     >
@@ -266,6 +269,7 @@ export default function AppointmentsPage() {
                     </button>
                     <button
                       onClick={() => handleReschedule(req, false)}
+                      disabled={!canEdit}
                       className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-[12px] font-semibold border"
                       style={{ borderColor: '#fecaca', color: '#dc2626' }}
                     >
@@ -364,8 +368,19 @@ export default function AppointmentsPage() {
                     </span>
                   </td>
                   <td className="px-5 py-3 text-right">
+                    <div className="flex items-center justify-end gap-2">
+                    <OperationalAssignmentSelect
+                      type="viewing"
+                      permission="viewings"
+                      alternatePermission="schedule"
+                      recordId={apt.id}
+                      value={apt.assigned_to}
+                      compact
+                      onAssigned={(assigned_to) => setAppointments((current) => current.map((item) => item.id === apt.id ? { ...item, assigned_to } : item))}
+                    />
                     <SelectMenu
                       size="sm"
+                      disabled={!canEdit}
                       align="right"
                       aria-label={`Update status for ${apt.lead_name}`}
                       value={apt.status}
@@ -378,6 +393,7 @@ export default function AppointmentsPage() {
                         { value: 'cancelled', label: 'Cancelled', tone: 'danger' },
                       ]}
                     />
+                    </div>
                   </td>
                 </tr>
               ))
@@ -387,7 +403,7 @@ export default function AppointmentsPage() {
       </div>
 
       <AnimatePresence>
-        {dialogOpen && (
+        {canEdit && dialogOpen && (
           <>
             <motion.div
               initial={{ opacity: 0 }}

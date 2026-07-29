@@ -6,12 +6,11 @@ import { useParams } from 'next/navigation'
 import { AlertTriangle, CheckCircle2, Loader2, MailX, ShieldCheck, UsersRound, ArrowLeft } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { addToast } from '@/lib/toast-store'
+import { firstAccessibleHref, normalizePermissions, PERMISSION_DEFINITIONS, type PermissionSet } from '@/lib/permissions'
 
 type Peek =
-  | { ok: true; business_name: string; role: 'admin' | 'agent' | 'viewer'; expires_at: string }
+  | { ok: true; business_name: string; permissions: PermissionSet; expires_at: string }
   | { ok: false; reason: 'not_found' | 'used' | 'expired' | 'server_error' }
-
-const roleLabel = { admin: 'Admin', agent: 'Agent', viewer: 'Viewer' }
 const failCopy = {
   not_found: ['Invite not found', 'This link does not match a valid invitation. Ask the workspace admin for a new one.'],
   used: ['Invite already used', 'This invitation has already been accepted. Ask for a fresh link if you still need access.'],
@@ -61,7 +60,7 @@ export default function JoinPage() {
       const json = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(json.error || 'Could not accept invitation')
       addToast({ title: 'Welcome to the team', type: 'success', variant: 'compact' })
-      window.location.href = '/admin'
+      window.location.href = firstAccessibleHref(normalizePermissions(json.permissions)) || '/admin'
     } catch (err) {
       addToast({ title: err instanceof Error ? err.message : 'Could not accept invitation', type: 'error', variant: 'compact' })
       setAccepting(false)
@@ -169,7 +168,7 @@ export default function JoinPage() {
             Create your account
           </h2>
           <p className="text-[13px] mb-6" style={{ color: 'var(--text-3)' }}>
-            Sign up to join <strong>{peek.business_name}</strong> as {peek.role === 'admin' ? 'an' : 'a'} {roleLabel[peek.role]}.
+            Sign up to join <strong>{peek.business_name}</strong> as a Sales Agent.
           </p>
 
           {signupError && (
@@ -261,10 +260,25 @@ export default function JoinPage() {
             <span className="text-[13px] font-semibold" style={{ color: 'var(--text-1)' }}>{peek.business_name}</span>
           </div>
           <div className="flex items-center justify-between py-2">
-            <span className="text-[13px]" style={{ color: 'var(--text-2)' }}>Role</span>
+            <span className="text-[13px]" style={{ color: 'var(--text-2)' }}>Access</span>
             <span className="badge" style={{ background: 'var(--teal-50)', color: 'var(--teal-700)', borderColor: 'var(--teal-200)' }}>
-              <ShieldCheck className="w-3 h-3" /> {roleLabel[peek.role]}
+              <ShieldCheck className="w-3 h-3" /> Sales Agent
             </span>
+          </div>
+          <div className="border-t py-3" style={{ borderColor: 'hsl(var(--divider))' }}>
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>
+              Included pages
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {PERMISSION_DEFINITIONS.filter((definition) => normalizePermissions(peek.permissions)[definition.key] !== 'none').map((definition) => {
+                const access = normalizePermissions(peek.permissions)[definition.key]
+                return (
+                  <span key={definition.key} className="badge" style={{ background: 'var(--bg-surface)', color: 'var(--text-2)' }}>
+                    {definition.label} · {access === 'full' ? 'Full' : 'View'}
+                  </span>
+                )
+              })}
+            </div>
           </div>
           <div className="flex items-center justify-between py-2">
             <span className="text-[13px]" style={{ color: 'var(--text-2)' }}>Expires</span>

@@ -1,21 +1,46 @@
 import type { SupabaseClient, User } from '@supabase/supabase-js'
+import {
+  legacyPermissionsForRole,
+  normalizePermissions,
+  type PermissionSet,
+} from '@/lib/permissions'
 
+/**
+ * Roles are retained only as an internal ownership/migration detail. Product
+ * access is page-permission based; no non-owner role is exposed in invites.
+ */
 export type BusinessRole = 'owner' | 'admin' | 'agent' | 'viewer'
 
 export interface AccessibleBusiness {
   id: string
   name: string
   slug?: string | null
+  brand_name?: string | null
   role: BusinessRole
+  permissions: PermissionSet
+  isOwner: boolean
 }
 
-function normalizeBusiness(row: any, role: BusinessRole): AccessibleBusiness | null {
+function normalizeBusiness(
+  row: any,
+  role: BusinessRole,
+  rawPermissions?: unknown
+): AccessibleBusiness | null {
   if (!row?.id) return null
+  const isOwner = role === 'owner'
+  const permissions = rawPermissions && typeof rawPermissions === 'object'
+    ? normalizePermissions(rawPermissions, isOwner)
+    : isOwner
+      ? normalizePermissions({}, true)
+      : legacyPermissionsForRole(role)
   return {
     id: row.id,
     name: row.name || 'My Business',
     slug: row.slug ?? null,
+    brand_name: row.brand_name ?? null,
     role,
+    permissions,
+    isOwner,
   }
 }
 
@@ -44,8 +69,9 @@ export async function getAccessibleBusiness(
   // longest, which for an owner is their own business.
   const { data: memberships } = await supabase
     .from('business_members')
-    .select(`role, joined_at, businesses(${select})`)
+    .select(`role, permissions, is_active, joined_at, businesses(${select})`)
     .eq('user_id', user.id)
+    .eq('is_active', true)
     .order('joined_at', { ascending: true })
 
   const rows = (memberships as any[] | null) ?? []
@@ -61,7 +87,8 @@ export async function getAccessibleBusiness(
       const business = Array.isArray(best.businesses) ? best.businesses[0] : best.businesses
       const normalized = normalizeBusiness(
         business,
-        (isBusinessRole(best.role) ? best.role : 'viewer') as BusinessRole
+        (isBusinessRole(best.role) ? best.role : 'agent') as BusinessRole,
+        best.permissions
       )
       if (normalized) return normalized
     }

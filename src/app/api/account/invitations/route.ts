@@ -4,22 +4,21 @@
  *   GET  — list outstanding (un-redeemed, non-expired) invite links.
  *   POST — mint a new invite link.
  *
- * Both admin+. The plaintext token is returned exactly once, in the POST
+ * Both owner-only. The plaintext token is returned exactly once, in the POST
  * response: only its SHA-256 hash is persisted, so a lost link can never be
  * resurfaced — it has to be revoked and re-issued.
  */
 
 import { NextResponse } from 'next/server'
-import { getAuthedBusiness } from '@/lib/whatsapp/auth'
+import { requireOwner, isDenied } from '@/lib/business/require-role'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
-import { canManageTeam } from '@/lib/business/access'
 import {
   MAX_INVITE_LABEL_LENGTH,
   clampExpiryDays,
   generateInviteToken,
   inviteExpiresAt,
   inviteUrl,
-  isInvitableRole,
+  parseInvitePermissions,
   resolveInviteBaseUrl,
 } from '@/lib/invitations'
 
@@ -27,16 +26,15 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
-  const auth = await getAuthedBusiness()
-  if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if (!canManageTeam(auth.role)) return NextResponse.json({ invitations: [] })
+  const auth = await requireOwner()
+  if (isDenied(auth)) return auth.response
 
   const supabase = createServiceClient()
   if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
 
   const { data, error } = await supabase
     .from('business_invitations')
-    .select('id, role, label, created_at, expires_at, created_by')
+    .select('id, permissions, label, created_at, expires_at, created_by')
     .eq('business_id', auth.businessId)
     .is('accepted_at', null)
     .gt('expires_at', new Date().toISOString())
@@ -47,19 +45,16 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const auth = await getAuthedBusiness()
-  if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if (!canManageTeam(auth.role)) {
-    return NextResponse.json({ error: 'Only owners and admins can invite members' }, { status: 403 })
-  }
+  const auth = await requireOwner()
+  if (isDenied(auth)) return auth.response
 
   const body = (await request.json().catch(() => null)) as
-    | { role?: unknown; label?: unknown; expiresInDays?: unknown }
+    | { permissions?: unknown; label?: unknown; expiresInDays?: unknown }
     | null
 
-  const role = body?.role ?? 'agent'
-  if (!isInvitableRole(role)) {
-    return NextResponse.json({ error: "role must be one of 'admin', 'agent', or 'viewer'" }, { status: 400 })
+  const permissions = parseInvitePermissions(body?.permissions)
+  if (!permissions) {
+    return NextResponse.json({ error: 'permissions must be a valid page access object.' }, { status: 400 })
   }
 
   let label: string | null = null
@@ -85,12 +80,13 @@ export async function POST(request: Request) {
     .insert({
       business_id: auth.businessId,
       token_hash: hash,
-      role,
+      role: 'agent',
+      permissions,
       label,
       created_by: auth.userId,
       expires_at: inviteExpiresAt(expiresInDays),
     })
-    .select('id, role, label, created_at, expires_at')
+    .select('id, permissions, label, created_at, expires_at')
     .single()
 
   if (error || !data) {

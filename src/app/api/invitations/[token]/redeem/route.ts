@@ -18,7 +18,7 @@ export async function POST(_request: Request, context: { params: Promise<{ token
 
   const { data: invite, error } = await supabase
     .from('business_invitations')
-    .select('id, business_id, role, expires_at, accepted_at')
+    .select('id, business_id, permissions, expires_at, accepted_at')
     .eq('token_hash', hashInviteToken(token))
     .maybeSingle()
 
@@ -30,7 +30,8 @@ export async function POST(_request: Request, context: { params: Promise<{ token
   const { error: memberError } = await supabase.from('business_members').upsert({
     business_id: (invite as any).business_id,
     user_id: user.id,
-    role: (invite as any).role,
+    role: 'agent',
+    permissions: (invite as any).permissions || {},
     joined_at: new Date().toISOString(),
   }, { onConflict: 'business_id,user_id' })
   if (memberError) return NextResponse.json({ error: memberError.message }, { status: 500 })
@@ -40,5 +41,5 @@ export async function POST(_request: Request, context: { params: Promise<{ token
     .update({ accepted_at: new Date().toISOString(), accepted_by: user.id })
     .eq('id', (invite as any).id)
 
-  return NextResponse.json({ ok: true })
+  return NextResponse.json({ ok: true, permissions: (invite as any).permissions || {} })
 }

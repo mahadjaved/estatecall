@@ -127,6 +127,17 @@ async function detectListing(businessId: string, text: string, candidates: Recor
   return hits[0]
 }
 
+/** Lightweight listing reference detection reused by human chat routing. */
+export async function resolveListingReference(
+  businessId: string,
+  incomingText: string
+): Promise<{ id: string; title: string } | null> {
+  const { rows } = await loadListings(businessId, { limit: 40 })
+  const matched = await detectListing(businessId, incomingText, rows)
+  if (!matched?.id) return null
+  return { id: String(matched.id), title: String(matched.title || 'Listing') }
+}
+
 export interface ResolveOptions {
   businessId: string
   /** 'website' | 'whatsapp' | 'widget' | 'playground' */
@@ -188,8 +199,8 @@ export async function resolveAgentForTurn(opts: ResolveOptions): Promise<Resolve
   let activeListing: ResolvedListing | null = null
   let listingAgentId: string | null = null
   const matched = await detectListing(businessId, incomingText, rows)
-  if (matched && matched.agent_id) {
-    listingAgentId = matched.agent_id as string
+  if (matched) {
+    listingAgentId = (matched.agent_id as string | null) || null
     activeListing = {
       id: matched.id as string,
       title: matched.title as string,
@@ -198,8 +209,8 @@ export async function resolveAgentForTurn(opts: ResolveOptions): Promise<Resolve
     }
   } else if (opts.contextListingId) {
     const forced = rows.find((r) => r.id === opts.contextListingId)
-    if (forced && forced.agent_id) {
-      listingAgentId = forced.agent_id as string
+    if (forced) {
+      listingAgentId = (forced.agent_id as string | null) || null
       activeListing = {
         id: forced.id as string,
         title: forced.title as string,

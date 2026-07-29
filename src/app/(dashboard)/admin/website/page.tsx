@@ -12,6 +12,8 @@ import {
   type Website, type WebsiteSection, type WebsiteTestimonial, type WebsiteStat, type WebsiteSocial, type Listing,
 } from '@/types'
 import SitePreview from './site-preview'
+import { getAccessibleBusiness } from '@/lib/business/access'
+import { useModuleAccess } from '@/hooks/use-business-access'
 
 interface Business { id: string; slug: string; name: string }
 interface Agent { id: string; name: string; description: string | null; is_active: boolean }
@@ -48,6 +50,7 @@ function TextArea({ value, onChange, placeholder, rows = 3 }: { value: string; o
 }
 
 export default function WebsiteBuilderPage() {
+  const { canEdit } = useModuleAccess('website')
   const [website, setWebsite] = useState<Website | null>(null)
   const [business, setBusiness] = useState<Business | null>(null)
   const [listings, setListings] = useState<Listing[]>([])
@@ -62,9 +65,9 @@ export default function WebsiteBuilderPage() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) { setLoading(false); return }
 
-    const { data: biz } = await supabase.from('businesses').select('id, slug, name').eq('user_id', user.id).single()
+    const biz = await getAccessibleBusiness(supabase, user, 'id, slug, name')
     if (!biz) { setLoading(false); return }
-    setBusiness(biz)
+    setBusiness({ id: biz.id, slug: biz.slug || '', name: biz.name })
 
     const [listingsRes, agentsRes, siteRes] = await Promise.all([
       supabase.from('listings').select('*').eq('business_id', biz.id).eq('is_active', true).eq('is_featured', true).order('created_at', { ascending: false }),
@@ -92,7 +95,7 @@ export default function WebsiteBuilderPage() {
   }
 
   const handleSave = async () => {
-    if (!website) return
+    if (!website || !canEdit) return
     setSaving(true)
     const supabase = createClient()
     const { id, ...data } = website
@@ -112,7 +115,7 @@ export default function WebsiteBuilderPage() {
   }
 
   const handleHeroUpload = async (file: File) => {
-    if (!business || !website) return
+    if (!business || !website || !canEdit) return
     setUploadingLogo(true)
     const supabase = createClient()
     const ext = file.name.split('.').pop() ?? 'jpg'
@@ -139,7 +142,7 @@ export default function WebsiteBuilderPage() {
 
 
   const handleLogoUpload = async (file: File) => {
-    if (!business || !website) return
+    if (!business || !website || !canEdit) return
     setUploadingLogo(true)
     const supabase = createClient()
     const ext = file.name.split('.').pop() ?? 'png'
@@ -206,7 +209,7 @@ export default function WebsiteBuilderPage() {
 
         <div className="p-4 border-b space-y-2" style={{ borderColor: 'hsl(var(--divider))' }}>
           <div className="flex items-center gap-2">
-            <button onClick={handleSave} disabled={saving} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12px] font-semibold text-white disabled:opacity-50" style={{ background: 'var(--teal-600)' }}>
+            <button onClick={handleSave} disabled={saving || !canEdit} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12px] font-semibold text-white disabled:opacity-50" style={{ background: 'var(--teal-600)' }}>
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : saved ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
               {saved ? 'Saved!' : 'Save'}
             </button>

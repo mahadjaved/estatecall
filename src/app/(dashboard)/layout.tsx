@@ -4,6 +4,8 @@ import DashboardSidebar from './sidebar'
 import DashboardHeader from './header'
 import FloatingNotifications from './floating-notifications'
 import DashboardMain from './main-container'
+import { DashboardAccessGate } from '@/components/dashboard-access-gate'
+import { DashboardPreferencesSync } from '@/components/dashboard-preferences-sync'
 
 export default async function DashboardLayout({
   children,
@@ -24,6 +26,7 @@ export default async function DashboardLayout({
 
   return (
     <div className="flex h-screen overflow-hidden bg-background">
+      <DashboardPreferencesSync />
       <DashboardSidebar user={user} />
       {/* The header is a floating overlay (it renders its pills absolutely
           positioned above the content), so <main> fills the whole column and

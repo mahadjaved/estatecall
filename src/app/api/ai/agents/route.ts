@@ -5,15 +5,15 @@
  */
 
 import { NextResponse } from 'next/server'
-import { getAuthedBusiness } from '@/lib/whatsapp/auth'
+import { requireAnyPermission, isDenied } from '@/lib/business/require-role'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function GET(request: Request) {
-  const auth = await getAuthedBusiness()
-  if (!auth) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+  const auth = await requireAnyPermission(['ai_agent', 'website', 'listings', 'whatsapp'], 'view')
+  if (isDenied(auth)) return auth.response
 
   const { searchParams } = new URL(request.url)
   const includeInactive = searchParams.get('all') === '1'

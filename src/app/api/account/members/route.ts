@@ -1,35 +1,29 @@
 /**
- * GET /api/account/members — the team roster for the caller's business.
- *
- * Email visibility: only owners/admins see teammates' email addresses.
- * Agents and viewers get names and roles but `email: null`, so the roster
- * stays useful for assignment without leaking contact details.
+ * GET /api/account/members — owner-only roster used to manage invitations,
+ * ownership and page-level Sales Agent permissions.
  */
 
 import { NextResponse } from 'next/server'
-import { getAuthedBusiness } from '@/lib/whatsapp/auth'
+import { requireOwner, isDenied } from '@/lib/business/require-role'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
-import { canManageTeam } from '@/lib/business/access'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
-  const auth = await getAuthedBusiness()
-  if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const auth = await requireOwner()
+  if (isDenied(auth)) return auth.response
 
   const supabase = createServiceClient()
   if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
 
   const { data, error } = await supabase
     .from('business_members')
-    .select('user_id, role, joined_at')
+    .select('user_id, role, permissions, is_active, joined_at')
     .eq('business_id', auth.businessId)
     .order('joined_at', { ascending: true })
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-
-  const canSeeEmails = canManageTeam(auth.role)
 
   const members = await Promise.all(
     (data || []).map(async (member: any) => {
@@ -45,12 +39,13 @@ export async function GET() {
       return {
         user_id: member.user_id,
         role: member.role,
+        permissions: member.permissions || {},
+        is_active: member.is_active !== false,
         joined_at: member.joined_at,
-        // Members always see their own email, regardless of role.
-        email: canSeeEmails || member.user_id === auth.userId ? user?.email || null : null,
+        email: user?.email || null,
         full_name: fullName,
         avatar_url: (typeof meta.avatar_url === 'string' ? meta.avatar_url : null) || null,
-        last_sign_in_at: canSeeEmails ? user?.last_sign_in_at || null : null,
+        last_sign_in_at: user?.last_sign_in_at || null,
         is_self: member.user_id === auth.userId,
       }
     })
@@ -62,8 +57,8 @@ export async function GET() {
 
   return NextResponse.json({
     members,
-    can_manage: canManageTeam(auth.role),
-    is_owner: auth.role === 'owner',
+    can_manage: true,
+    is_owner: true,
     current_user_id: auth.userId,
     current_role: auth.role,
   })

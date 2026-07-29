@@ -18,6 +18,10 @@ import {
   Video,
   Zap,
   X,
+  Check,
+  ChevronDown,
+  UserRound,
+  Clock3,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import SettingsPanel from './settings-panel'
@@ -67,8 +71,11 @@ function autoGrow(el: HTMLTextAreaElement) {
 import type { Conversation, InboxFilter, Message, PublicConfig, Tag } from './types'
 import { cn } from '@/lib/utils'
 import { useDeepLinkAction } from '@/hooks/use-deep-link-action'
+import { useModuleAccess } from '@/hooks/use-business-access'
+import { addToast } from '@/lib/toast-store'
 
 export default function WhatsAppPage() {
+  const { canEdit, isOwner } = useModuleAccess('whatsapp')
   const [config, setConfig] = useState<PublicConfig | null>(null)
   const [loading, setLoading] = useState(true)
   const [showSettings, setShowSettings] = useState(false)
@@ -92,6 +99,10 @@ export default function WhatsAppPage() {
   const [filter, setFilter] = useState<InboxFilter>('all')
   const [tagFilter, setTagFilter] = useState<string | null>(null)
   const [allTags, setAllTags] = useState<Tag[]>([])
+  const [assignmentFilter, setAssignmentFilter] = useState<string | null>(null)
+  const [salesAgents, setSalesAgents] = useState<Array<{ user_id: string; full_name: string }>>([])
+  const [transferOpen, setTransferOpen] = useState(false)
+  const [transferring, setTransferring] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [quickOpen, setQuickOpen] = useState(false)
 
@@ -152,12 +163,26 @@ export default function WhatsAppPage() {
     } catch {}
   }, [])
 
+  const loadSalesAgents = useCallback(async () => {
+    if (!isOwner) return
+    try {
+      const response = await fetch('/api/sales-agents', { cache: 'no-store' })
+      if (!response.ok) return
+      const json = await response.json()
+      setSalesAgents(
+        (json.agents || [])
+          .filter((agent: { is_active: boolean; permissions: { whatsapp?: string } }) => agent.is_active && agent.permissions?.whatsapp === 'full')
+          .map((agent: { user_id: string; full_name: string }) => ({ user_id: agent.user_id, full_name: agent.full_name }))
+      )
+    } catch {}
+  }, [isOwner])
+
   useEffect(() => {
     ;(async () => {
-      await Promise.all([loadConfig(), loadConversations(), loadTags()])
+      await Promise.all([loadConfig(), loadConversations(), loadTags(), loadSalesAgents()])
       setLoading(false)
     })()
-  }, [loadConfig, loadConversations, loadTags])
+  }, [loadConfig, loadConversations, loadTags, loadSalesAgents])
 
   useEffect(() => {
     if (activeId) loadThread(activeId)
@@ -166,8 +191,8 @@ export default function WhatsAppPage() {
 
   // Global search entry points into this page.
   useDeepLinkAction({
-    compose: () => setComposeOpen(true),
-    settings: () => setShowSettings(true),
+    compose: () => { if (isOwner && canEdit) setComposeOpen(true) },
+    settings: () => { if (canEdit) setShowSettings(true) },
   })
 
   // Deep-link from notifications: /admin/whatsapp?contact=<id>
@@ -253,6 +278,7 @@ export default function WhatsAppPage() {
     if (filter === 'unread') list = list.filter((c) => c.unread_count > 0)
     else if (filter !== 'all') list = list.filter((c) => (c.status || 'open') === filter)
     if (tagFilter) list = list.filter((c) => (c.tags || []).some((t) => t.id === tagFilter))
+    if (assignmentFilter) list = list.filter((c) => c.system_tag?.key === assignmentFilter)
     const q = search.trim().toLowerCase()
     if (q) {
       const digits = q.replace(/\D/g, '')
@@ -264,7 +290,7 @@ export default function WhatsAppPage() {
       )
     }
     return list
-  }, [conversations, search, filter, tagFilter])
+  }, [conversations, search, filter, tagFilter, assignmentFilter])
 
   /** Open the OS picker filtered to the chosen attachment kind. */
   const pickFile = (kind: AttachKind) => {
@@ -363,7 +389,12 @@ export default function WhatsAppPage() {
   }, [])
 
   const setStatus = async (conversation: Conversation, status: 'open' | 'pending' | 'closed') => {
-    patchConversation(conversation.id, { status })
+    const system_tag = status === 'closed'
+      ? { key: 'closed', label: 'Closed', color: '#64748b' }
+      : conversation.assigned_to
+        ? { key: `agent:${conversation.assigned_to}`, label: conversation.assignee?.full_name || 'Sales Agent', color: '#7c3aed' }
+        : { key: 'open', label: 'Open', color: '#16a34a' }
+    patchConversation(conversation.id, { status, system_tag })
     await fetch(`/api/crm/contacts/${conversation.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -373,12 +404,54 @@ export default function WhatsAppPage() {
 
   const toggleBot = async (conversation: Conversation) => {
     const next = conversation.bot_status === 'active' ? 'paused' : 'active'
-    setConversations((prev) => prev.map((c) => (c.id === conversation.id ? { ...c, bot_status: next } : c)))
-    await fetch(`/api/whatsapp/conversations/${conversation.id}`, {
+    const response = await fetch(`/api/whatsapp/conversations/${conversation.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ bot_status: next }),
     })
+    if (!response.ok) return
+    if (next === 'active') {
+      // Handing back to AI releases the human transfer. A Sales Agent should
+      // no longer retain the thread once it is AI-owned again.
+      if (!isOwner) setActiveId(null)
+      await loadConversations()
+    } else {
+      patchConversation(conversation.id, {
+        bot_status: next,
+        status: 'pending',
+        system_tag: conversation.assigned_to
+          ? conversation.system_tag
+          : { key: 'waiting', label: 'Waiting', color: '#d97706' },
+      })
+    }
+  }
+
+  const transferChat = async (conversation: Conversation, userId: string) => {
+    if (!isOwner || transferring) return
+    setTransferring(true)
+    try {
+      const response = await fetch(`/api/whatsapp/conversations/${conversation.id}/transfer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ assigned_to: userId }),
+      })
+      const json = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(json.error || 'Could not transfer chat')
+      const agent = salesAgents.find((item) => item.user_id === userId)
+      patchConversation(conversation.id, {
+        assigned_to: userId,
+        assignee: { user_id: userId, full_name: agent?.full_name || 'Sales Agent' },
+        status: 'pending',
+        bot_status: 'paused',
+        system_tag: { key: `agent:${userId}`, label: agent?.full_name || 'Sales Agent', color: '#7c3aed' },
+      })
+      setTransferOpen(false)
+      addToast({ title: `Chat transferred to ${agent?.full_name || 'Sales Agent'}`, type: 'success', variant: 'compact' })
+    } catch (error) {
+      addToast({ title: error instanceof Error ? error.message : 'Could not transfer chat', type: 'error', variant: 'compact' })
+    } finally {
+      setTransferring(false)
+    }
   }
 
   const startConversation = async () => {
@@ -457,7 +530,8 @@ export default function WhatsAppPage() {
             </p>
           </div>
           <button
-            onClick={() => setShowSettings(true)}
+            onClick={() => canEdit && setShowSettings(true)}
+            disabled={!canEdit}
             className="shrink-0 rounded-md px-3 py-1.5 text-[12px] font-medium text-white transition-opacity hover:opacity-90"
             style={{ background: WA.green }}
           >
@@ -494,12 +568,16 @@ export default function WhatsAppPage() {
               </div>
             </div>
             <div className="flex items-center gap-1 shrink-0">
-              <IconButton title="New chat" onClick={() => setComposeOpen(true)} theme={theme}>
-                <MessageSquarePlus className="w-5 h-5" />
-              </IconButton>
-              <IconButton title="Settings" onClick={() => setShowSettings(true)} theme={theme}>
-                <Settings className="w-5 h-5" />
-              </IconButton>
+              {isOwner && canEdit ? (
+                <IconButton title="New chat" onClick={() => setComposeOpen(true)} theme={theme}>
+                  <MessageSquarePlus className="w-5 h-5" />
+                </IconButton>
+              ) : null}
+              {canEdit ? (
+                <IconButton title="Settings" onClick={() => setShowSettings(true)} theme={theme}>
+                  <Settings className="w-5 h-5" />
+                </IconButton>
+              ) : null}
             </div>
           </header>
 
@@ -538,6 +616,22 @@ export default function WhatsAppPage() {
                     }}
                   >
                     {f}
+                  </button>
+                )
+              })}
+              {[...new Map(conversations.filter((conversation) => conversation.assigned_to && conversation.system_tag).map((conversation) => [conversation.system_tag.key, conversation.system_tag])).values()].map((tag) => {
+                const on = assignmentFilter === tag.key
+                return (
+                  <button
+                    key={tag.key}
+                    onClick={() => setAssignmentFilter(on ? null : tag.key)}
+                    className="shrink-0 rounded-full px-3 py-1 text-[13px] transition-colors"
+                    style={{
+                      background: on ? `${tag.color}26` : dark ? '#202c33' : '#f0f2f5',
+                      color: on ? tag.color : theme.textSecondary,
+                    }}
+                  >
+                    {tag.label}
                   </button>
                 )
               })}
@@ -601,6 +695,15 @@ export default function WhatsAppPage() {
                           </span>
                         </span>
                         <span className="flex items-center gap-1.5 shrink-0">
+                          {conversation.system_tag ? (
+                            <span
+                              className="max-w-[100px] truncate rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                              style={{ background: `${conversation.system_tag.color}1f`, color: conversation.system_tag.color }}
+                              title={conversation.system_tag.label || undefined}
+                            >
+                              {conversation.system_tag.label}
+                            </span>
+                          ) : null}
                           {conversation.bot_status === 'paused' && (
                             <BotOff className="w-3.5 h-3.5" style={{ color: theme.textSecondary }} />
                           )}
@@ -665,7 +768,62 @@ export default function WhatsAppPage() {
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  <div
+                  {canEdit ? (
+                    <select
+                      value={active.status}
+                      onChange={(event) => void setStatus(active, event.target.value as 'open' | 'pending' | 'closed')}
+                      className="hidden h-8 rounded-full border-0 px-2 text-[11px] font-medium outline-none sm:block"
+                      style={{ background: dark ? '#111b21' : '#ffffff', color: theme.textSecondary }}
+                      aria-label="Conversation status"
+                    >
+                      {!active.assigned_to ? <option value="open">Open</option> : null}
+                      {active.assigned_to ? <option value="pending">In progress</option> : null}
+                      <option value="closed">Closed</option>
+                    </select>
+                  ) : null}
+                  {active.system_tag ? (
+                    <span
+                      className="hidden rounded-full px-2.5 py-1 text-[11px] font-semibold md:inline-flex"
+                      style={{ background: `${active.system_tag.color}1f`, color: active.system_tag.color }}
+                    >
+                      {active.system_tag.label}
+                    </span>
+                  ) : null}
+                  {isOwner && canEdit ? (
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setTransferOpen((open) => !open)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium"
+                        style={{ background: dark ? '#111b21' : '#ffffff', color: theme.textSecondary }}
+                      >
+                        {transferring ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserRound className="h-3.5 w-3.5" />}
+                        Transfer chat <ChevronDown className="h-3 w-3" />
+                      </button>
+                      {transferOpen ? (
+                        <>
+                          <button className="fixed inset-0 z-40" onClick={() => setTransferOpen(false)} aria-label="Close transfer menu" />
+                          <div className="absolute right-0 top-10 z-50 min-w-[220px] rounded-lg border py-1 shadow-xl" style={{ background: dark ? '#233138' : '#ffffff', borderColor: theme.border }}>
+                            {salesAgents.length === 0 ? (
+                              <p className="px-3 py-2 text-xs" style={{ color: theme.textSecondary }}>No agent has WhatsApp Full Access.</p>
+                            ) : salesAgents.map((agent) => (
+                              <button
+                                key={agent.user_id}
+                                onClick={() => void transferChat(active, agent.user_id)}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px]"
+                                style={{ color: theme.text }}
+                              >
+                                <UserRound className="h-3.5 w-3.5" />
+                                <span className="flex-1">{agent.full_name}</span>
+                                {active.assigned_to === agent.user_id ? <Check className="h-3.5 w-3.5" style={{ color: WA.green }} /> : null}
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {canEdit ? <div
                     className="hidden md:flex items-center gap-2 rounded-full px-3 py-1.5"
                     style={{ background: dark ? '#111b21' : '#ffffff' }}
                   >
@@ -673,7 +831,7 @@ export default function WhatsAppPage() {
                       AI
                     </span>
                     <Switch size="sm" checked={active.bot_status === 'active'} onChange={() => toggleBot(active)} />
-                  </div>
+                  </div> : null}
                   <IconButton
                     title={sidebarOpen ? 'Hide contact info' : 'Contact info'}
                     onClick={() => setSidebarOpen(!sidebarOpen)}
@@ -683,6 +841,13 @@ export default function WhatsAppPage() {
                   </IconButton>
                 </div>
               </header>
+
+              {active.ai_handoff_summary ? (
+                <div className="flex shrink-0 items-center gap-2 border-b px-4 py-2 text-[12px]" style={{ background: dark ? '#182229' : '#fff7e6', borderColor: theme.border, color: theme.textSecondary }}>
+                  <BotOff className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate" title={active.ai_handoff_summary}>{active.ai_handoff_summary}</span>
+                </div>
+              ) : null}
 
               {/* Message list */}
               <div
@@ -772,7 +937,7 @@ export default function WhatsAppPage() {
               )}
 
               {/* Composer */}
-              <div
+              {canEdit ? <div
                 className="shrink-0 flex items-end gap-2 px-4 py-2"
                 style={{ background: theme.composerBg }}
               >
@@ -871,7 +1036,11 @@ export default function WhatsAppPage() {
                 >
                   {sending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
                 </button>
-              </div>
+              </div> : (
+                <div className="flex shrink-0 items-center justify-center gap-2 px-4 py-3 text-xs" style={{ background: theme.composerBg, color: theme.textSecondary }}>
+                  <Clock3 className="h-3.5 w-3.5" /> View only — replies and conversation changes are disabled.
+                </div>
+              )}
             </>
           )}
         </section>
@@ -884,6 +1053,7 @@ export default function WhatsAppPage() {
           >
             <ContactSidebar
               conversation={active}
+              readOnly={!canEdit}
               onClose={() => setSidebarOpen(false)}
               onUpdated={(patch) => patchConversation(active.id, patch)}
             />
