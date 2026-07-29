@@ -38,24 +38,71 @@ messaging is unaffected.
 **Until `add_avatars_bucket.sql` runs**, avatar uploads in Settings → Your
 profile fail with a clear Storage error; name/email editing is unaffected.
 
-## 2. Invite links
+## 2. Public URL and Supabase email confirmation
 
-Invite URLs resolve their origin from, in order:
+The app builds invite links and Supabase's `emailRedirectTo` from the domain
+that actually received the request. A stale `NEXT_PUBLIC_APP_URL` value can no
+longer override a live custom domain. Set the canonical value anyway because
+server-rendering and integrations use it as a fallback:
 
-1. `NEXT_PUBLIC_APP_URL` / `NEXT_PUBLIC_SITE_URL`
-2. `X-Forwarded-Host` (set by Vercel, nginx, Cloudflare)
-3. The raw `Host` header
+```text
+NEXT_PUBLIC_APP_URL=https://<your-production-domain>
+```
 
-Setting `NEXT_PUBLIC_APP_URL` explicitly is the reliable option.
+Use only the origin: include `https://`, and do not add a path or trailing
+slash. Because this is a `NEXT_PUBLIC_` value, redeploy after changing it.
 
-## 3. Removed routes
+Supabase also has its own redirect allow-list. It silently falls back to its
+**Site URL** when `emailRedirectTo` is not allowed; a project left at the
+default therefore sends an invitee to `http://localhost:3000` regardless of
+application code. In **Supabase Dashboard → Authentication → URL
+Configuration**, set:
+
+```text
+Site URL:       https://<your-production-domain>
+Redirect URLs: https://<your-production-domain>/auth/callback**
+```
+
+The callback glob is limited to the one auth route, while allowing its
+URL-encoded `next` query (used to return a verified sales agent to the exact
+`/join/[token]` page). Keep `http://localhost:3000/auth/callback**` as an
+additional redirect only if local signup testing is needed. Vercel preview
+signup requires a separate Vercel preview wildcard; do not use a broad custom-
+domain wildcard for production.
+
+Finally, check **Authentication → Email Templates → Confirm signup**. The
+confirmation button must use Supabase's generated confirmation URL:
+
+```html
+<a href="{{ .ConfirmationURL }}">Confirm email address</a>
+```
+
+A customized template that links to `{{ .SiteURL }}` ignores the
+`emailRedirectTo` supplied by the app and recreates the localhost bug.
+
+After deployment, a newly invited agent follows this complete flow:
+
+1. account creation requests
+   `https://<your-production-domain>/auth/callback?next=%2Fjoin%2F...`;
+2. Supabase verifies the email and sends the PKCE code/token hash to that
+   callback;
+3. the callback establishes the session on the same custom domain and returns
+   the agent to the invitation so it can be accepted.
+
+## 3. Invite links
+
+Invite URLs use `X-Forwarded-Host` (Vercel/nginx/Cloudflare), then the request's
+`Host`/origin. This keeps links on the custom domain through reverse proxies.
+Malformed forwarded hosts are ignored rather than emitted into a link.
+
+## 4. Removed routes
 
 - `/admin/billing` — deleted along with the Billing & Plan settings section.
 - `/signup` — self-service registration removed. New users sign up inline
   on invite pages (`/join/[token]`).
 - `/properties`, `/book` — static portal pages removed.
 
-## 4. White-label model
+## 5. White-label model
 
 This product is now a white-label, one-time-fee SaaS. Each deployment
 serves a single business. Key changes:
