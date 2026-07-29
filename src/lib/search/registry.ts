@@ -108,6 +108,7 @@ export const COMMANDS: CommandItem[] = [
   { id: 'settings-whatsapp', label: 'Settings → WhatsApp', description: 'Workspace WhatsApp connection summary', group: 'Settings', icon: MessageCircle, kind: 'page', href: `/admin/settings?${TAB_PARAM}=whatsapp`, keywords: ['meta', 'cloud api'] },
   { id: 'settings-fields', label: 'Settings → Fields & tags', description: 'Custom CRM fields and contact tags', group: 'Settings', icon: Tags, kind: 'page', href: `/admin/settings?${TAB_PARAM}=fields`, keywords: ['custom fields', 'tags', 'crm fields'] },
   { id: 'settings-accounts', label: 'Settings → Created accounts', description: 'All created accounts (verified & unverified) and deletion', group: 'Settings', icon: Users, kind: 'page', href: `/admin/settings?${TAB_PARAM}=accounts`, keywords: ['accounts', 'users', 'created accounts', 'unverified', 'verified', 'delete account'] },
+  { id: 'settings-website-knowledge', label: 'Settings → Website Knowledge', description: 'Import content from your website into the AI Knowledge Base', group: 'Settings', icon: Globe, kind: 'page', href: `/admin/settings?${TAB_PARAM}=website-knowledge`, keywords: ['website import', 'crawl', 'scrape', 'website content', 'auto import', 'knowledge base'] },
 
   // ----------------------------------------------------------- Actions
   {
@@ -259,6 +260,16 @@ export const COMMANDS: CommandItem[] = [
     kind: 'action',
     href: '/admin/tickets',
     keywords: ['support', 'help desk'],
+  },
+  {
+    id: 'website-knowledge-import',
+    label: 'Import website knowledge',
+    description: 'Crawl your website and import content into the AI Knowledge Base',
+    group: 'Actions',
+    icon: Globe,
+    kind: 'action',
+    href: `/admin/settings?${TAB_PARAM}=website-knowledge`,
+    keywords: ['website import', 'crawl', 'scrape', 'website content', 'import website', 'auto knowledge'],
   },
   {
     id: 'mark-notifications-read',
