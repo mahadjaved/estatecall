@@ -151,15 +151,15 @@ export default function DashboardHeader() {
 
   return (
     <header className="pointer-events-none absolute inset-x-0 top-0 z-30">
-      {/* Scroll backdrop: a soft gray wash starting at the very top edge and
+      {/* Scroll backdrop: a progressive wash starting at the very top edge and
           fading out just below the pills (pill row is 3rem tall incl. its
-          0.75rem offset; the wash is 4.5rem). Only appears once scrolled. */}
+          0.75rem offset; the wash is 4.5rem). Only appears once scrolled.
+          The colour comes from `.scroll-fade-top` so it tracks the admin's
+          accent in light mode and fades from pure black in dark mode. */}
       <div
         aria-hidden
         className={cn(
-          'absolute inset-x-0 top-0 h-[4.5rem] bg-gradient-to-b transition-opacity duration-300',
-          'from-slate-200/90 via-slate-200/40 to-transparent',
-          'dark:from-neutral-800/80 dark:via-neutral-800/40',
+          'absolute inset-x-0 top-0 h-[4.5rem] scroll-fade-top transition-opacity duration-300',
           scrolled ? 'opacity-100' : 'opacity-0'
         )}
       />

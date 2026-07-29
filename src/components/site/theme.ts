@@ -125,6 +125,16 @@ export function getSiteTheme(website?: Website | null): SiteTheme {
       }
 }
 
+/**
+ * Google Fonts family names must be URL-encoded with `+` for spaces — the
+ * css2 API rejects `%20` with a 400, which silently killed every multi-word
+ * family ("Playfair Display", "Cormorant Garamond") and left the page on the
+ * system fallback.
+ */
+function fontFamilyParam(name: string): string {
+  return encodeURIComponent(name.trim()).replace(/%20/g, '+')
+}
+
 /** Injects the Google Fonts stylesheet for the body + paired serif faces. */
 export function useSiteFonts(theme: SiteTheme) {
   useEffect(() => {
@@ -133,14 +143,30 @@ export function useSiteFonts(theme: SiteTheme) {
     const serif = theme.serifFont
     families.add(
       body === 'Cormorant Garamond' || body === 'Playfair Display'
-        ? `family=${encodeURIComponent(body)}:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500`
-        : `family=${encodeURIComponent(body)}:wght@300;400;500;600`,
+        ? `family=${fontFamilyParam(body)}:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500`
+        : `family=${fontFamilyParam(body)}:wght@300;400;500;600`,
     )
     if (serif !== body) {
-      families.add(`family=${encodeURIComponent(serif)}:ital,wght@0,400;0,500;0,600;1,400;1,500`)
+      families.add(`family=${fontFamilyParam(serif)}:ital,wght@0,400;0,500;0,600;1,400;1,500`)
     }
     const href = `https://fonts.googleapis.com/css2?${[...families].join('&')}&display=swap`
-    const id = `site-fonts-${body}-${serif}`
+    // Ids must be valid CSS/DOM ids — family names contain spaces.
+    const id = `site-fonts-${body}-${serif}`.replace(/\s+/g, '-').toLowerCase()
+
+    // Preconnect once so the font files start downloading immediately.
+    if (!document.getElementById('site-fonts-preconnect')) {
+      const pre1 = document.createElement('link')
+      pre1.id = 'site-fonts-preconnect'
+      pre1.rel = 'preconnect'
+      pre1.href = 'https://fonts.googleapis.com'
+      document.head.appendChild(pre1)
+      const pre2 = document.createElement('link')
+      pre2.rel = 'preconnect'
+      pre2.href = 'https://fonts.gstatic.com'
+      pre2.crossOrigin = 'anonymous'
+      document.head.appendChild(pre2)
+    }
+
     if (!document.getElementById(id)) {
       const link = document.createElement('link')
       link.id = id
