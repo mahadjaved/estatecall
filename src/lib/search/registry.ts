@@ -107,6 +107,7 @@ export const COMMANDS: CommandItem[] = [
   { id: 'settings-business', label: 'Settings → Business profile', description: 'Agency name, phone, address, branding', group: 'Settings', icon: Building2, kind: 'page', href: `/admin/settings?${TAB_PARAM}=business-profile`, keywords: ['branding', 'company', 'agency', 'logo', 'business name'] },
   { id: 'settings-whatsapp', label: 'Settings → WhatsApp', description: 'Workspace WhatsApp connection summary', group: 'Settings', icon: MessageCircle, kind: 'page', href: `/admin/settings?${TAB_PARAM}=whatsapp`, keywords: ['meta', 'cloud api'] },
   { id: 'settings-fields', label: 'Settings → Fields & tags', description: 'Custom CRM fields and contact tags', group: 'Settings', icon: Tags, kind: 'page', href: `/admin/settings?${TAB_PARAM}=fields`, keywords: ['custom fields', 'tags', 'crm fields'] },
+  { id: 'settings-accounts', label: 'Settings → Created accounts', description: 'All created accounts (verified & unverified) and deletion', group: 'Settings', icon: Users, kind: 'page', href: `/admin/settings?${TAB_PARAM}=accounts`, keywords: ['accounts', 'users', 'created accounts', 'unverified', 'verified', 'delete account'] },
 
   // ----------------------------------------------------------- Actions
   {
