@@ -94,45 +94,43 @@ export function buildKnowledgeDocumentContent(args: {
   importedAt: string
   crawlVersion: number
 }): string {
-  const { url, extracted, processed, importedAt, crawlVersion } = args
+  const { url, extracted, processed } = args
   const sections: string[] = []
 
-  sections.push('Website knowledge import')
-  sections.push(`Source page: ${url}`)
-  sections.push(`Import date: ${new Date(importedAt).toISOString()}`)
-  sections.push(`Last updated from website: ${new Date(importedAt).toISOString()}`)
-  sections.push(`Crawl version: ${crawlVersion}`)
-  sections.push(`Page title: ${processed.title}`)
-  sections.push(`Page type: ${processed.pageType}`)
-  if (extracted.description) sections.push(`Meta description: ${extracted.description}`)
-  if (processed.summary) sections.push(`Summary: ${processed.summary}`)
+  sections.push(`# ${processed.title || 'Website Page'}\nSource URL: ${url}\nPage Type: ${processed.pageType}`)
 
-  appendList(sections, 'Important business information', processed.importantBusinessInfo)
-  appendList(sections, 'Services offered', processed.servicesOffered)
-  appendList(sections, 'Cities and service areas', processed.serviceAreas)
-  appendList(sections, 'Office hours', processed.officeHours)
-  appendList(sections, 'Agent information', processed.agentInformation)
-  appendList(sections, 'Property information', processed.propertyInformation)
+  if (processed.summary) {
+    sections.push(`## Overview\n${processed.summary}`)
+  } else if (extracted.description) {
+    sections.push(`## Overview\n${extracted.description}`)
+  }
+
+  appendList(sections, '## Important Business Facts & Contact Info', processed.importantBusinessInfo)
+  appendList(sections, '## Services Offered', processed.servicesOffered)
+  appendList(sections, '## Service Areas & Locations', processed.serviceAreas)
+  appendList(sections, '## Office Hours & Availability', processed.officeHours)
+  appendList(sections, '## Team & Agent Information', processed.agentInformation)
+  appendList(sections, '## Property & Listing Information', processed.propertyInformation)
 
   const contact: string[] = [
     ...processed.contactDetails.emails.map((email) => `Email: ${email}`),
     ...processed.contactDetails.phones.map((phone) => `Phone: ${phone}`),
     ...processed.contactDetails.addresses.map((address) => `Address: ${address}`),
   ]
-  appendList(sections, 'Contact details', contact)
+  appendList(sections, '## Contact Details', contact)
 
   if (processed.faqs.length > 0) {
-    sections.push('Frequently asked questions')
+    sections.push('## Frequently Asked Questions (FAQ)')
     for (const faq of processed.faqs) {
-      sections.push(`Q: ${faq.question}`)
-      sections.push(`A: ${faq.answer}`)
+      sections.push(`Q: ${faq.question}\nA: ${faq.answer}`)
     }
   }
 
-  if (extracted.headings.length > 0) appendList(sections, 'Page headings', extracted.headings)
+  if (extracted.headings.length > 0) appendList(sections, '## Key Topics & Headings', extracted.headings)
 
-  sections.push('Clean page content')
-  sections.push(extracted.text)
+  if (extracted.text?.trim()) {
+    sections.push('## Complete Website Page Content\n' + extracted.text.trim())
+  }
 
   return sections.filter(Boolean).join('\n\n')
 }

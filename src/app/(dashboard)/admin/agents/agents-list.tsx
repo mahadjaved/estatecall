@@ -193,21 +193,18 @@ export default function AgentsList() {
     if (!newDocTitle.trim() || !newDocContent.trim() || !editingAgent) return
     setAddingDoc(true)
     try {
-      const supabase = createClient()
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
-      const business = await getAccessibleBusiness(supabase, user, 'id')
-      if (!business) return
-
-      const res = await supabase.from('ai_knowledge_documents').insert({
-        business_id: business.id,
-        agent_id: editingAgent.id,
-        title: newDocTitle.trim(),
-        content: newDocContent.trim(),
-      }).select().single()
-
-      if (res.error) {
-        addToast({ title: res.error.message, type: 'error', variant: 'compact' })
+      const res = await fetch('/api/ai/knowledge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: newDocTitle.trim(),
+          content: newDocContent.trim(),
+          agent_id: editingAgent.id,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        addToast({ title: data.error || 'Failed to add document', type: 'error', variant: 'compact' })
       } else {
         addToast({ title: 'Document added to agent', type: 'success', variant: 'compact' })
         setNewDocTitle('')
@@ -215,7 +212,7 @@ export default function AgentsList() {
         setShowAddDocForAgent(false)
         fetchAgents()
       }
-    } catch (e) {
+    } catch {
       addToast({ title: 'Failed to add document', type: 'error', variant: 'compact' })
     }
     setAddingDoc(false)
@@ -225,14 +222,12 @@ export default function AgentsList() {
     if (!window.confirm('Delete this document? This cannot be undone.')) return
     setDeletingDocId(docId)
     try {
-      const supabase = createClient()
-      const { error } = await supabase
-        .from('ai_knowledge_documents')
-        .delete()
-        .eq('id', docId)
-      
-      if (error) {
-        addToast({ title: error.message, type: 'error', variant: 'compact' })
+      const res = await fetch(`/api/ai/knowledge/${docId}`, {
+        method: 'DELETE',
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        addToast({ title: data.error || 'Failed to delete document', type: 'error', variant: 'compact' })
       } else {
         addToast({ title: 'Document deleted', type: 'success', variant: 'compact' })
         fetchAgents()

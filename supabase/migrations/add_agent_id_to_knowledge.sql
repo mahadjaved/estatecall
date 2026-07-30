@@ -64,30 +64,40 @@ BEGIN
     RETURN;
   END IF;
 
-  -- Keep alphanumeric tokens of 2+ chars, OR them together.
+  -- Remove non-alphanumeric tokens and tokens that stem to empty tsvector (stopwords)
   SELECT string_agg(t, ' | ')
     INTO terms
     FROM (
       SELECT DISTINCT regexp_replace(lower(tok), '[^a-z0-9]', '', 'g') AS t
         FROM unnest(regexp_split_to_array(query_text, '\s+')) AS tok
     ) cleaned
-   WHERE length(t) >= 2;
+   WHERE length(t) >= 2
+     AND to_tsvector('english', t) != ''::tsvector;
 
   IF terms IS NULL OR terms = '' THEN
+    BEGIN
+      tsq := plainto_tsquery('english', query_text);
+    EXCEPTION WHEN OTHERS THEN
+      RETURN;
+    END;
+  ELSE
+    BEGIN
+      tsq := to_tsquery('english', terms);
+    EXCEPTION WHEN OTHERS THEN
+      BEGIN
+        tsq := plainto_tsquery('english', query_text);
+      EXCEPTION WHEN OTHERS THEN
+        RETURN;
+      END;
+    END;
+  END IF;
+
+  IF tsq IS NULL OR tsq = ''::tsquery THEN
     RETURN;
   END IF;
 
-  -- to_tsquery is strict about syntax; a malformed query must not 500 the
-  -- reply engine, so fall back to returning nothing.
-  BEGIN
-    tsq := to_tsquery('english', terms);
-  EXCEPTION WHEN OTHERS THEN
-    RETURN;
-  END;
-
-  -- If target_agent_id is provided, search both universal AND agent-specific knowledge
-  -- If target_agent_id is NULL, search only universal knowledge (agent_id IS NULL)
   IF target_agent_id IS NOT NULL THEN
+    -- Return both Universal Knowledge (agent_id IS NULL) AND Bot-Specific Knowledge (agent_id = target_agent_id)
     RETURN QUERY
     SELECT c.id,
            c.document_id,
@@ -102,7 +112,7 @@ BEGIN
      ORDER BY rank DESC
      LIMIT GREATEST(match_limit, 1);
   ELSE
-    -- Only universal knowledge
+    -- Return ONLY Universal Knowledge (agent_id IS NULL)
     RETURN QUERY
     SELECT c.id,
            c.document_id,
@@ -117,6 +127,21 @@ BEGIN
      ORDER BY rank DESC
      LIMIT GREATEST(match_limit, 1);
   END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.search_ai_knowledge(
+  target_business_id UUID,
+  query_text TEXT,
+  match_limit INTEGER DEFAULT 5
+)
+RETURNS TABLE (id UUID, document_id UUID, content TEXT, title TEXT, rank REAL)
+LANGUAGE plpgsql
+STABLE
+AS $$
+BEGIN
+  RETURN QUERY
+  SELECT * FROM public.search_ai_knowledge(target_business_id, query_text, match_limit, NULL::UUID);
 END;
 $$;
 

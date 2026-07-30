@@ -61,31 +61,75 @@ BEGIN
       SELECT DISTINCT regexp_replace(lower(tok), '[^a-z0-9]', '', 'g') AS t
         FROM unnest(regexp_split_to_array(query_text, '\s+')) AS tok
     ) cleaned
-   WHERE length(t) >= 2;
+   WHERE length(t) >= 2
+     AND to_tsvector('english', t) != ''::tsvector;
 
   IF terms IS NULL OR terms = '' THEN
+    BEGIN
+      tsq := plainto_tsquery('english', query_text);
+    EXCEPTION WHEN OTHERS THEN
+      RETURN;
+    END;
+  ELSE
+    BEGIN
+      tsq := to_tsquery('english', terms);
+    EXCEPTION WHEN OTHERS THEN
+      BEGIN
+        tsq := plainto_tsquery('english', query_text);
+      EXCEPTION WHEN OTHERS THEN
+        RETURN;
+      END;
+    END;
+  END IF;
+
+  IF tsq IS NULL OR tsq = ''::tsquery THEN
     RETURN;
   END IF;
 
-  BEGIN
-    tsq := to_tsquery('english', terms);
-  EXCEPTION WHEN OTHERS THEN
-    RETURN;
-  END;
+  IF target_agent_id IS NOT NULL THEN
+    RETURN QUERY
+    SELECT c.id,
+           c.document_id,
+           c.content,
+           d.title,
+           ts_rank(c.fts, tsq) AS rank
+      FROM public.ai_knowledge_chunks c
+      JOIN public.ai_knowledge_documents d ON d.id = c.document_id
+     WHERE c.business_id = target_business_id
+       AND c.fts @@ tsq
+       AND (c.agent_id IS NULL OR c.agent_id = target_agent_id)
+     ORDER BY rank DESC
+     LIMIT GREATEST(match_limit, 1);
+  ELSE
+    RETURN QUERY
+    SELECT c.id,
+           c.document_id,
+           c.content,
+           d.title,
+           ts_rank(c.fts, tsq) AS rank
+      FROM public.ai_knowledge_chunks c
+      JOIN public.ai_knowledge_documents d ON d.id = c.document_id
+     WHERE c.business_id = target_business_id
+       AND c.fts @@ tsq
+       AND c.agent_id IS NULL
+     ORDER BY rank DESC
+     LIMIT GREATEST(match_limit, 1);
+  END IF;
+END;
+$$;
 
+CREATE OR REPLACE FUNCTION public.search_ai_knowledge(
+  target_business_id UUID,
+  query_text TEXT,
+  match_limit INTEGER DEFAULT 5
+)
+RETURNS TABLE (id UUID, document_id UUID, content TEXT, title TEXT, rank REAL)
+LANGUAGE plpgsql
+STABLE
+AS $$
+BEGIN
   RETURN QUERY
-  SELECT c.id,
-         c.document_id,
-         c.content,
-         d.title,
-         ts_rank(c.fts, tsq) AS rank
-    FROM public.ai_knowledge_chunks c
-    JOIN public.ai_knowledge_documents d ON d.id = c.document_id
-   WHERE c.business_id = target_business_id
-     AND c.fts @@ tsq
-     AND (target_agent_id IS NULL OR c.agent_id IS NULL OR c.agent_id = target_agent_id)
-   ORDER BY rank DESC
-   LIMIT GREATEST(match_limit, 1);
+  SELECT * FROM public.search_ai_knowledge(target_business_id, query_text, match_limit, NULL::UUID);
 END;
 $$;
 

@@ -9,10 +9,10 @@
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 import type { KnowledgeHit } from './types'
 
-const CHUNK_TARGET = 900
-const CHUNK_OVERLAP = 120
+const CHUNK_TARGET = 1200
+const CHUNK_OVERLAP = 200
 
-/** Split text into chunks, preferring paragraph then sentence boundaries. */
+/** Split text into chunks, preferring section headings, then paragraphs, then sentence boundaries. */
 export function chunkText(input: string, target = CHUNK_TARGET, overlap = CHUNK_OVERLAP): string[] {
   const text = (input || '').replace(/\r\n/g, '\n').trim()
   if (!text) return []
@@ -26,10 +26,11 @@ export function chunkText(input: string, target = CHUNK_TARGET, overlap = CHUNK_
 
     if (end < text.length) {
       const slice = text.slice(cursor, end)
+      const heading = Math.max(slice.lastIndexOf('\n## '), slice.lastIndexOf('\n# '), slice.lastIndexOf('\n\n#'))
       const para = slice.lastIndexOf('\n\n')
       const sentence = Math.max(slice.lastIndexOf('. '), slice.lastIndexOf('! '), slice.lastIndexOf('? '))
       const space = slice.lastIndexOf(' ')
-      const cut = para > target * 0.4 ? para : sentence > target * 0.4 ? sentence + 1 : space > 0 ? space : -1
+      const cut = heading > target * 0.3 ? heading : para > target * 0.35 ? para : sentence > target * 0.4 ? sentence + 1 : space > 0 ? space : -1
       if (cut > 0) end = cursor + cut
     }
 
@@ -115,28 +116,49 @@ export async function searchKnowledge(
 
   if (error) {
     console.error('[ai] knowledge search RPC failed, trying fallback:', error.message)
+    if (opts.agentId && (/target_agent_id/i.test(error.message) || /function.*does not exist/i.test(error.message))) {
+      const { data: retryData, error: retryErr } = await supabase.rpc('search_ai_knowledge', {
+        target_business_id: businessId,
+        query_text: query,
+        match_limit: opts.limit,
+      })
+      if (!retryErr && retryData && retryData.length > 0) return retryData as KnowledgeHit[]
+    }
   }
 
   // Fallback path for older deployments where the RPC has not been applied
   // yet, or for natural-language queries that full-text search ranks too
   // strictly. This keeps the dashboard's "Test retrieval" button useful
   // instead of silently returning nothing.
+  const STOPWORDS = new Set([
+    'what', 'whats', "what's", 'is', 'are', 'your', 'my', 'the', 'a', 'an', 'in', 'on', 'at',
+    'to', 'for', 'of', 'and', 'or', 'do', 'does', 'did', 'have', 'has', 'had', 'can', 'could',
+    'would', 'should', 'will', 'with', 'about', 'from', 'how', 'when', 'where', 'who',
+    'which', 'why', 'we', 'you', 'i', 'it', 'this', 'that', 'our', 'us', 'me', 'be',
+    'been', 'being', 'am', 'was', 'were', 'any', 'some', 'all', 'there', 'here', 'tell', 'me', 'know'
+  ])
+
   const terms = query
     .toLowerCase()
     .split(/\s+/)
     .map((term) => term.replace(/[^a-z0-9]/g, ''))
-    .filter((term) => term.length >= 3)
-    .slice(0, 8)
+    .filter((term) => term.length >= 2 && !STOPWORDS.has(term))
+    .slice(0, 10)
 
   if (terms.length === 0) return []
 
   let fallbackQuery = supabase
     .from('ai_knowledge_chunks')
-    .select('id, document_id, content, ai_knowledge_documents!inner(title)')
+    .select('id, document_id, content, ai_knowledge_documents!inner(title), created_at')
     .eq('business_id', businessId)
-    .limit(Math.max(opts.limit * 20, 50))
+    .order('created_at', { ascending: false })
+    .limit(Math.max(opts.limit * 30, 200))
 
-  if (opts.agentId) fallbackQuery = fallbackQuery.or(`agent_id.is.null,agent_id.eq.${opts.agentId}`)
+  if (opts.agentId) {
+    fallbackQuery = fallbackQuery.or(`agent_id.is.null,agent_id.eq.${opts.agentId}`)
+  } else {
+    fallbackQuery = fallbackQuery.is('agent_id', null)
+  }
 
   const { data: fallbackRows, error: fallbackError } = await fallbackQuery
   if (fallbackError) {
