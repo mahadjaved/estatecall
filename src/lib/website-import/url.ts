@@ -260,27 +260,44 @@ function isPrivateOrReservedIp(address: string): boolean {
   return true
 }
 
-function isPrivateOrReservedIpv4(address: string): boolean {
-  const octets = address.split('.').map((part) => Number(part))
-  if (octets.length !== 4 || octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) return true
-  const [a, b, c] = octets
+const BLOCKED_IPV4_CIDRS: Array<[string, number]> = [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.0.2.0', 24],
+  ['192.88.99.0', 24],
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['198.51.100.0', 24],
+  ['203.0.113.0', 24],
+  ['224.0.0.0', 4],
+  ['240.0.0.0', 4],
+]
 
-  return (
-    a === 0 ||
-    a === 10 ||
-    a === 127 ||
-    (a === 100 && b >= 64 && b <= 127) ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 192 && b === 0 && c === 0) ||
-    (a === 192 && b === 0 && c === 2) ||
-    (a === 192 && b === 88 && c === 99) ||
-    (a === 198 && (b === 18 || b === 19)) ||
-    (a === 198 && b === 51 && c === 100) ||
-    (a === 203 && b === 0 && c === 113) ||
-    a >= 224
-  )
+const BLOCKED_IPV4_RANGES = BLOCKED_IPV4_CIDRS.map(([base, prefix]) => ({
+  base: ipv4ToInteger(base),
+  prefix,
+}))
+
+function isPrivateOrReservedIpv4(address: string): boolean {
+  const value = ipv4ToInteger(address)
+  if (value === null) return true
+  return BLOCKED_IPV4_RANGES.some((range) => range.base !== null && ipv4MatchesCidr(value, range.base, range.prefix))
+}
+
+function ipv4ToInteger(address: string): number | null {
+  const octets = address.split('.').map((part) => Number(part))
+  if (octets.length !== 4 || octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) return null
+  return (((octets[0] * 256 + octets[1]) * 256 + octets[2]) * 256 + octets[3]) >>> 0
+}
+
+function ipv4MatchesCidr(address: number, base: number, prefix: number): boolean {
+  const mask = prefix <= 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0
+  return ((address & mask) >>> 0) === ((base & mask) >>> 0)
 }
 
 function isPrivateOrReservedIpv6(address: string): boolean {
