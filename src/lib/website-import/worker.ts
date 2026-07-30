@@ -5,7 +5,7 @@ import { discoverWebsite } from './discovery'
 import { extractCleanContent } from './extract'
 import { WebsiteImportFetcher, isHtmlContentType } from './fetch'
 import { analyzeExtractedPage, buildKnowledgeDocumentContent, contentHash } from './processor'
-import type { DiscoveredPage, WebsiteImportPageRow, WebsiteImportRow, WebsiteImportSchedule, WebsiteImportStatus } from './types'
+import type { DiscoveredPage, WebsiteImportPageRow, WebsiteImportRow, WebsiteImportStatus } from './types'
 import { sanitizeCrawlerError, websiteImportConcurrency } from './url'
 
 const RUNNING_STATUSES: WebsiteImportStatus[] = ['queued', 'crawling', 'processing', 'importing']
@@ -30,15 +30,6 @@ export function isFreshLock(lockedAt: string | null): boolean {
   if (!lockedAt) return false
   const timestamp = new Date(lockedAt).getTime()
   return Number.isFinite(timestamp) && Date.now() - timestamp < STALE_LOCK_MS
-}
-
-export function nextCrawlAt(schedule: WebsiteImportSchedule, from = new Date()): string | null {
-  if (schedule === 'manual') return null
-  const next = new Date(from)
-  if (schedule === 'daily') next.setUTCDate(next.getUTCDate() + 1)
-  if (schedule === 'weekly') next.setUTCDate(next.getUTCDate() + 7)
-  if (schedule === 'monthly') next.setUTCMonth(next.getUTCMonth() + 1)
-  return next.toISOString()
 }
 
 export async function runWebsiteImportJob(importId: string): Promise<void> {
@@ -85,7 +76,6 @@ export async function runWebsiteImportJob(importId: string): Promise<void> {
       last_crawl_at: completedAt.toISOString(),
       completed_at: completedAt.toISOString(),
       locked_at: null,
-      next_crawl_at: nextCrawlAt(row.schedule, completedAt),
     })
 
     if (counters.failed > 0) {
@@ -97,72 +87,8 @@ export async function runWebsiteImportJob(importId: string): Promise<void> {
       last_error: sanitizeCrawlerError(error),
       locked_at: null,
       completed_at: new Date().toISOString(),
-      next_crawl_at: nextCrawlAt(row.schedule),
     })
   }
-}
-
-export async function queueWebsiteImportRun(supabase: SupabaseClient, row: WebsiteImportRow): Promise<WebsiteImportRow | null> {
-  if (isImportRunning(row.status) && isFreshLock(row.locked_at)) return null
-
-  const nextVersion = (row.crawl_version || 0) + 1
-  const { data, error } = await supabase
-    .from('website_knowledge_imports')
-    .update({
-      status: 'queued',
-      crawl_version: nextVersion,
-      pages_discovered: 0,
-      pages_imported: 0,
-      pages_failed: 0,
-      pages_skipped: 0,
-      progress_current: 0,
-      progress_total: 0,
-      last_error: null,
-      started_at: null,
-      completed_at: null,
-      locked_at: null,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', row.id)
-    .select('*')
-    .single()
-
-  if (error) {
-    console.error('[website-import] failed to queue import:', error.message)
-    return null
-  }
-  return data as WebsiteImportRow
-}
-
-export async function runDueWebsiteImports(limit = 3): Promise<{ queued: number; processed: number }> {
-  const supabase = createServiceClient()
-  if (!supabase) return { queued: 0, processed: 0 }
-
-  const now = new Date().toISOString()
-  const { data, error } = await supabase
-    .from('website_knowledge_imports')
-    .select('*')
-    .neq('schedule', 'manual')
-    .lte('next_crawl_at', now)
-    .order('next_crawl_at', { ascending: true })
-    .limit(limit)
-
-  if (error) {
-    console.error('[website-import] failed to load due imports:', error.message)
-    return { queued: 0, processed: 0 }
-  }
-
-  let queued = 0
-  let processed = 0
-  for (const row of (data || []) as WebsiteImportRow[]) {
-    const queuedRow = await queueWebsiteImportRun(supabase, row)
-    if (!queuedRow) continue
-    queued += 1
-    await runWebsiteImportJob(queuedRow.id)
-    processed += 1
-  }
-
-  return { queued, processed }
 }
 
 async function discoverAndPersistPages(

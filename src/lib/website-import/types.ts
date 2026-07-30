@@ -7,8 +7,6 @@ export type WebsiteImportStatus =
   | 'completed'
   | 'failed'
 
-export type WebsiteImportSchedule = 'manual' | 'daily' | 'weekly' | 'monthly'
-
 export type WebsiteImportPageStatus =
   | 'discovered'
   | 'processing'
@@ -28,7 +26,6 @@ export interface WebsiteImportRow {
   root_hostname: string
   sitemap_url: string | null
   status: WebsiteImportStatus
-  schedule: WebsiteImportSchedule
   crawl_version: number
   pages_discovered: number
   pages_imported: number
@@ -38,7 +35,6 @@ export interface WebsiteImportRow {
   progress_total: number
   last_error: string | null
   last_crawl_at: string | null
-  next_crawl_at: string | null
   started_at: string | null
   completed_at: string | null
   locked_at: string | null

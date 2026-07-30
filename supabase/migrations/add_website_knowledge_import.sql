@@ -16,7 +16,6 @@ CREATE TABLE IF NOT EXISTS public.website_knowledge_imports (
   root_hostname TEXT NOT NULL,
   sitemap_url TEXT,
   status TEXT NOT NULL DEFAULT 'idle',
-  schedule TEXT NOT NULL DEFAULT 'manual',
   crawl_version INTEGER NOT NULL DEFAULT 0,
   pages_discovered INTEGER NOT NULL DEFAULT 0,
   pages_imported INTEGER NOT NULL DEFAULT 0,
@@ -26,7 +25,6 @@ CREATE TABLE IF NOT EXISTS public.website_knowledge_imports (
   progress_total INTEGER NOT NULL DEFAULT 0,
   last_error TEXT,
   last_crawl_at TIMESTAMPTZ,
-  next_crawl_at TIMESTAMPTZ,
   started_at TIMESTAMPTZ,
   completed_at TIMESTAMPTZ,
   locked_at TIMESTAMPTZ,
@@ -35,20 +33,12 @@ CREATE TABLE IF NOT EXISTS public.website_knowledge_imports (
 );
 
 CREATE INDEX IF NOT EXISTS idx_website_knowledge_imports_business ON public.website_knowledge_imports (business_id);
-CREATE INDEX IF NOT EXISTS idx_website_knowledge_imports_due ON public.website_knowledge_imports (next_crawl_at) WHERE schedule <> 'manual';
 CREATE INDEX IF NOT EXISTS idx_website_knowledge_imports_status ON public.website_knowledge_imports (status);
 
 DO $$ BEGIN
   ALTER TABLE public.website_knowledge_imports
     ADD CONSTRAINT website_knowledge_imports_status_check
     CHECK (status IN ('idle', 'queued', 'crawling', 'processing', 'importing', 'completed', 'failed'));
-EXCEPTION WHEN duplicate_object THEN NULL;
-END $$;
-
-DO $$ BEGIN
-  ALTER TABLE public.website_knowledge_imports
-    ADD CONSTRAINT website_knowledge_imports_schedule_check
-    CHECK (schedule IN ('manual', 'daily', 'weekly', 'monthly'));
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
 
@@ -105,12 +95,6 @@ CREATE TABLE IF NOT EXISTS public.website_knowledge_pages (
   crawl_version INTEGER NOT NULL DEFAULT 0,
   CONSTRAINT website_knowledge_pages_import_url_key UNIQUE (import_id, url)
 );
-
-DO $$ BEGIN
-  ALTER TABLE public.website_knowledge_pages
-    ADD CONSTRAINT website_knowledge_pages_import_url_key UNIQUE (import_id, url);
-EXCEPTION WHEN duplicate_object THEN NULL;
-END $$;
 
 CREATE INDEX IF NOT EXISTS idx_website_knowledge_pages_import ON public.website_knowledge_pages (import_id);
 CREATE INDEX IF NOT EXISTS idx_website_knowledge_pages_business ON public.website_knowledge_pages (business_id);

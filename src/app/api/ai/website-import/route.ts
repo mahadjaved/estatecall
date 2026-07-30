@@ -2,13 +2,11 @@ import { after, NextRequest, NextResponse } from 'next/server'
 import { requirePermission, isDenied } from '@/lib/business/require-role'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 import { normalizeWebsiteUrl, rootFromUrl, sanitizeCrawlerError } from '@/lib/website-import/url'
-import type { WebsiteImportRow, WebsiteImportSchedule } from '@/lib/website-import/types'
-import { isFreshLock, isImportRunning, nextCrawlAt, runWebsiteImportJob } from '@/lib/website-import/worker'
+import type { WebsiteImportRow } from '@/lib/website-import/types'
+import { isFreshLock, isImportRunning, runWebsiteImportJob } from '@/lib/website-import/worker'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-
-const SCHEDULES: WebsiteImportSchedule[] = ['manual', 'daily', 'weekly', 'monthly']
 
 export async function GET() {
   const auth = await requirePermission('ai_agent', 'view')
@@ -48,7 +46,7 @@ export async function POST(request: NextRequest) {
   const auth = await requirePermission('ai_agent', 'full')
   if (isDenied(auth)) return auth.response
 
-  let body: { url?: string; schedule?: WebsiteImportSchedule }
+  let body: { url?: string }
   try {
     body = await request.json()
   } catch {
@@ -61,7 +59,6 @@ export async function POST(request: NextRequest) {
   try {
     const normalizedUrl = normalizeWebsiteUrl(body.url || '')
     const rootUrl = rootFromUrl(normalizedUrl)
-    const schedule = normalizeSchedule(body.schedule)
 
     const { data: existing, error: loadError } = await supabase
       .from('website_knowledge_imports')
@@ -86,7 +83,6 @@ export async function POST(request: NextRequest) {
       root_hostname: new URL(rootUrl).hostname,
       sitemap_url: null,
       status: 'queued',
-      schedule: schedule || current?.schedule || 'manual',
       crawl_version: nextVersion,
       pages_discovered: 0,
       pages_imported: 0,
@@ -98,7 +94,6 @@ export async function POST(request: NextRequest) {
       started_at: null,
       completed_at: null,
       locked_at: null,
-      next_crawl_at: null,
       updated_at: new Date().toISOString(),
     }
 
@@ -118,49 +113,4 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     return NextResponse.json({ error: sanitizeCrawlerError(error) }, { status: 400 })
   }
-}
-
-export async function PATCH(request: NextRequest) {
-  const auth = await requirePermission('ai_agent', 'full')
-  if (isDenied(auth)) return auth.response
-
-  let body: { schedule?: WebsiteImportSchedule }
-  try {
-    body = await request.json()
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
-  }
-
-  const schedule = normalizeSchedule(body.schedule)
-  if (!schedule) return NextResponse.json({ error: 'Choose a valid refresh schedule.' }, { status: 400 })
-
-  const supabase = createServiceClient()
-  if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
-
-  const { data: existing, error: loadError } = await supabase
-    .from('website_knowledge_imports')
-    .select('*')
-    .eq('business_id', auth.businessId)
-    .maybeSingle()
-
-  if (loadError) return NextResponse.json({ error: loadError.message }, { status: 500 })
-  if (!existing) return NextResponse.json({ error: 'Import a website before enabling automatic refresh.' }, { status: 404 })
-
-  const row = existing as WebsiteImportRow
-  const next = schedule === 'manual' ? null : nextCrawlAt(schedule, row.last_crawl_at ? new Date(row.last_crawl_at) : new Date())
-  const { data, error } = await supabase
-    .from('website_knowledge_imports')
-    .update({ schedule, next_crawl_at: next, updated_at: new Date().toISOString() })
-    .eq('id', row.id)
-    .eq('business_id', auth.businessId)
-    .select('*')
-    .single()
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ import: data })
-}
-
-function normalizeSchedule(value: unknown): WebsiteImportSchedule | null {
-  if (!value) return null
-  return SCHEDULES.includes(value as WebsiteImportSchedule) ? (value as WebsiteImportSchedule) : null
 }

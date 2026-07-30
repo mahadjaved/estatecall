@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { format } from 'date-fns'
 import {
   AlertCircle,
-  CalendarClock,
   CheckCircle2,
   Clock3,
   ExternalLink,
@@ -17,7 +16,6 @@ import { addToast } from '@/lib/toast-store'
 import { cn } from '@/lib/utils'
 
 type ImportStatus = 'idle' | 'queued' | 'crawling' | 'processing' | 'importing' | 'completed' | 'failed'
-type ImportSchedule = 'manual' | 'daily' | 'weekly' | 'monthly'
 
 interface RecentPage {
   url: string
@@ -35,7 +33,6 @@ interface WebsiteImportState {
   root_hostname: string
   sitemap_url: string | null
   status: ImportStatus
-  schedule: ImportSchedule
   crawl_version: number
   pages_discovered: number
   pages_imported: number
@@ -45,7 +42,6 @@ interface WebsiteImportState {
   progress_total: number
   last_error: string | null
   last_crawl_at: string | null
-  next_crawl_at: string | null
   started_at: string | null
   completed_at: string | null
   updated_at: string
@@ -63,13 +59,6 @@ const STATUS_META: Record<ImportStatus, { label: string; tone: string; icon: typ
   failed: { label: 'Failed', tone: 'bg-destructive/10 text-destructive border-destructive/20', icon: AlertCircle },
 }
 
-const SCHEDULE_OPTIONS: Array<{ value: ImportSchedule; label: string; description: string }> = [
-  { value: 'manual', label: 'Manual', description: 'Only import when you click Re-import.' },
-  { value: 'daily', label: 'Daily', description: 'Refresh changed pages once per day.' },
-  { value: 'weekly', label: 'Weekly', description: 'Refresh changed pages once per week.' },
-  { value: 'monthly', label: 'Monthly', description: 'Refresh changed pages once per month.' },
-]
-
 function isRunning(status: ImportStatus) {
   return ['queued', 'crawling', 'processing', 'importing'].includes(status)
 }
@@ -77,10 +66,8 @@ function isRunning(status: ImportStatus) {
 export default function WebsiteKnowledgeImport() {
   const [importState, setImportState] = useState<WebsiteImportState | null>(null)
   const [url, setUrl] = useState('')
-  const [schedule, setSchedule] = useState<ImportSchedule>('manual')
   const [loading, setLoading] = useState(true)
   const [starting, setStarting] = useState(false)
-  const [savingSchedule, setSavingSchedule] = useState(false)
 
   const running = importState ? isRunning(importState.status) : false
   const progress = useMemo(() => {
@@ -103,10 +90,7 @@ export default function WebsiteKnowledgeImport() {
       }
       const nextImport = (data.import || null) as WebsiteImportState | null
       setImportState(nextImport)
-      if (nextImport) {
-        setUrl(nextImport.source_url)
-        setSchedule(nextImport.schedule)
-      }
+      if (nextImport) setUrl(nextImport.source_url)
     } catch {
       if (!quiet) addToast({ title: 'Could not reach the server', type: 'error', variant: 'compact' })
     } finally {
@@ -134,7 +118,7 @@ export default function WebsiteKnowledgeImport() {
       const res = await fetch('/api/ai/website-import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url, schedule }),
+        body: JSON.stringify({ url }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
@@ -149,29 +133,6 @@ export default function WebsiteKnowledgeImport() {
     setStarting(false)
   }
 
-  const saveSchedule = async (nextSchedule: ImportSchedule) => {
-    setSchedule(nextSchedule)
-    if (!importState) return
-    setSavingSchedule(true)
-    try {
-      const res = await fetch('/api/ai/website-import', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ schedule: nextSchedule }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (res.ok) {
-        setImportState(data.import)
-        addToast({ title: 'Refresh schedule updated', type: 'success', variant: 'compact' })
-      } else {
-        addToast({ title: data.error || 'Could not update schedule', type: 'error', variant: 'compact' })
-      }
-    } catch {
-      addToast({ title: 'Could not update schedule', type: 'error', variant: 'compact' })
-    }
-    setSavingSchedule(false)
-  }
-
   const meta = STATUS_META[importState?.status || 'idle']
   const StatusIcon = meta.icon
 
@@ -184,7 +145,7 @@ export default function WebsiteKnowledgeImport() {
               <Globe2 className="w-4 h-4 text-primary" /> Website Knowledge Import
             </h2>
             <p className="text-xs text-muted-foreground mt-1 max-w-2xl">
-              Enter your public website once. EstateCall discovers useful pages, extracts clean business information, and imports it into the existing AI Knowledge Base.
+              Enter your public website once. EstateCall discovers useful pages, extracts clean business information, and imports it into the existing AI Knowledge Base. Use Re-import whenever your website changes.
             </p>
           </div>
           <span className={cn('inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border', meta.tone)}>
@@ -257,43 +218,6 @@ export default function WebsiteKnowledgeImport() {
               )}
             </>
           )}
-        </div>
-      </section>
-
-      <section className="bg-card border rounded-xl overflow-hidden shadow-sm">
-        <div className="p-6 border-b bg-muted/20 flex items-center justify-between gap-3">
-          <div>
-            <h2 className="font-semibold flex items-center gap-2">
-              <CalendarClock className="w-4 h-4 text-primary" /> Automatic Refresh
-            </h2>
-            <p className="text-xs text-muted-foreground mt-1">Refreshes only changed pages and keeps imported knowledge synced.</p>
-          </div>
-          {savingSchedule && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
-        </div>
-        <div className="p-6 space-y-4">
-          <div className="grid gap-3 sm:grid-cols-4">
-            {SCHEDULE_OPTIONS.map((option) => {
-              const active = schedule === option.value
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => (importState ? saveSchedule(option.value) : setSchedule(option.value))}
-                  disabled={savingSchedule}
-                  className={cn(
-                    'text-left rounded-xl border p-4 transition-colors disabled:opacity-60',
-                    active ? 'border-primary bg-primary/5' : 'hover:border-primary/50 bg-card'
-                  )}
-                >
-                  <p className="text-sm font-semibold">{option.label}</p>
-                  <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">{option.description}</p>
-                </button>
-              )
-            })}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Next scheduled refresh: <span className="font-medium text-foreground">{formatDate(importState?.next_crawl_at)}</span>
-          </p>
         </div>
       </section>
 
