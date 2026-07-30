@@ -263,7 +263,7 @@ function isPrivateOrReservedIp(address: string): boolean {
 function isPrivateOrReservedIpv4(address: string): boolean {
   const octets = address.split('.').map((part) => Number(part))
   if (octets.length !== 4 || octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) return true
-  const [a, b] = octets
+  const [a, b, c] = octets
 
   return (
     a === 0 ||
@@ -273,11 +273,12 @@ function isPrivateOrReservedIpv4(address: string): boolean {
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 168) ||
-    (a === 192 && b === 0) ||
-    (a === 192 && b === 0 && octets[2] === 2) ||
+    (a === 192 && b === 0 && c === 0) ||
+    (a === 192 && b === 0 && c === 2) ||
+    (a === 192 && b === 88 && c === 99) ||
     (a === 198 && (b === 18 || b === 19)) ||
-    (a === 198 && b === 51 && octets[2] === 100) ||
-    (a === 203 && b === 0 && octets[2] === 113) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113) ||
     a >= 224
   )
 }
