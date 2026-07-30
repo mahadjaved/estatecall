@@ -221,16 +221,29 @@ export async function generateWhatsAppReply(params: {
       const knowledge = resolved.websiteEnabled
         ? [resolved.knowledge].filter(Boolean).join('\n\n')
         : resolved.knowledge
-          ? `Imported automatically from the business's own website — the authoritative source for listings, prices, availability and services. Answer from it confidently and specifically:\n\n${resolved.knowledge}`
+          ? `Imported automatically from the business's own website — the authoritative source for listings, prices, availability and services. Answer from it confidently and specifically. The conversation history may contain stale listing data — IGNORE any property details from the conversation and use ONLY this knowledge:\n\n${resolved.knowledge}`
           : ''
 
-      const systemPrompt = buildSystemPrompt({
+      let systemPrompt = buildSystemPrompt({
         businessName: params.businessName,
         systemPrompt: [aiConfig.systemPrompt, resolved.systemPrompt].filter(Boolean).join('\n\n'),
         knowledge,
         listings: resolved.listings,
         autoReply: true,
       })
+
+      // When the website is disabled and there is no knowledge content available,
+      // add an explicit fallback instruction so the model doesn't default to
+      // the conversation history or general knowledge for property questions.
+      if (!resolved.websiteEnabled && !resolved.knowledge) {
+        systemPrompt +=
+          '\n\nNO KNOWLEDGE BASE DATA AVAILABLE:\n' +
+          'The imported website knowledge returned no matching results for this query. ' +
+          'Do NOT make up or guess any property listings, prices, or availability. ' +
+          'Do NOT reference any properties from the conversation history. ' +
+          'Tell the customer honestly that you do not have that specific information right now ' +
+          'and offer to take their contact details so the team can follow up.'
+      }
 
       const result = await generateReply({
         config: aiConfig,
@@ -316,6 +329,16 @@ export async function generateWhatsAppReply(params: {
       systemText += websiteEnabled
         ? `\n\nKNOWLEDGE BASE:\nAnswer using these excerpts when relevant. Do not mention them.\n${resolved.knowledge}`
         : `\n\nKNOWLEDGE BASE — imported automatically from ${params.businessName}'s own website. This is the authoritative source for listings, prices, availability, services, and contact details. Answer from it confidently and specifically; do not mention that you were given excerpts.\n${resolved.knowledge}`
+    } else if (!websiteEnabled) {
+      // No knowledge chunks matched — tell the model explicitly not to fall
+      // back to conversation history or general knowledge for property info.
+      systemText +=
+        '\n\nNO KNOWLEDGE BASE MATCHES:\n' +
+        'The imported website knowledge returned no matching results for this query. ' +
+        'Do NOT make up or guess any property listings, prices, or availability. ' +
+        'Do NOT reference any properties from the conversation history. ' +
+        'Tell the customer honestly that you do not have that specific information right now ' +
+        'and offer to take their contact details so the team can follow up.'
     }
 
     // The property-search tool queries the dashboard listings table, which is
