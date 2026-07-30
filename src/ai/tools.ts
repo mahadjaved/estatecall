@@ -62,7 +62,7 @@ export function getSystemPrompt(
   // imported from the business's own website — there is no property tool.
   const inventoryModeNote = listingsEnabled
     ? ''
-    : `\n\nWEBSITE MODE (VERY IMPORTANT):\nThis business uses its own external website. The built-in listing database is DISABLED — do not look for a property search tool and do not reference one. Every property, listing, price, and availability answer must come from the KNOWLEDGE BASE section of this prompt, which was imported automatically from the business's live website and is the only source of truth for inventory.`
+    : `\n\nWEBSITE MODE (VERY IMPORTANT):\nThis business uses its own external website. The built-in listing database is DISABLED — do not look for a property search tool and do not reference one. Every property, listing, price, and availability answer must come from the KNOWLEDGE BASE section of this prompt, which was imported automatically from the business's live website and is the only source of truth for inventory.\n\nCRITICAL — IGNORE CONVERSATION HISTORY PROPERTIES:\nThe conversation history may contain old property listings that were generated before the website was disabled. Those listings are STALE and must ABSOLUTELY be ignored. Do not mention, reference, or repeat any property names, prices, addresses, or details from the chat history. The ONLY valid source for current property information is the KNOWLEDGE BASE section below. If the KNOWLEDGE BASE does not mention a property the customer asks about, say honestly that you do not have that detail right now and offer to connect them with the team.`
 
   const rulesBlock = listingsEnabled
     ? `RULES:
@@ -175,7 +175,7 @@ export function getWhatsAppSystemPrompt(
   // source — so WhatsApp and the website widget tell the same story.
   const inventoryModeNote = listingsEnabled
     ? ''
-    : `\n\nWEBSITE MODE (VERY IMPORTANT):\nThis business uses its own external website. The built-in listing database is DISABLED — do not look for a property search tool and do not reference one. Every property, listing, price, and availability answer must come from the KNOWLEDGE BASE section of this prompt, which was imported automatically from the business's live website and is the only source of truth for inventory.`
+    : `\n\nWEBSITE MODE (VERY IMPORTANT):\nThis business uses its own external website. The built-in listing database is DISABLED — do not look for a property search tool and do not reference one. Every property, listing, price, and availability answer must come from the KNOWLEDGE BASE section of this prompt, which was imported automatically from the business's live website and is the only source of truth for inventory.\n\nCRITICAL — IGNORE CONVERSATION HISTORY PROPERTIES:\nThe conversation history may contain old property listings that were generated before the website was disabled. Those listings are STALE and must ABSOLUTELY be ignored. Do not mention, reference, or repeat any property names, prices, addresses, or details from the chat history. The ONLY valid source for current property information is the KNOWLEDGE BASE section below. If the KNOWLEDGE BASE does not mention a property the customer asks about, say honestly that you do not have that detail right now and offer to connect them with the team.`
 
   const rulesBlock = listingsEnabled
     ? `RULES:
