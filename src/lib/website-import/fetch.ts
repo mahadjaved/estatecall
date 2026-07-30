@@ -1,4 +1,4 @@
-import { assertPublicHttpUrl, canonicalizeCrawlUrl, sameWebsiteDomain, WebsiteImportError } from './url'
+import { assertPublicHttpUrl, sameWebsiteDomain, WebsiteImportError } from './url'
 
 export interface FetchTextOptions {
   rootUrl?: string
@@ -37,7 +37,7 @@ export class WebsiteImportFetcher {
 }
 
 export async function fetchTextFollowingRedirects(inputUrl: string, options: FetchTextOptions = {}): Promise<FetchTextResult> {
-  let currentUrl = canonicalizeCrawlUrl(inputUrl)
+  let currentUrl = normalizeFetchUrl(inputUrl)
   const visited = new Set<string>()
   let redirected = false
 
@@ -76,7 +76,7 @@ export async function fetchTextFollowingRedirects(inputUrl: string, options: Fet
     if (isRedirect(response.status)) {
       const location = response.headers.get('location')
       if (!location) throw new WebsiteImportError('The website returned a redirect without a destination.')
-      const nextUrl = canonicalizeCrawlUrl(location, currentUrl)
+      const nextUrl = normalizeFetchUrl(location, currentUrl)
       if (options.rootUrl && !sameWebsiteDomain(nextUrl, options.rootUrl)) {
         throw new WebsiteImportError('The website redirected to an external domain, so the import was stopped.')
       }
@@ -101,6 +101,31 @@ export async function fetchTextFollowingRedirects(inputUrl: string, options: Fet
 
 function isRedirect(status: number): boolean {
   return status === 301 || status === 302 || status === 303 || status === 307 || status === 308
+}
+
+function normalizeFetchUrl(input: string, base?: string): string {
+  const url = base ? new URL(input, base) : new URL(input)
+  if (!['http:', 'https:'].includes(url.protocol)) throw new WebsiteImportError('Only public HTTP and HTTPS websites can be imported.')
+
+  url.username = ''
+  url.password = ''
+  url.hash = ''
+  url.search = ''
+  url.hostname = url.hostname.toLowerCase()
+  url.pathname = normalizeFetchPathname(url.pathname)
+  return url.toString()
+}
+
+function normalizeFetchPathname(pathname: string): string {
+  let path = pathname || '/'
+  try {
+    path = decodeURI(path)
+  } catch {
+    // Keep the browser-provided encoding if the path is malformed.
+  }
+  path = path.replace(/\/+/g, '/')
+  if (!path.startsWith('/')) path = `/${path}`
+  return encodeURI(path).replace(/[?#]/g, '')
 }
 
 async function readResponseText(response: Response, maxBytes: number): Promise<string> {
