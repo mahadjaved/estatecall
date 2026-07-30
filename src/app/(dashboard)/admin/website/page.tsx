@@ -200,10 +200,41 @@ export default function WebsiteBuilderPage() {
           <div className="flex-1">
             <div className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>Website Builder</div>
             <div className="text-[11px]" style={{ color: 'var(--text-3)' }}>
-              Your custom website is live at{' '}
-              <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="font-medium underline" style={{ color: 'var(--teal-600)' }}>{previewUrl}</a>
-
+              {website.is_published
+                ? <>Your custom website is live at{' '}<a href={previewUrl} target="_blank" rel="noopener noreferrer" className="font-medium underline" style={{ color: 'var(--teal-600)' }}>{previewUrl}</a></>
+                : 'Custom website is disabled — visitors are redirected to the dashboard.'
+              }
             </div>
+          </div>
+        </div>
+
+        {/* Enable / Disable toggle */}
+        <div className="p-4 border-b" style={{ borderColor: 'hsl(var(--divider))' }}>
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="text-[12px] font-semibold" style={{ color: 'var(--text-1)' }}>Custom Website</div>
+              <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-4)' }}>
+                {website.is_published
+                  ? 'Homepage shows your custom site. Listings, chat & AI listing knowledge are active.'
+                  : 'Homepage redirects to dashboard. Listings page is off. Bot uses Knowledge Base only. Widget & Website Import still work.'
+                }
+              </div>
+            </div>
+            <button
+              onClick={() => update('is_published', !website.is_published)}
+              className="relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 shrink-0"
+              style={{
+                background: website.is_published ? 'var(--teal-600)' : '#CBD5E1',
+              }}
+              role="switch"
+              aria-checked={website.is_published}
+              aria-label="Enable or disable custom website"
+            >
+              <span
+                className="inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform duration-200"
+                style={{ transform: website.is_published ? 'translateX(24px)' : 'translateX(4px)' }}
+              />
+            </button>
           </div>
         </div>
 
@@ -505,8 +536,21 @@ export default function WebsiteBuilderPage() {
       <div className="flex-1 flex flex-col min-h-0">
         <div className="px-4 py-2 border-b text-[11px] flex items-center gap-2 shrink-0" style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-raised)', color: 'var(--text-4)' }}>
           <Globe className="w-3 h-3" /> Preview — {WEBSITE_TEMPLATES.find((t) => t.value === website.template)?.label || (website.template === 'pulse' ? 'Noir' : 'Atelier')} template
+          {!website.is_published && (
+            <span className="ml-auto px-2 py-0.5 rounded text-[10px] font-semibold" style={{ background: '#FEF3C7', color: '#92400E' }}>
+              DISABLED
+            </span>
+          )}
         </div>
-        <div className="flex-1 min-h-0 overflow-y-auto">
+        <div className="flex-1 min-h-0 overflow-y-auto relative">
+          {!website.is_published && (
+            <div className="absolute inset-0 z-10 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.06)', pointerEvents: 'none' }}>
+              <div className="text-center px-6 py-4 rounded-xl" style={{ background: 'var(--bg-surface)', boxShadow: '0 4px 24px rgba(0,0,0,0.08)' }}>
+                <div className="text-[14px] font-semibold" style={{ color: 'var(--text-1)' }}>Website is disabled</div>
+                <div className="text-[11px] mt-1" style={{ color: 'var(--text-3)' }}>Enable it above to publish your custom website.</div>
+              </div>
+            </div>
+          )}
           <SitePreview website={website} businessName={business.name} businessSlug={business.slug} listings={listings} />
         </div>
       </div>

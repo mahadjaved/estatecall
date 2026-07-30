@@ -153,6 +153,7 @@ export async function POST(request: Request) {
     let systemExtra = ''
     let knowledgeBlock = ''
     let resolvedAgentId: string | null = null
+    let websiteEnabled = true
 
     if (resolvedBusinessId) {
       const resolved = await resolveAgentForTurn({
@@ -166,12 +167,13 @@ export async function POST(request: Request) {
       })
       resolvedAgentId = resolved.agentId
       listingsContext = resolved.listings
+      websiteEnabled = resolved.websiteEnabled
 
       if (resolved.systemPrompt) systemExtra += `\n\n${resolved.systemPrompt}`
       if (resolved.knowledge) knowledgeBlock = resolved.knowledge
     } else {
-      // Fallback listing fetch (mirrors prior behaviour)
-      if (resolvedBusinessId) {
+      // Fallback listing fetch — only when website is enabled
+      if (resolvedBusinessId && websiteEnabled) {
         const { data: listings } = await supabase
           .from('listings')
           .select('title, property_type, listing_type, status, street_address, city, state, price, bedrooms, bathrooms, area_sqft, features')
@@ -235,7 +237,7 @@ export async function POST(request: Request) {
 
       for (const fc of functionCalls) {
         if (fc.name === 'get_property_info') {
-          if (resolvedBusinessId) {
+          if (resolvedBusinessId && websiteEnabled) {
             let q = supabase
               .from('listings')
               .select('id, title, description, property_type, listing_type, status, street_address, city, state, price, bedrooms, bathrooms, area_sqft, features, agent_id')
@@ -390,7 +392,7 @@ export async function POST(request: Request) {
       const propertyKeywords = ['house', 'apartment', 'listing', 'property', 'properties', 'rent', 'sale', 'bedroom', 'bed', 'bath', 'buy', 'sell', 'price', 'available', 'show me', 'looking for', 'have any', 'inventory']
       const isPropertyIntent = propertyKeywords.some(kw => userMsg.includes(kw))
 
-      if (isPropertyIntent && resolvedBusinessId) {
+      if (isPropertyIntent && resolvedBusinessId && websiteEnabled) {
         const { data: fallbackListings } = await supabase
           .from('listings')
           .select('title, property_type, listing_type, status, street_address, city, state, price, bedrooms, bathrooms, area_sqft, features')
@@ -418,6 +420,11 @@ export async function POST(request: Request) {
         } else {
           text = "I searched our listings but couldn't find any that match your criteria. Could you tell me more about what you're looking for? For example, the type of property, preferred location, or your budget range."
         }
+      } else if (isPropertyIntent && !websiteEnabled) {
+        // Website is disabled — the bot only has Knowledge Base data.
+        // A generic prompt works because the Knowledge Base content was
+        // already injected into the system prompt above.
+        text = "I'd be happy to help you with property information. Could you tell me more about what you're looking for — the type of property, preferred location, or your budget range?"
       } else {
         text = "I'm here to help you find the perfect property! You can ask me about available listings, property prices, schedule viewings, or anything else related to real estate."
       }

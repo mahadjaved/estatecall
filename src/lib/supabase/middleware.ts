@@ -46,8 +46,33 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser()
 
+  const pathname = request.nextUrl.pathname
   const isUnverified = user && !user.email_confirmed_at
-  const isAdminRoute = request.nextUrl.pathname.startsWith('/admin')
+  const isAdminRoute = pathname.startsWith('/admin')
+
+  // ── Disabled-website: block /listings public routes ─────────────────
+  // When the custom website is off, the public listings pages are disabled.
+  // Chat, portal, widget, and all other routes remain functional.
+  if (
+    !isAdminRoute &&
+    (pathname === '/listings' || pathname.startsWith('/listings/'))
+  ) {
+    try {
+      const { data: site } = await supabase
+        .from('websites')
+        .select('is_published')
+        .eq('is_primary', true)
+        .limit(1)
+        .maybeSingle()
+      if (site && (site as { is_published?: boolean }).is_published === false) {
+        const url = request.nextUrl.clone()
+        url.pathname = '/__not_found__'
+        return NextResponse.rewrite(url)
+      }
+    } catch {
+      // Fail open — allow the request through on error
+    }
+  }
 
   if (isUnverified && isAdminRoute) {
     const url = request.nextUrl.clone()
@@ -58,12 +83,12 @@ export async function updateSession(request: NextRequest) {
 
   if (
     !user &&
-    !request.nextUrl.pathname.startsWith('/login') &&
-    !request.nextUrl.pathname.startsWith('/auth') &&
-    !request.nextUrl.pathname.startsWith('/join') &&
-    !request.nextUrl.pathname.startsWith('/sites') &&
-    !request.nextUrl.pathname.startsWith('/widget-demo') &&
-    request.nextUrl.pathname.startsWith('/admin')
+    !pathname.startsWith('/login') &&
+    !pathname.startsWith('/auth') &&
+    !pathname.startsWith('/join') &&
+    !pathname.startsWith('/sites') &&
+    !pathname.startsWith('/widget-demo') &&
+    pathname.startsWith('/admin')
   ) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'
@@ -72,7 +97,7 @@ export async function updateSession(request: NextRequest) {
 
   if (
     user &&
-    request.nextUrl.pathname.startsWith('/login')
+    pathname.startsWith('/login')
   ) {
     const url = request.nextUrl.clone()
     url.pathname = '/admin'
