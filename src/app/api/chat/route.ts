@@ -200,7 +200,12 @@ export async function POST(request: Request) {
     // Always append the business's own AI config instructions + any knowledge
     // the resolver didn't already add (for non-resolved paths).
     const aiConfig = resolvedBusinessId ? await loadAiConfig(resolvedBusinessId) : null
-    let baseSystem = getSystemPrompt(resolvedBusinessName, listingsContext || undefined, timezone || undefined)
+    let baseSystem = getSystemPrompt(
+      resolvedBusinessName,
+      listingsContext || undefined,
+      timezone || undefined,
+      { listingsEnabled: websiteEnabled }
+    )
     if (aiConfig?.systemPrompt?.trim()) {
       systemExtra += `\n\nBUSINESS INSTRUCTIONS:\n${aiConfig.systemPrompt.trim()}`
     }
@@ -208,9 +213,18 @@ export async function POST(request: Request) {
       knowledgeBlock = await knowledgeContextFor(aiConfig, lastMessage?.parts || '')
     }
     if (knowledgeBlock) {
-      systemExtra += `\n\nKNOWLEDGE BASE:\nAnswer using these excerpts when relevant. Do not mention them.\n${knowledgeBlock}`
+      systemExtra += websiteEnabled
+        ? `\n\nKNOWLEDGE BASE:\nAnswer using these excerpts when relevant. Do not mention them.\n${knowledgeBlock}`
+        : `\n\nKNOWLEDGE BASE — imported automatically from ${resolvedBusinessName}'s own website. This is the authoritative source for listings, prices, availability, services, and contact details. Answer from it confidently and specifically; do not mention that you were given excerpts.\n${knowledgeBlock}`
     }
     if (systemExtra) baseSystem += systemExtra
+
+    // When the built-in website is disabled, the listing database is offline
+    // too: the property-search tool must not exist, otherwise the model
+    // reports "no listings" instead of answering from the imported knowledge.
+    const activeFunctionDeclarations = websiteEnabled
+      ? functionDeclarations
+      : functionDeclarations.filter((declaration) => declaration.name !== 'get_property_info')
 
     const model = getGeminiModel(aiConfig?.model, aiConfig?.apiKey || undefined)
 
@@ -219,7 +233,7 @@ export async function POST(request: Request) {
         role: 'system',
         parts: [{ text: baseSystem }],
       },
-      tools: [{ functionDeclarations }],
+      tools: [{ functionDeclarations: activeFunctionDeclarations }],
       history: messages.slice(0, -1).map((m: ChatMessage) => ({
         role: m.role,
         parts: [{ text: m.parts }],
@@ -261,7 +275,11 @@ export async function POST(request: Request) {
           } else {
             toolResults.push({
               name: fc.name,
-              response: { listings: [], count: 0, error: 'No business found' },
+              response: {
+                listings: [],
+                count: 0,
+                error: 'The built-in listing database is disabled for this business. Answer property questions from the knowledge base content in your instructions instead.',
+              },
             })
           }
         } else if (fc.name === 'schedule_appointment') {

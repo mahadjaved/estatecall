@@ -1,9 +1,13 @@
-import { createClient } from '@/lib/supabase/server'
+import { createClient as createSsrClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/whatsapp/supabase'
 import ChatPageClient from '@/components/public-site/pages/chat/ChatPageClient'
 
 export default async function ChatPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
-  const supabase = await createClient()
+  // Service role first: the embeddable chat must keep answering even when the
+  // built-in website builder is disabled (unpublished rows are RLS-invisible
+  // to anonymous visitors).
+  const supabase = createServiceClient() || (await createSsrClient())
 
   if (!supabase) {
     return (
@@ -33,7 +37,7 @@ export default async function ChatPage({ params }: { params: Promise<{ slug: str
 
   const { data: website } = await supabase
     .from('websites')
-    .select('*')
+    .select('business_id, template, primary_color, secondary_color, font, site_title, agent_id, is_published')
     .eq('business_id', business.id)
     .single()
 

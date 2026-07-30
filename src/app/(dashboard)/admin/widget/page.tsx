@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useDeepLinkTab } from '@/hooks/use-deep-link-action'
+import { useWebsiteEnabled } from '@/hooks/use-website-enabled'
 import { getAccessibleBusiness } from '@/lib/business/access'
 
 type Framework = 'html' | 'react' | 'nextjs' | 'vue'
@@ -216,6 +217,7 @@ const FRAMEWORK_IDS = tabs.map((t) => t.id) as readonly Framework[]
 export default function WidgetPage() {
   const [business, setBusiness] = useState<Business | null>(null)
   const [loading, setLoading] = useState(true)
+  const { websiteEnabled } = useWebsiteEnabled()
   const [activeTab, setActiveTab] = useState<Framework>('html')
 
   // Global search can deep-link straight to a framework's snippet.
@@ -241,7 +243,7 @@ export default function WidgetPage() {
       return
     }
 
-    const biz = await getAccessibleBusiness(supabase, authUser, 'slug, name')
+    const biz = await getAccessibleBusiness(supabase, authUser, 'id, slug, name')
 
     if (biz) {
       setBusiness({ slug: biz.slug || '', name: biz.name })
@@ -346,6 +348,25 @@ export default function WidgetPage() {
           Get the code to embed the AI chatbot on your website
         </p>
       </div>
+
+      {!websiteEnabled && (
+        <div
+          className="card-surface p-4 flex items-start gap-3"
+          style={{ borderLeft: '3px solid var(--teal-600)' }}
+        >
+          <Globe className="w-4 h-4 mt-0.5 shrink-0" style={{ color: 'var(--teal-600)' }} />
+          <div>
+            <p className="text-[13px] font-medium" style={{ color: 'var(--text-1)' }}>
+              Using your own website — the built-in website builder is off
+            </p>
+            <p className="text-[12px] mt-1 leading-relaxed" style={{ color: 'var(--text-3)' }}>
+              No problem — this widget works independently of the builder. Paste the code below on
+              your own site and the AI assistant will answer from the knowledge imported via
+              Website Knowledge Import.
+            </p>
+          </div>
+        </div>
+      )}
 
       <div className="card-surface p-5">
         <div className="flex items-center gap-2 mb-3">

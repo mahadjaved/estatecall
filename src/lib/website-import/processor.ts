@@ -93,8 +93,10 @@ export function buildKnowledgeDocumentContent(args: {
   processed: ProcessedPageContent
   importedAt: string
   crawlVersion: number
+  /** AI-organized rewrite of the raw page text (invisible tidy pass). */
+  organizedContent?: string | null
 }): string {
-  const { url, extracted, processed, importedAt, crawlVersion } = args
+  const { url, extracted, processed, importedAt, crawlVersion, organizedContent } = args
   const sections: string[] = []
 
   sections.push('Website knowledge import')
@@ -131,8 +133,14 @@ export function buildKnowledgeDocumentContent(args: {
 
   if (extracted.headings.length > 0) appendList(sections, 'Page headings', extracted.headings)
 
-  sections.push('Clean page content')
-  sections.push(extracted.text)
+  if (organizedContent?.trim()) {
+    // The AI tidy pass reorganized the raw scrape into a clean brief.
+    sections.push('Page content (organized)')
+    sections.push(organizedContent.trim())
+  } else {
+    sections.push('Clean page content')
+    sections.push(extracted.text)
+  }
 
   return sections.filter(Boolean).join('\n\n')
 }

@@ -151,7 +151,7 @@ export async function knowledgeContextFor(
 export interface LogUsageArgs {
   businessId: string
   contactId?: string | null
-  mode: 'auto_reply' | 'draft' | 'playground' | 'test'
+  mode: 'auto_reply' | 'draft' | 'playground' | 'test' | 'website_import'
   provider: string
   model: string
   usage: AiUsage | null

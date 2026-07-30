@@ -1,10 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 import { reindexDocument } from '@/lib/ai/knowledge'
+import type { AiConfig } from '@/lib/ai/types'
 import { discoverWebsite } from './discovery'
 import { extractCleanContent } from './extract'
 import { WebsiteImportFetcher, isHtmlContentType } from './fetch'
 import { analyzeExtractedPage, buildKnowledgeDocumentContent, contentHash } from './processor'
+import { loadTidyConfig, tidyWebsitePageContent } from './tidy'
 import type { DiscoveredPage, WebsiteImportPageRow, WebsiteImportRow, WebsiteImportStatus } from './types'
 import { sanitizeCrawlerError, websiteImportConcurrency } from './url'
 
@@ -49,6 +51,10 @@ export async function runWebsiteImportJob(importId: string): Promise<void> {
   })
 
   try {
+    // Resolve the business's AI config once per run: every imported page gets
+    // an invisible AI-organizing pass before it lands in the Knowledge Base.
+    const tidyConfig = await loadTidyConfig(row.business_id)
+
     const currentPages = await loadCurrentPages(supabase, importId, crawlVersion)
     let pages = currentPages
 
@@ -56,7 +62,7 @@ export async function runWebsiteImportJob(importId: string): Promise<void> {
       pages = await discoverAndPersistPages(supabase, row, crawlVersion)
     }
 
-    const counters = await processPages(supabase, row, crawlVersion, pages)
+    const counters = await processPages(supabase, row, crawlVersion, pages, tidyConfig)
     const deletedCount = await removeDeletedPages(supabase, row, crawlVersion)
     const finalCounts = await countCurrentPages(supabase, importId, crawlVersion)
     const completedAt = new Date()
@@ -143,7 +149,8 @@ async function processPages(
   supabase: SupabaseClient,
   row: WebsiteImportRow,
   crawlVersion: number,
-  pages: WebsiteImportPageRow[]
+  pages: WebsiteImportPageRow[],
+  tidyConfig: AiConfig | null
 ): Promise<ProcessCounters> {
   await updateImport(supabase, row.id, { status: 'processing', locked_at: new Date().toISOString() })
 
@@ -172,7 +179,7 @@ async function processPages(
     while (queue.length > 0) {
       const page = queue.shift()
       if (!page) break
-      await processOnePage(supabase, row, crawlVersion, page, fetcher, seenContentHashes, counters, pages.length)
+      await processOnePage(supabase, row, crawlVersion, page, fetcher, seenContentHashes, counters, pages.length, tidyConfig)
     }
   })
 
@@ -188,7 +195,8 @@ async function processOnePage(
   fetcher: WebsiteImportFetcher,
   seenContentHashes: Set<string>,
   counters: ProcessCounters,
-  total: number
+  total: number,
+  tidyConfig: AiConfig | null
 ) {
   const now = new Date().toISOString()
   await updatePage(supabase, page.id, {
@@ -285,19 +293,32 @@ async function processOnePage(
 
     seenContentHashes.add(hash)
     await updateImport(supabase, row.id, { status: 'importing', locked_at: now })
+
+    // Invisible AI tidy pass: reorganize the raw scrape into a clean brief so
+    // the Knowledge Base reads neatly. Best-effort — on any failure the
+    // deterministic raw content is stored instead.
+    const organizedContent = await tidyWebsitePageContent({
+      config: tidyConfig,
+      pageUrl: response.url,
+      pageTitle: processed.title,
+      rawText: extracted.text,
+    })
+    const pageMetadata = { ...metadata, ai_tidied: Boolean(organizedContent) }
+
     const content = buildKnowledgeDocumentContent({
       url: response.url,
       extracted,
       processed,
       importedAt: now,
       crawlVersion,
+      organizedContent,
     })
     const documentId = await upsertKnowledgeDocument(supabase, row, page, {
       title: `Website: ${processed.title}`,
       content,
       sourceUrl: response.url,
       sourceHash: hash,
-      metadata,
+      metadata: pageMetadata,
       crawlVersion,
       importedAt: now,
     })
@@ -310,7 +331,7 @@ async function processOnePage(
       page_type: processed.pageType,
       content_hash: hash,
       text_content: extracted.text,
-      metadata,
+      metadata: pageMetadata,
       structured_data: processed as unknown as JsonObject,
       knowledge_document_id: documentId,
       http_status: response.status,
