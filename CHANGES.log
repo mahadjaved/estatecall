@@ -204,3 +204,21 @@
   Verified: tsc --noEmit clean, eslint 0 errors, next build succeeds; unit smoke tests for the
   prompt builder (enabled/disabled), document builder (raw/organized) and tidy safety guards all pass.
   Docs: docs/ai-agent.md gained a Website Knowledge Import section (toggle semantics + env vars).
+[2026-07-30 13:30:00] Unified the WhatsApp bot with the widget when the website builder is disabled:
+  - Root cause: resolveAgentForTurn() only checked websites.is_published for the 'website'/'widget'
+    channels, so the WhatsApp agent (both its non-Google generateReply path and its Gemini
+    tool-calling path, src/lib/whatsapp/agent.ts) always loaded dashboard listings, never forced the
+    knowledge search, and kept offering get_property_info backed by the listings table — it rejected
+    the Website Import listings exactly like the widget used to.
+  - src/lib/ai/agent-resolver.ts: the website-enabled decision now applies to EVERY channel (one
+    shared inventory-source decision), so when the builder is off the resolver skips dashboard
+    listings and searches the Knowledge Base business-wide for WhatsApp too.
+  - src/ai/tools.ts getWhatsAppSystemPrompt(): same listingsEnabled switch as getSystemPrompt —
+    WEBSITE MODE note, Knowledge-Base-authoritative rules (answers inventory questions from the
+    imported KB, never invents details, booking + lead capture kept), listings appendix dropped.
+  - src/lib/whatsapp/agent.ts Gemini path: passes listingsEnabled, removes the get_property_info
+    declaration when disabled (stray calls get a "disabled — answer from the knowledge base" tool
+    response instead of listing rows), and strengthens the KNOWLEDGE BASE preamble; the non-Google
+    provider path prefixes the knowledge as the authoritative inventory source the same way.
+  Verified: tsc --noEmit clean, eslint clean on changed files, next build succeeds; smoke tests
+  extended to getWhatsAppSystemPrompt enabled/disabled modes (docs/ai-agent.md updated).

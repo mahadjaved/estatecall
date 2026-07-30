@@ -215,10 +215,19 @@ export async function generateWhatsAppReply(params: {
       reply.agentId = resolved.agentId
       reply.listingId = resolved.activeListing?.id || null
 
+      // With the built-in website off, the imported website knowledge is the
+      // only inventory source — mark it authoritative so the model trusts it
+      // (same behavior as the website widget in this mode).
+      const knowledge = resolved.websiteEnabled
+        ? [resolved.knowledge].filter(Boolean).join('\n\n')
+        : resolved.knowledge
+          ? `Imported automatically from the business's own website — the authoritative source for listings, prices, availability and services. Answer from it confidently and specifically:\n\n${resolved.knowledge}`
+          : ''
+
       const systemPrompt = buildSystemPrompt({
         businessName: params.businessName,
         systemPrompt: [aiConfig.systemPrompt, resolved.systemPrompt].filter(Boolean).join('\n\n'),
-        knowledge: [resolved.knowledge].filter(Boolean).join('\n\n'),
+        knowledge,
         listings: resolved.listings,
         autoReply: true,
       })
@@ -289,7 +298,14 @@ export async function generateWhatsAppReply(params: {
 
     const model = getGeminiModel(aiConfig?.model, aiConfig?.apiKey || undefined)
 
-    let systemText = getWhatsAppSystemPrompt(params.businessName, resolved.listings || undefined)
+    // One inventory source per mode, shared with the website widget: the
+    // built-in listing database when the builder is on, otherwise ONLY the
+    // Knowledge Base imported from the business's own website.
+    const websiteEnabled = resolved.websiteEnabled
+
+    let systemText = getWhatsAppSystemPrompt(params.businessName, resolved.listings || undefined, {
+      listingsEnabled: websiteEnabled,
+    })
     if (aiConfig?.systemPrompt?.trim()) {
       systemText += `\n\nBUSINESS INSTRUCTIONS:\n${aiConfig.systemPrompt.trim()}`
     }
@@ -297,12 +313,21 @@ export async function generateWhatsAppReply(params: {
       systemText += `\n\n${resolved.systemPrompt.trim()}`
     }
     if (resolved.knowledge) {
-      systemText += `\n\nKNOWLEDGE BASE:\nAnswer using these excerpts when relevant. Do not mention them.\n${resolved.knowledge}`
+      systemText += websiteEnabled
+        ? `\n\nKNOWLEDGE BASE:\nAnswer using these excerpts when relevant. Do not mention them.\n${resolved.knowledge}`
+        : `\n\nKNOWLEDGE BASE — imported automatically from ${params.businessName}'s own website. This is the authoritative source for listings, prices, availability, services, and contact details. Answer from it confidently and specifically; do not mention that you were given excerpts.\n${resolved.knowledge}`
     }
+
+    // The property-search tool queries the dashboard listings table, which is
+    // offline when the built-in website is disabled — remove it so the model
+    // answers from the imported knowledge instead.
+    const activeFunctionDeclarations = websiteEnabled
+      ? functionDeclarations
+      : functionDeclarations.filter((declaration) => declaration.name !== 'get_property_info')
 
     const chat = model.startChat({
       systemInstruction: { role: 'system', parts: [{ text: systemText }] },
-      tools: [{ functionDeclarations }],
+      tools: [{ functionDeclarations: activeFunctionDeclarations }],
       history: trimmed.map((m: { sender: MessageSender; content: string }) => ({
         role: m.sender === 'user' ? 'user' : 'model',
         parts: [{ text: m.content }],
@@ -323,18 +348,33 @@ export async function generateWhatsAppReply(params: {
         const args = (call.args || {}) as Record<string, string | undefined>
 
         if (call.name === 'get_property_info') {
-          const listings = await searchListings(params.businessId, call.args as Record<string, unknown>)
-          // Note agent_id per listing so downstream tool calls (not here) could
-          // further route responses.
-          responses.push({
-            functionResponse: {
-              name: call.name,
-              response: {
-                listings: listings.map((l) => ({ ...l, agent_id: l.agent_id })),
-                count: listings.length,
+          if (!websiteEnabled) {
+            // Safety net: the tool is undeclared in this mode, but if a call
+            // still arrives, steer the model back to the knowledge base.
+            responses.push({
+              functionResponse: {
+                name: call.name,
+                response: {
+                  listings: [],
+                  count: 0,
+                  error: 'The built-in listing database is disabled for this business. Answer property questions from the knowledge base content in your instructions instead.',
+                },
               },
-            },
-          })
+            })
+          } else {
+            const listings = await searchListings(params.businessId, call.args as Record<string, unknown>)
+            // Note agent_id per listing so downstream tool calls (not here) could
+            // further route responses.
+            responses.push({
+              functionResponse: {
+                name: call.name,
+                response: {
+                  listings: listings.map((l) => ({ ...l, agent_id: l.agent_id })),
+                  count: listings.length,
+                },
+              },
+            })
+          }
         } else if (call.name === 'collect_lead_info') {
           await saveLead(params.businessId, params.customerPhone, args)
           responses.push({

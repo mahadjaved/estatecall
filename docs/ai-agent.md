@@ -105,7 +105,11 @@ coherent mode switch for realtors with their own site:
   offline;
 - the dashboard **Listings** module hides (sidebar, page and global search);
 - the AI stops using the built-in listing database and answers property
-  questions **only from the Knowledge Base** (i.e. the imported website);
+  questions **only from the Knowledge Base** (i.e. the imported website) —
+  on **every channel**: the website widget, the embedded `/chat` concierge —
+  and the **WhatsApp bot**, which drops its `get_property_info` tool and takes
+  the same knowledge-authoritative rules in this mode (`resolveAgentForTurn`
+  makes the inventory-source decision once for all channels);
 - the **embeddable chat widget keeps working** — it is independent of the
   builder by design (the public `/chat` page and widget bootstrap resolve via
   the service role, because unpublished site rows are RLS-invisible to
