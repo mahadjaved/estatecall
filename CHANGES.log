@@ -222,3 +222,8 @@
     provider path prefixes the knowledge as the authoritative inventory source the same way.
   Verified: tsc --noEmit clean, eslint clean on changed files, next build succeeds; smoke tests
   extended to getWhatsAppSystemPrompt enabled/disabled modes (docs/ai-agent.md updated).
+[2026-07-30 23:40:44] Optimized Website Knowledge Import documents and entity cleanup:
+  - src\lib\website-import\processor.ts (when the AI tidy pass succeeds, its organized brief is now the whole page body after a minimal source header; the noisy deterministic field dumps — mis-categorized "Address:" guesses, run-together card text, leftover headings — are only stored as the no-AI fallback, so retrieval chunks stay clean)
+  - src\lib\website-import\extract.ts (added decodeHtmlEntities: decodes named/numeric entities incl. double-encoded ones like &amp;amp; at the cleanInlineText choke point, covering title/meta/headings/body text)
+  - src\lib\website-import\tidy.ts (tidy prompt now instructs the model to split glued-together fields like "Bedrooms: 4Bathrooms: 3" and to decode HTML entities into plain characters)
+  - docs\ai-agent.md (Website Knowledge Import section updated to document the brief-as-body behavior and entity decoding)

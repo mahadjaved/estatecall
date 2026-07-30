@@ -32,6 +32,8 @@ const TIDY_SYSTEM_PROMPT = `You organize raw text scraped from a real-estate bus
 
 Rules:
 - Preserve facts EXACTLY as written: names, prices, dollar amounts, bedroom/bathroom counts, sizes, addresses, phone numbers, emails, dates, opening hours, and URLs. Never invent, round, reinterpret, or add a fact.
+- The scrape may glue fields together (for example "Bedrooms: 4Bathrooms: 3Area: 2,350 sq ft"); separate each glued fragment into its proper attribute.
+- Decode any HTML entities into plain characters (for example &amp; -> &, &nbsp; -> space, &#39; -> '). Never keep entity codes in the output.
 - Remove navigation leftovers, cookie notices, buttons (for example "Read more" or "Contact us"), duplicated slogans, social links, and marketing filler that carries no fact.
 - Organize the content with these plain-text section labels whenever relevant information exists, omitting sections that have no data:
   SUMMARY

@@ -92,9 +92,14 @@ that disappeared from the site.
 Each imported page passes through an **invisible AI tidy pass**: the business's
 own configured provider/model (Setup tab, BYO key with the usual env fallbacks)
 reorganizes the raw scrape into a clean, factual brief before it is indexed.
+When the tidy pass succeeds, its brief becomes the whole page body in the
+Knowledge Base document (after a minimal source header); when it is
+unavailable or disabled, the deterministic raw extraction is stored instead.
 The pass is best-effort — any failure keeps the deterministic raw content, so
 imports can never break because of it — and every call is logged to the Usage
 tab under *Website import*. Set `WEBSITE_IMPORT_AI_TIDY=off` to disable it.
+HTML entities left over from the source site (including double-encoded ones
+like `&amp;amp;`) are decoded during extraction.
 
 ### Interaction with the website builder toggle
 

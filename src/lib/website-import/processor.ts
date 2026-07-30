@@ -106,6 +106,20 @@ export function buildKnowledgeDocumentContent(args: {
   sections.push(`Crawl version: ${crawlVersion}`)
   sections.push(`Page title: ${processed.title}`)
   sections.push(`Page type: ${processed.pageType}`)
+
+  if (organizedContent?.trim()) {
+    // The AI tidy pass succeeded: its reorganized brief IS the knowledge.
+    // Store it as the whole page body instead of appending it below the
+    // deterministic field dumps — those heuristic guesses (mis-categorized
+    // "Address: …" lines, run-together card text, leftover headings) only
+    // pollute retrieval and confuse the answering model once a clean brief
+    // exists.
+    sections.push('Page content')
+    sections.push(organizedContent.trim())
+    return sections.filter(Boolean).join('\n\n')
+  }
+
+  // Deterministic fallback (tidy pass disabled or unavailable).
   if (extracted.description) sections.push(`Meta description: ${extracted.description}`)
   if (processed.summary) sections.push(`Summary: ${processed.summary}`)
 
@@ -133,14 +147,8 @@ export function buildKnowledgeDocumentContent(args: {
 
   if (extracted.headings.length > 0) appendList(sections, 'Page headings', extracted.headings)
 
-  if (organizedContent?.trim()) {
-    // The AI tidy pass reorganized the raw scrape into a clean brief.
-    sections.push('Page content (organized)')
-    sections.push(organizedContent.trim())
-  } else {
-    sections.push('Clean page content')
-    sections.push(extracted.text)
-  }
+  sections.push('Clean page content')
+  sections.push(extracted.text)
 
   return sections.filter(Boolean).join('\n\n')
 }
