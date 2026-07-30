@@ -172,7 +172,7 @@ export default function AiKnowledge() {
         <div className="p-6 border-b bg-muted/20 flex items-center justify-between">
            <div>
               <h2 className="font-semibold flex items-center gap-2"><FileText className="w-4 h-4 text-primary" /> Knowledge Repository</h2>
-              <p className="text-xs text-muted-foreground mt-1">Manage documents that ground the AI's responses.</p>
+              <p className="text-xs text-muted-foreground mt-1">Manage documents that ground the AI's responses. These are available to all AI agents. Bot-specific knowledge can be added when editing individual agents.</p>
            </div>
            <button onClick={openNew} className="btn-primary h-9 px-4 text-xs">
               <Plus className="w-4 h-4 mr-2" /> Add Document
