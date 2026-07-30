@@ -216,7 +216,7 @@ export default function WebsiteBuilderPage() {
               <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-4)' }}>
                 {website.is_published
                   ? 'Homepage shows your custom site. Listings, chat & AI listing knowledge are active.'
-                  : 'Homepage redirects to dashboard. Listings, chat & AI listing knowledge are off. Website Import still works.'
+                  : 'Homepage redirects to dashboard. Listings page is off. Bot uses Knowledge Base only. Widget & Website Import still work.'
                 }
               </div>
             </div>

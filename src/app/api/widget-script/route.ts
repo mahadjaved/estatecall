@@ -1,27 +1,6 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
 
 export async function GET() {
-  // When the custom website is disabled, return an empty no-op script.
-  try {
-    const supabase = await createClient()
-    if (supabase) {
-      const { data: site } = await supabase
-        .from('websites')
-        .select('is_published')
-        .eq('is_primary', true)
-        .limit(1)
-        .maybeSingle()
-      if (site && (site as { is_published?: boolean }).is_published === false) {
-        return new NextResponse('/* widget disabled — custom website is off */', {
-          headers: { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-store' },
-        })
-      }
-    }
-  } catch {
-    // Fail open — serve the widget if the check errors
-  }
-
   const script = `
 (function() {
   if (window.__AI_WIDGET_LOADED__) return;
