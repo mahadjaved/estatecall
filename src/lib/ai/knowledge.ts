@@ -53,14 +53,32 @@ export async function reindexDocument(documentId: string, businessId: string, co
   const chunks = chunkText(content)
   if (chunks.length === 0) return 0
 
-  const { error } = await supabase.from('ai_knowledge_chunks').insert(
-    chunks.map((chunk, index) => ({
-      document_id: documentId,
-      business_id: businessId,
-      chunk_index: index,
-      content: chunk,
-    }))
-  )
+  const { data: document } = await supabase
+    .from('ai_knowledge_documents')
+    .select('agent_id')
+    .eq('id', documentId)
+    .eq('business_id', businessId)
+    .maybeSingle()
+  const agentId = (document as { agent_id?: string | null } | null)?.agent_id ?? null
+
+  const rows = chunks.map((chunk, index) => ({
+    document_id: documentId,
+    business_id: businessId,
+    agent_id: agentId,
+    chunk_index: index,
+    content: chunk,
+  }))
+
+  let { error } = await supabase.from('ai_knowledge_chunks').insert(rows)
+
+  // Older deployments may not have the agent-scoping migration yet. Keep
+  // indexing functional and let that migration backfill agent_id when applied.
+  if (error && /agent_id/i.test(error.message)) {
+    const retry = await supabase.from('ai_knowledge_chunks').insert(
+      rows.map(({ agent_id: _agentId, ...row }) => row)
+    )
+    error = retry.error
+  }
 
   if (error) {
     console.error('[ai] failed to index knowledge chunks:', error.message)
