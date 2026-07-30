@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/ai/website-import/cron",
+      "schedule": "0 * * * *"
+    }
+  ]
+}

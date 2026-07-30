@@ -2,23 +2,25 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
-import { BarChart3, Bot, BookOpen, Loader2, Settings2, Sparkles } from 'lucide-react'
+import { BarChart3, Bot, BookOpen, Globe2, Loader2, Settings2, Sparkles } from 'lucide-react'
 import AgentsList from './agents-list'
 import AiSetup from './ai-setup'
 import AiPlayground from './ai-playground'
 import AiKnowledge from './ai-knowledge'
+import WebsiteKnowledgeImport from './website-knowledge-import'
 import AiUsage from './ai-usage'
 import type { AiProviderMeta, PublicAiConfig } from './ai-types'
 import { cn } from '@/lib/utils'
 import { useDeepLinkTab } from '@/hooks/use-deep-link-action'
 import { useModuleAccess } from '@/hooks/use-business-access'
 
-type Tab = 'setup' | 'playground' | 'knowledge' | 'usage' | 'agents'
+type Tab = 'setup' | 'playground' | 'knowledge' | 'website-import' | 'usage' | 'agents'
 
 const TABS: Array<{ id: Tab; label: string; icon: typeof Bot }> = [
   { id: 'setup', label: 'Setup', icon: Settings2 },
   { id: 'playground', label: 'Playground', icon: Sparkles },
   { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
+  { id: 'website-import', label: 'Website Import', icon: Globe2 },
   { id: 'usage', label: 'Usage', icon: BarChart3 },
   { id: 'agents', label: 'Saved Agents', icon: Bot },
 ]
@@ -115,6 +117,7 @@ export default function AgentsPage() {
             {tab === 'setup' && config && <AiSetup config={config} providers={providers} onSaved={setConfig} />}
             {tab === 'playground' && config && <AiPlayground config={config} />}
             {tab === 'knowledge' && <AiKnowledge />}
+            {tab === 'website-import' && <WebsiteKnowledgeImport />}
             {tab === 'usage' && <AiUsage />}
             {tab === 'agents' && <AgentsList />}
           </motion.div>

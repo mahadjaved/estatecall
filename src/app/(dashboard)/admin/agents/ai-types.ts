@@ -33,6 +33,13 @@ export interface KnowledgeDoc {
   title: string
   content: string
   chunk_count: number
+  source_type?: 'manual' | 'website_import'
+  source_url?: string | null
+  source_hash?: string | null
+  source_metadata?: Record<string, unknown>
+  website_import_id?: string | null
+  crawl_version?: number | null
+  imported_at?: string | null
   created_at: string
   updated_at: string
 }
