@@ -27,6 +27,8 @@ export interface ResolvedAgent {
   listings: string
   /** If the user's message matched a specific listing, return its summary. */
   activeListing: ResolvedListing | null
+  /** false when the custom website is disabled — tells callers to skip listing queries. */
+  websiteEnabled: boolean
 }
 
 export interface ResolvedListing {
@@ -157,17 +159,39 @@ export interface ResolveOptions {
 export async function resolveAgentForTurn(opts: ResolveOptions): Promise<ResolvedAgent> {
   const supabase = createServiceClient()
   const { businessId, incomingText } = opts
-  const { all: listingBlocks, rows } = await loadListings(businessId, {
-    limit: opts.listingLimit ?? 18,
-    prioritizeListingId: opts.contextListingId ?? null,
-  })
 
-  // 1. Channel default agent id.
+  // ── Website-enabled check ───────────────────────────────────────────
+  // When the custom website is disabled the platform is a standalone CRM.
+  // The bot must NOT use dashboard listing data. It should answer from the
+  // Knowledge Base (which includes Website Import data) instead.
+  let websiteEnabled = true
+  if (opts.channel === 'website' || opts.channel === 'widget') {
+    if (supabase) {
+      const { data: site } = await supabase
+        .from('websites')
+        .select('is_published')
+        .eq('business_id', businessId)
+        .limit(1)
+        .maybeSingle()
+      websiteEnabled = (site as { is_published?: boolean } | null)?.is_published !== false
+    }
+  }
+
+  // ── Load dashboard listings (only when website is enabled) ─────────
+  const { all: listingBlocks, rows } = websiteEnabled
+    ? await loadListings(businessId, {
+        limit: opts.listingLimit ?? 18,
+        prioritizeListingId: opts.contextListingId ?? null,
+      })
+    : { all: [] as string[], rows: [] as Record<string, unknown>[] }
+
+  // ── 1. Channel default agent id ────────────────────────────────────
   let channelDefaultId: string | null = opts.suggestedAgentId ?? null
   if (!channelDefaultId && supabase) {
     if (opts.suggestedAgentId) {
       channelDefaultId = opts.suggestedAgentId
-    } else if (opts.channel === 'website' && opts.businessSlug) {
+    } else if (opts.channel === 'website' && opts.businessSlug && websiteEnabled) {
+      // Only use the website's assigned agent when the website is live.
       const { data: site } = await supabase
         .from('websites')
         .select('agent_id')
@@ -195,32 +219,33 @@ export async function resolveAgentForTurn(opts: ResolveOptions): Promise<Resolve
     }
   }
 
-  // 2. Listing-specific agent detection.
+  // ── 2. Listing-specific agent detection (only when website enabled) ─
   let activeListing: ResolvedListing | null = null
   let listingAgentId: string | null = null
-  const matched = await detectListing(businessId, incomingText, rows)
-  if (matched) {
-    listingAgentId = (matched.agent_id as string | null) || null
-    activeListing = {
-      id: matched.id as string,
-      title: matched.title as string,
-      agent_id: listingAgentId,
-      summary: formatListing(matched, 0),
-    }
-  } else if (opts.contextListingId) {
-    const forced = rows.find((r) => r.id === opts.contextListingId)
-    if (forced) {
-      listingAgentId = (forced.agent_id as string | null) || null
+  if (websiteEnabled) {
+    const matched = await detectListing(businessId, incomingText, rows)
+    if (matched) {
+      listingAgentId = (matched.agent_id as string | null) || null
       activeListing = {
-        id: forced.id as string,
-        title: forced.title as string,
+        id: matched.id as string,
+        title: matched.title as string,
         agent_id: listingAgentId,
-        summary: formatListing(forced, 0),
+        summary: formatListing(matched, 0),
+      }
+    } else if (opts.contextListingId) {
+      const forced = rows.find((r) => r.id === opts.contextListingId)
+      if (forced) {
+        listingAgentId = (forced.agent_id as string | null) || null
+        activeListing = {
+          id: forced.id as string,
+          title: forced.title as string,
+          agent_id: listingAgentId,
+          summary: formatListing(forced, 0),
+        }
       }
     }
   }
 
-  // The effective agent is the listing-specific one if found, otherwise the channel default.
   const effectiveAgentId = listingAgentId || channelDefaultId
 
   let agentName: string | null = null
@@ -237,20 +262,30 @@ export async function resolveAgentForTurn(opts: ResolveOptions): Promise<Resolve
       agentName = (agentRow as { name: string }).name
       agentPrompt = (agentRow as { system_prompt?: string | null }).system_prompt || null
     } else {
-      // Deactivated or missing agent — fall back to business instructions.
       agentName = null
     }
   }
 
-  // 3. Knowledge: business-wide + agent-specific chunks.
+  // ── 3. Knowledge base ──────────────────────────────────────────────
+  // When the website is disabled, ALWAYS search the knowledge base
+  // (override useKnowledgeBase) and search business-wide (no agent
+  // scoping) so that Website Import data is always reachable.
   const aiConfig = await loadAiConfig(businessId)
   let knowledge = ''
-  if (aiConfig?.useKnowledgeBase) {
-    const hits = await searchKnowledge(businessId, incomingText, { limit: 6, agentId: effectiveAgentId })
+  const shouldSearchKnowledge = websiteEnabled
+    ? aiConfig?.useKnowledgeBase
+    : true // always search when website is disabled
+
+  if (shouldSearchKnowledge) {
+    const knowledgeAgentId = websiteEnabled ? effectiveAgentId : null
+    const hits = await searchKnowledge(businessId, incomingText, {
+      limit: 6,
+      agentId: knowledgeAgentId,
+    })
     knowledge = formatKnowledgeContext(hits)
   }
 
-  // 4. Build the final system prompt pieces — business instructions + agent instructions.
+  // ── 4. Build system prompt ─────────────────────────────────────────
   const parts: string[] = []
   if (agentPrompt?.trim()) {
     parts.push(`AGENT PERSONA (${agentName || 'Agent'}):\n${agentPrompt.trim()}`)
@@ -269,6 +304,7 @@ export async function resolveAgentForTurn(opts: ResolveOptions): Promise<Resolve
     knowledge,
     listings: listingBlocks.join('\n\n'),
     activeListing,
+    websiteEnabled,
   }
 }
 

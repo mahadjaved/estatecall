@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import SiteRenderer from '@/components/site-renderer'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 
 export const dynamic = 'force-dynamic'
 
@@ -11,9 +11,17 @@ export default async function Home() {
 
   const { data: website } = await supabase
     .from('websites')
-    .select('business_id, businesses(slug)')
+    .select('business_id, is_published, businesses(slug)')
     .eq('is_primary', true)
     .maybeSingle()
+
+  if (!website) notFound()
+
+  // When custom website is disabled, redirect to dashboard or login
+  if (website.is_published === false) {
+    const { data: { user } } = await supabase.auth.getUser()
+    redirect(user ? '/admin' : '/login')
+  }
 
   const embedded = (website as { businesses?: { slug?: string } | { slug?: string }[] } | null)?.businesses
   const slug = Array.isArray(embedded) ? embedded[0]?.slug : embedded?.slug

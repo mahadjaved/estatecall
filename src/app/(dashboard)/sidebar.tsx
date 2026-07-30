@@ -96,7 +96,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     Operations: true,
     Tools: true,
-    Settings: true,
+    Administration: false,
   })
 
   useEffect(() => {

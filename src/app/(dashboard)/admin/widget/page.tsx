@@ -12,6 +12,7 @@ import {
 import { createClient } from '@/lib/supabase/client'
 import { useDeepLinkTab } from '@/hooks/use-deep-link-action'
 import { getAccessibleBusiness } from '@/lib/business/access'
+import { AlertCircle } from 'lucide-react'
 
 type Framework = 'html' | 'react' | 'nextjs' | 'vue'
 
@@ -215,6 +216,7 @@ const FRAMEWORK_IDS = tabs.map((t) => t.id) as readonly Framework[]
 
 export default function WidgetPage() {
   const [business, setBusiness] = useState<Business | null>(null)
+  const [websiteEnabled, setWebsiteEnabled] = useState(true)
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<Framework>('html')
 
@@ -241,10 +243,20 @@ export default function WidgetPage() {
       return
     }
 
-    const biz = await getAccessibleBusiness(supabase, authUser, 'slug, name')
+    const biz = await getAccessibleBusiness(supabase, authUser, 'id, slug, name')
 
     if (biz) {
       setBusiness({ slug: biz.slug || '', name: biz.name })
+      // Check if the custom website is enabled
+      const { data: site } = await supabase
+        .from('websites')
+        .select('is_published')
+        .eq('business_id', biz.id)
+        .limit(1)
+        .maybeSingle()
+      if (site && (site as { is_published?: boolean }).is_published === false) {
+        setWebsiteEnabled(false)
+      }
     }
 
     setLoading(false)
@@ -327,6 +339,39 @@ export default function WidgetPage() {
           </p>
           <p className="text-[12px] mt-1" style={{ color: 'var(--text-4)' }}>
             Complete your business setup in Settings first
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  if (!websiteEnabled) {
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <div>
+          <h1
+            className="text-xl font-bold"
+            style={{ color: 'var(--text-1)' }}
+          >
+            Embed Widget
+          </h1>
+          <p className="text-sm mt-0.5" style={{ color: 'var(--text-3)' }}>
+            Get the code to embed the AI chatbot on your website
+          </p>
+        </div>
+        <div className="card-surface p-8 text-center">
+          <AlertCircle
+            className="w-10 h-10 mx-auto mb-3"
+            style={{ color: '#92400E' }}
+          />
+          <p
+            className="text-[13px] font-medium"
+            style={{ color: 'var(--text-1)' }}
+          >
+            Widget is disabled
+          </p>
+          <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>
+            Enable your custom website in the Website Builder to use the embed widget.
           </p>
         </div>
       </div>

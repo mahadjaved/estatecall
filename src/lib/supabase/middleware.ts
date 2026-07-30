@@ -46,8 +46,9 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser()
 
+  const pathname = request.nextUrl.pathname
   const isUnverified = user && !user.email_confirmed_at
-  const isAdminRoute = request.nextUrl.pathname.startsWith('/admin')
+  const isAdminRoute = pathname.startsWith('/admin')
 
   if (isUnverified && isAdminRoute) {
     const url = request.nextUrl.clone()
@@ -58,12 +59,12 @@ export async function updateSession(request: NextRequest) {
 
   if (
     !user &&
-    !request.nextUrl.pathname.startsWith('/login') &&
-    !request.nextUrl.pathname.startsWith('/auth') &&
-    !request.nextUrl.pathname.startsWith('/join') &&
-    !request.nextUrl.pathname.startsWith('/sites') &&
-    !request.nextUrl.pathname.startsWith('/widget-demo') &&
-    request.nextUrl.pathname.startsWith('/admin')
+    !pathname.startsWith('/login') &&
+    !pathname.startsWith('/auth') &&
+    !pathname.startsWith('/join') &&
+    !pathname.startsWith('/sites') &&
+    !pathname.startsWith('/widget-demo') &&
+    pathname.startsWith('/admin')
   ) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'
@@ -72,7 +73,7 @@ export async function updateSession(request: NextRequest) {
 
   if (
     user &&
-    request.nextUrl.pathname.startsWith('/login')
+    pathname.startsWith('/login')
   ) {
     const url = request.nextUrl.clone()
     url.pathname = '/admin'
