@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { format } from 'date-fns'
-import { BookOpen, Check, Loader2, Pencil, Plus, Search, Trash2, X, FileText, Info } from 'lucide-react'
+import { BookOpen, Check, Loader2, Pencil, Plus, Search, Trash2, X, FileText, Info, Globe } from 'lucide-react'
 import { addToast } from '@/lib/toast-store'
 import type { KnowledgeDoc } from './ai-types'
 import { cn } from '@/lib/utils'
@@ -171,8 +171,8 @@ export default function AiKnowledge() {
       <section className="bg-card border rounded-xl overflow-hidden shadow-sm">
         <div className="p-6 border-b bg-muted/20 flex items-center justify-between">
            <div>
-              <h2 className="font-semibold flex items-center gap-2"><FileText className="w-4 h-4 text-primary" /> Knowledge Repository</h2>
-              <p className="text-xs text-muted-foreground mt-1">Manage documents that ground the AI's responses.</p>
+              <h2 className="font-semibold flex items-center gap-2"><Globe className="w-4 h-4 text-primary" /> Universal Knowledge Base</h2>
+              <p className="text-xs text-muted-foreground mt-1">These documents are available to all AI agents. For bot-specific knowledge, edit individual agents in the Saved Agents tab.</p>
            </div>
            <button onClick={openNew} className="btn-primary h-9 px-4 text-xs">
               <Plus className="w-4 h-4 mr-2" /> Add Document

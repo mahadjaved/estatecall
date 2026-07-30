@@ -16,6 +16,8 @@ import {
   Power,
   PowerOff,
   BookOpen,
+  FileText,
+  Trash,
 } from 'lucide-react'
 import { addToast } from '@/lib/toast-store'
 import { createClient } from '@/lib/supabase/client'
@@ -33,7 +35,7 @@ type AgentForm = z.infer<typeof agentSchema>
 interface KnowledgeDoc {
   id: string
   title: string
-  agent_id: string | null
+  content: string
 }
 
 interface Agent {
@@ -43,13 +45,11 @@ interface Agent {
   is_active: boolean
   created_at: string
   system_prompt: string | null
-  knowledge_documents?: { id: string; title: string }[]
+  knowledge_documents?: { id: string; title: string; content: string }[]
 }
 
 export default function AgentsList() {
   const [agents, setAgents] = useState<Agent[]>([])
-  const [allDocs, setAllDocs] = useState<KnowledgeDoc[]>([])
-  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null)
@@ -60,6 +60,7 @@ export default function AgentsList() {
   const [newDocTitle, setNewDocTitle] = useState('')
   const [newDocContent, setNewDocContent] = useState('')
   const [addingDoc, setAddingDoc] = useState(false)
+  const [deletingDocId, setDeletingDocId] = useState<string | null>(null)
 
   const {
     register,
@@ -84,18 +85,11 @@ export default function AgentsList() {
 
     const { data } = await supabase
       .from('agents')
-      .select('*, knowledge_documents:ai_knowledge_documents(id, title)')
+      .select('*, knowledge_documents:ai_knowledge_documents(id, title, content)')
       .eq('business_id', business.id)
       .order('created_at', { ascending: false })
 
     setAgents((data ?? []) as Agent[])
-
-    const { data: docs } = await supabase
-      .from('ai_knowledge_documents')
-      .select('id, title, agent_id')
-      .eq('business_id', business.id)
-      .order('title')
-    setAllDocs((docs ?? []) as KnowledgeDoc[])
 
     setLoading(false)
   }, [])
@@ -107,7 +101,6 @@ export default function AgentsList() {
   const openCreate = () => {
     setEditingAgent(null)
     reset({ name: '', description: '', system_prompt: '' })
-    setSelectedDocIds([])
     setShowAddDocForAgent(false)
     setNewDocTitle('')
     setNewDocContent('')
@@ -121,16 +114,11 @@ export default function AgentsList() {
       description: agent.description ?? '',
       system_prompt: agent.system_prompt ?? '',
     })
-    setSelectedDocIds(agent.knowledge_documents?.map((doc) => doc.id) ?? [])
     setShowAddDocForAgent(false)
     setNewDocTitle('')
     setNewDocContent('')
     setDialogOpen(true)
     setActionMenuId(null)
-  }
-
-  const toggleDoc = (docId: string) => {
-    setSelectedDocIds((prev) => (prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId]))
   }
 
   const onSubmit = async (data: AgentForm) => {
@@ -145,7 +133,6 @@ export default function AgentsList() {
 
       if (!business) { setError('No business found. Complete setup first.'); setSubmitting(false); return }
 
-      let agentId: string | null = null
       let result
       if (editingAgent) {
         result = await supabase
@@ -158,7 +145,6 @@ export default function AgentsList() {
           .eq('id', editingAgent.id)
           .select('id')
           .single()
-        agentId = editingAgent.id
       } else {
         result = await supabase.from('agents').insert({
           business_id: business.id,
@@ -173,66 +159,9 @@ export default function AgentsList() {
         setSubmitting(false)
         return
       }
-      agentId = agentId || ((result.data as { id: string } | null)?.id ?? null)
-
-      // Sync knowledge document assignments for this agent.
-      if (agentId) {
-        // First, unassign any docs currently assigned to this agent that are no longer selected.
-        const { data: currentDocs } = await supabase
-          .from('ai_knowledge_documents')
-          .select('id')
-          .eq('agent_id', agentId)
-        const currentIds = ((currentDocs || []) as { id: string }[]).map((d) => d.id)
-        const toRemove = currentIds.filter((id) => !selectedDocIds.includes(id))
-        const toAdd = selectedDocIds.filter((id) => !currentIds.includes(id))
-        // Safety: ensure documents belong to this business.
-        if (toRemove.length) {
-          await supabase
-            .from('ai_knowledge_documents')
-            .update({ agent_id: null })
-            .in('id', toRemove)
-            .eq('business_id', business.id)
-        }
-        if (toAdd.length) {
-          await supabase
-            .from('ai_knowledge_documents')
-            .update({ agent_id: agentId })
-            .in('id', toAdd)
-            .eq('business_id', business.id)
-        }
-        // Backfill chunk.agent_id to mirror document.agent_id so retrieval works immediately.
-        if (toAdd.length || toRemove.length) {
-          const fallback = async () => {
-            if (toRemove.length) {
-              await (
-                supabase
-                  .from('ai_knowledge_chunks')
-                  .update({ agent_id: null })
-                  .in('document_id', toRemove) as unknown as Promise<{ error?: { message: string } | null }>
-              )
-            }
-            if (toAdd.length && agentId) {
-              await (
-                supabase
-                  .from('ai_knowledge_chunks')
-                  .update({ agent_id: agentId })
-                  .in('document_id', toAdd) as unknown as Promise<{ error?: { message: string } | null }>
-              )
-            }
-          }
-          try {
-            // Prefer the server-side helper (new in this migration); fall back to a manual sync if it's missing.
-            const res = await supabase.rpc('sync_agent_knowledge_chunks' as never) as unknown as { error?: { message: string } | null }
-            if (res?.error) await fallback()
-          } catch {
-            await fallback()
-          }
-        }
-      }
 
       setDialogOpen(false)
       reset()
-      setSelectedDocIds([])
       fetchAgents()
       addToast({ title: editingAgent ? 'Agent updated' : 'Agent created', type: 'success', variant: 'full' })
     } catch (err) {
@@ -260,6 +189,60 @@ export default function AgentsList() {
     setActionMenuId(null)
   }
 
+  const addAgentDocument = async () => {
+    if (!newDocTitle.trim() || !newDocContent.trim() || !editingAgent) return
+    setAddingDoc(true)
+    try {
+      const supabase = createClient()
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return
+      const business = await getAccessibleBusiness(supabase, user, 'id')
+      if (!business) return
+
+      const res = await supabase.from('ai_knowledge_documents').insert({
+        business_id: business.id,
+        agent_id: editingAgent.id,
+        title: newDocTitle.trim(),
+        content: newDocContent.trim(),
+      }).select().single()
+
+      if (res.error) {
+        addToast({ title: res.error.message, type: 'error', variant: 'compact' })
+      } else {
+        addToast({ title: 'Document added to agent', type: 'success', variant: 'compact' })
+        setNewDocTitle('')
+        setNewDocContent('')
+        setShowAddDocForAgent(false)
+        fetchAgents()
+      }
+    } catch (e) {
+      addToast({ title: 'Failed to add document', type: 'error', variant: 'compact' })
+    }
+    setAddingDoc(false)
+  }
+
+  const deleteAgentDocument = async (docId: string) => {
+    if (!window.confirm('Delete this document? This cannot be undone.')) return
+    setDeletingDocId(docId)
+    try {
+      const supabase = createClient()
+      const { error } = await supabase
+        .from('ai_knowledge_documents')
+        .delete()
+        .eq('id', docId)
+      
+      if (error) {
+        addToast({ title: error.message, type: 'error', variant: 'compact' })
+      } else {
+        addToast({ title: 'Document deleted', type: 'success', variant: 'compact' })
+        fetchAgents()
+      }
+    } catch {
+      addToast({ title: 'Failed to delete document', type: 'error', variant: 'compact' })
+    }
+    setDeletingDocId(null)
+  }
+
   return (
     <div className="space-y-6 animate-fade-in">
       <div className="flex items-center justify-between">
@@ -280,7 +263,7 @@ export default function AgentsList() {
           <thead>
             <tr className="border-b" style={{ borderColor: 'hsl(var(--divider))' }}>
               <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Agent</th>
-              <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Knowledge</th>
+              <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Bot-Specific Knowledge</th>
               <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Status</th>
               <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Created</th>
               <th className="text-right px-5 py-3 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>Actions</th>
@@ -334,7 +317,7 @@ export default function AgentsList() {
                         )}
                       </div>
                     ) : (
-                      <span className="text-[11px]" style={{ color: 'var(--text-4)' }}>Business-wide only</span>
+                      <span className="text-[11px]" style={{ color: 'var(--text-4)' }}>Uses universal knowledge only</span>
                     )}
                   </td>
                   <td className="px-5 py-3">
@@ -453,55 +436,59 @@ export default function AgentsList() {
                       className="input-field resize-none"
                     />
                   </div>
+
+                  {/* Bot-specific Knowledge Section */}
                   <div>
                     <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
-                      Bot-specific knowledge
+                      Bot-Specific Knowledge
                     </label>
-                    <p className="text-[11px] mb-2" style={{ color: 'var(--text-3)' }}>
-                      Add documents that only this agent should use (in addition to business-wide knowledge from the Knowledge tab).
+                    <p className="text-[11px] mb-3" style={{ color: 'var(--text-3)' }}>
+                      These documents are exclusive to this agent. All agents also have access to the Universal Knowledge from the Knowledge tab.
                     </p>
 
-                    <div className="space-y-2 mb-3 max-h-40 overflow-y-auto rounded-lg border p-3" style={{ borderColor: 'hsl(var(--divider))' }}>
-                      {allDocs.filter((doc) => !doc.agent_id || doc.agent_id === editingAgent?.id).length > 0 ? (
-                        allDocs
-                          .filter((doc) => !doc.agent_id || doc.agent_id === editingAgent?.id)
-                          .map((doc) => (
-                            <label key={doc.id} className="flex items-center gap-2 text-[12px] cursor-pointer" style={{ color: 'var(--text-2)' }}>
-                              <input
-                                type="checkbox"
-                                checked={selectedDocIds.includes(doc.id)}
-                                onChange={() => toggleDoc(doc.id)}
-                                className="rounded border-gray-300"
-                              />
-                              <span>{doc.title}</span>
-                            </label>
-                          ))
-                      ) : (
-                        <p className="text-[11px]" style={{ color: 'var(--text-4)' }}>
-                          No available knowledge documents yet.
-                        </p>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowAddDocForAgent(!showAddDocForAgent)}
-                      disabled={!editingAgent}
-                      className="flex items-center gap-2 px-4 py-2 rounded-lg text-[12.5px] font-semibold text-white mb-3 disabled:opacity-60 disabled:cursor-not-allowed"
-                      style={{ background: 'var(--teal-600)', border: 'none', cursor: editingAgent ? 'pointer' : 'not-allowed' }}
-                      title={!editingAgent ? 'Save the agent before adding a new knowledge document' : undefined}
-                    >
-                      <Plus className="w-4 h-4" /> Add document
-                    </button>
-
-                    {!editingAgent && (
-                      <p className="text-[11px] mb-3" style={{ color: 'var(--text-4)' }}>
-                        Save the agent first to add a brand-new knowledge document.
-                      </p>
+                    {/* Show existing agent-specific documents */}
+                    {editingAgent && (editingAgent.knowledge_documents?.length ?? 0) > 0 && (
+                      <div className="space-y-2 mb-4">
+                        {editingAgent.knowledge_documents!.map((doc) => (
+                          <div 
+                            key={doc.id} 
+                            className="flex items-start gap-3 p-3 rounded-lg border"
+                            style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-raised)' }}
+                          >
+                            <FileText className="w-4 h-4 mt-0.5 shrink-0" style={{ color: 'var(--text-3)' }} />
+                            <div className="flex-1 min-w-0">
+                              <p className="text-[12px] font-medium truncate" style={{ color: 'var(--text-1)' }}>{doc.title}</p>
+                              <p className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-3)' }}>{doc.content}</p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => deleteAgentDocument(doc.id)}
+                              disabled={deletingDocId === doc.id}
+                              className="p-1.5 rounded-md hover:bg-red-50 text-red-500 transition-colors disabled:opacity-50"
+                            >
+                              {deletingDocId === doc.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Trash className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
                     )}
 
-                    {showAddDocForAgent && editingAgent && (
-                      <div className="border rounded-lg p-4 mb-3 space-y-3" style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-raised)' }}>
+                    {/* Add new document section */}
+                    {!showAddDocForAgent ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowAddDocForAgent(true)}
+                        className="flex items-center gap-2 px-4 py-2 rounded-lg text-[12.5px] font-semibold text-white disabled:opacity-60 disabled:cursor-not-allowed"
+                        style={{ background: 'var(--teal-600)', border: 'none', cursor: editingAgent ? 'pointer' : 'not-allowed' }}
+                      >
+                        <Plus className="w-4 h-4" /> Add Bot-Specific Document
+                      </button>
+                    ) : (
+                      <div className="border rounded-lg p-4 space-y-3" style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-raised)' }}>
                         <input
                           className="input-field"
                           placeholder="Document title"
@@ -518,51 +505,30 @@ export default function AgentsList() {
                         <div className="flex gap-2">
                           <button
                             type="button"
-                            onClick={async () => {
-                              if (!newDocTitle.trim() || !newDocContent.trim() || !editingAgent) return
-                              setAddingDoc(true)
-                              try {
-                                const supabase = createClient()
-                                const { data: { user } } = await supabase.auth.getUser()
-                                if (!user) return
-                                const business = await getAccessibleBusiness(supabase, user, 'id')
-                                if (!business) return
-
-                                const res = await supabase.from('ai_knowledge_documents').insert({
-                                  business_id: business.id,
-                                  agent_id: editingAgent.id,
-                                  title: newDocTitle.trim(),
-                                  content: newDocContent.trim(),
-                                }).select().single()
-
-                                if (res.error) {
-                                  addToast({ title: res.error.message, type: 'error', variant: 'compact' })
-                                } else {
-                                  const createdDoc = res.data as KnowledgeDoc | null
-                                  if (createdDoc?.id) {
-                                    setSelectedDocIds((prev) => (prev.includes(createdDoc.id) ? prev : [...prev, createdDoc.id]))
-                                  }
-                                  addToast({ title: 'Document added to agent', type: 'success', variant: 'compact' })
-                                  setNewDocTitle('')
-                                  setNewDocContent('')
-                                  setShowAddDocForAgent(false)
-                                  fetchAgents()
-                                }
-                              } catch (e) {
-                                addToast({ title: 'Failed to add document', type: 'error', variant: 'compact' })
-                              }
-                              setAddingDoc(false)
-                            }}
+                            onClick={addAgentDocument}
                             disabled={addingDoc || !newDocTitle.trim() || !newDocContent.trim()}
                             className="btn-primary"
                           >
-                            {addingDoc ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Save document'}
+                            {addingDoc ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Save Document'}
                           </button>
-                          <button type="button" onClick={() => { setShowAddDocForAgent(false); setNewDocTitle(''); setNewDocContent('') }} className="btn-secondary">Cancel</button>
+                          <button 
+                            type="button" 
+                            onClick={() => { setShowAddDocForAgent(false); setNewDocTitle(''); setNewDocContent('') }} 
+                            className="btn-secondary"
+                          >
+                            Cancel
+                          </button>
                         </div>
                       </div>
                     )}
+
+                    {!editingAgent && (
+                      <p className="text-[11px] mt-3" style={{ color: 'var(--text-4)' }}>
+                        Save the agent first to add bot-specific knowledge documents.
+                      </p>
+                    )}
                   </div>
+
                   <div className="flex justify-end gap-2 pt-2">
                     <button type="button" onClick={() => setDialogOpen(false)} className="btn-secondary">
                       Cancel
