@@ -32,6 +32,7 @@ import { getAccessibleBusiness } from '@/lib/business/access'
 import type { User as SupabaseUser } from '@supabase/supabase-js'
 import { cn } from '@/lib/utils'
 import { useBusinessAccess } from '@/hooks/use-business-access'
+import { useWebsiteEnabled } from '@/hooks/use-website-enabled'
 import type { PermissionKey } from '@/lib/permissions'
 import { saveDashboardPreference } from '@/components/dashboard-preferences-sync'
 
@@ -89,6 +90,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
   const pathname = usePathname()
   const router = useRouter()
   const { can } = useBusinessAccess()
+  const { websiteEnabled } = useWebsiteEnabled()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
@@ -166,7 +168,15 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
 
   const displayName = brandName || 'Dashboard'
   const sections = getSections(unreadCount)
-    .map((section) => ({ ...section, links: section.links.filter((link) => can(link.permission)) }))
+    .map((section) => ({
+      ...section,
+      links: section.links
+        .filter((link) => can(link.permission))
+        // The listing manager is fused with the built-in website: when the
+        // builder is off, listings live on the realtor's own site and the
+        // module disappears from the dashboard.
+        .filter((link) => websiteEnabled || link.href !== '/admin/listings'),
+    }))
     .filter((section) => section.links.length > 0)
   const sidebarWidth = collapsed ? 'w-16' : 'w-64'
 

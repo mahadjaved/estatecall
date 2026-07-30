@@ -7,6 +7,7 @@ import { Search, CornerDownLeft, ArrowUp, ArrowDown } from 'lucide-react'
 import { searchCommands, type CommandItem } from '@/lib/search/registry'
 import { cn } from '@/lib/utils'
 import { useBusinessAccess } from '@/hooks/use-business-access'
+import { useWebsiteEnabled } from '@/hooks/use-website-enabled'
 import { permissionForHref } from '@/lib/permissions'
 
 /**
@@ -19,6 +20,7 @@ export function GlobalSearch() {
   const router = useRouter()
   const { setTheme, resolvedTheme } = useTheme()
   const { can, isOwner } = useBusinessAccess()
+  const { websiteEnabled } = useWebsiteEnabled()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [highlighted, setHighlighted] = useState(0)
@@ -30,12 +32,14 @@ export function GlobalSearch() {
       searchCommands(query, 30)
         .filter((item) => {
           if ((item.id === 'invite-member' || item.id === 'team-members') && !isOwner) return false
+          // Listing manager turns off together with the website builder.
+          if (!websiteEnabled && item.href?.startsWith('/admin/listings')) return false
           const permission = permissionForHref(item.href)
           if (!permission) return true
           return can(permission, item.kind === 'action' ? 'full' : 'view')
         })
         .slice(0, 8),
-    [query, can, isOwner]
+    [query, can, isOwner, websiteEnabled]
   )
 
   // Keep the highlight in range whenever the result set changes.

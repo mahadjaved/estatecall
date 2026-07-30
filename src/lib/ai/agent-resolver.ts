@@ -162,19 +162,19 @@ export async function resolveAgentForTurn(opts: ResolveOptions): Promise<Resolve
 
   // ── Website-enabled check ───────────────────────────────────────────
   // When the custom website is disabled the platform is a standalone CRM.
-  // The bot must NOT use dashboard listing data. It should answer from the
-  // Knowledge Base (which includes Website Import data) instead.
+  // The bot must NOT use dashboard listing data — on ANY channel (website
+  // widget, embedded chat, WhatsApp, playground). It should answer from the
+  // Knowledge Base (which includes Website Import data) instead. One shared
+  // decision keeps every channel consistent.
   let websiteEnabled = true
-  if (opts.channel === 'website' || opts.channel === 'widget') {
-    if (supabase) {
-      const { data: site } = await supabase
-        .from('websites')
-        .select('is_published')
-        .eq('business_id', businessId)
-        .limit(1)
-        .maybeSingle()
-      websiteEnabled = (site as { is_published?: boolean } | null)?.is_published !== false
-    }
+  if (supabase) {
+    const { data: site } = await supabase
+      .from('websites')
+      .select('is_published')
+      .eq('business_id', businessId)
+      .limit(1)
+      .maybeSingle()
+    websiteEnabled = (site as { is_published?: boolean } | null)?.is_published !== false
   }
 
   // ── Load dashboard listings (only when website is enabled) ─────────

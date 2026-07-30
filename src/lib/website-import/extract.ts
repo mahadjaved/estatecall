@@ -218,8 +218,48 @@ function canonicalFromHtml($: CheerioAPI, pageUrl: string): string | null {
   }
 }
 
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+  mdash: '\u2014', ndash: '\u2013', hellip: '\u2026',
+  rsquo: '\u2019', lsquo: '\u2018', rdquo: '\u201D', ldquo: '\u201C',
+  copy: '\u00A9', reg: '\u00AE', trade: '\u2122', deg: '\u00B0',
+  bull: '\u2022', middot: '\u00B7', rarr: '\u2192', larr: '\u2190',
+}
+
+/**
+ * Decode HTML entities left over after the DOM text extraction. Some sites
+ * (notably WordPress page builders) double-encode content, so cheerio's own
+ * decoding passes "&amp;" through literally. Two passes collapse that:
+ * "&amp;amp;" → "&amp;" → "&". Unknown entities are left untouched.
+ */
+export function decodeHtmlEntities(value: string): string {
+  if (!value.includes('&')) return value
+  let decoded = value
+  for (let pass = 0; pass < 2; pass += 1) {
+    const next = decoded.replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]+);/g, (match, body: string) => {
+      if (body.startsWith('#')) {
+        const codePoint = body[1] === 'x' || body[1] === 'X'
+          ? parseInt(body.slice(2), 16)
+          : parseInt(body.slice(1), 10)
+        if (Number.isFinite(codePoint) && codePoint > 0 && codePoint <= 0x10ffff) {
+          try {
+            return String.fromCodePoint(codePoint)
+          } catch {
+            return match
+          }
+        }
+        return match
+      }
+      return NAMED_ENTITIES[body.toLowerCase()] ?? match
+    })
+    if (next === decoded) break
+    decoded = next
+  }
+  return decoded
+}
+
 function cleanInlineText(value: string | undefined | null): string {
-  return String(value || '')
+  return decodeHtmlEntities(String(value || ''))
     .replace(/[\u0000-\u001F\u007F]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()

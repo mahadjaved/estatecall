@@ -80,6 +80,48 @@ pgvector extension and no embeddings key.
 
 ---
 
+## Website Knowledge Import
+
+**AI Agent → Website Import** is for realtors who already run their own
+website. Paste the public URL once; EstateCall crawls the site (sitemap first,
+link-crawl fallback), extracts clean page content, and imports every page as a
+Knowledge Base document (`source_type = 'website_import'`). Re-importing
+re-crawls and updates changed pages, skips unchanged ones, and removes pages
+that disappeared from the site.
+
+Each imported page passes through an **invisible AI tidy pass**: the business's
+own configured provider/model (Setup tab, BYO key with the usual env fallbacks)
+reorganizes the raw scrape into a clean, factual brief before it is indexed.
+When the tidy pass succeeds, its brief becomes the whole page body in the
+Knowledge Base document (after a minimal source header); when it is
+unavailable or disabled, the deterministic raw extraction is stored instead.
+The pass is best-effort — any failure keeps the deterministic raw content, so
+imports can never break because of it — and every call is logged to the Usage
+tab under *Website import*. Set `WEBSITE_IMPORT_AI_TIDY=off` to disable it.
+HTML entities left over from the source site (including double-encoded ones
+like `&amp;amp;`) are decoded during extraction.
+
+### Interaction with the website builder toggle
+
+Disabling the built-in website builder (**Website → Custom Website** off) is a
+coherent mode switch for realtors with their own site:
+
+- the homepage redirects to the dashboard, and the public `/listings` pages go
+  offline;
+- the dashboard **Listings** module hides (sidebar, page and global search);
+- the AI stops using the built-in listing database and answers property
+  questions **only from the Knowledge Base** (i.e. the imported website) —
+  on **every channel**: the website widget, the embedded `/chat` concierge —
+  and the **WhatsApp bot**, which drops its `get_property_info` tool and takes
+  the same knowledge-authoritative rules in this mode (`resolveAgentForTurn`
+  makes the inventory-source decision once for all channels);
+- the **embeddable chat widget keeps working** — it is independent of the
+  builder by design (the public `/chat` page and widget bootstrap resolve via
+  the service role, because unpublished site rows are RLS-invisible to
+  anonymous visitors).
+
+---
+
 ## Migration
 
 Run once:
@@ -103,6 +145,8 @@ business.
 | `OPENAI_API_KEY` | Optional fallback |
 | `ANTHROPIC_API_KEY` | Optional fallback |
 | `AI_REQUEST_TIMEOUT_MS` | Per-call provider timeout (default 30000) |
+| `WEBSITE_IMPORT_CONCURRENCY` | Crawl parallelism for Website Import (default 4, max 8) |
+| `WEBSITE_IMPORT_AI_TIDY` | Set to `off` to disable the invisible AI cleanup of imported pages |
 
 ---
 

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { createClient as createSsrClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/whatsapp/supabase'
 
 export async function GET(request: Request) {
   try {
@@ -10,7 +11,11 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'slug parameter is required' }, { status: 400 })
     }
 
-    const supabase = await createClient()
+    // Service role first: the public-read policy on businesses only exposes
+    // rows behind a *published* site, which would 404 this bootstrap exactly
+    // when the owner disabled the built-in website builder — the case the
+    // embeddable widget exists for.
+    const supabase = createServiceClient() || (await createSsrClient())
 
     if (!supabase) {
       return NextResponse.json({ error: 'Database not configured' }, { status: 503 })

@@ -14,6 +14,7 @@ import {
 import SitePreview from './site-preview'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
+import { announceWebsiteState } from '@/hooks/use-website-enabled'
 
 interface Business { id: string; slug: string; name: string }
 interface Agent { id: string; name: string; description: string | null; is_active: boolean }
@@ -110,6 +111,9 @@ export default function WebsiteBuilderPage() {
     setSaving(false)
     if (!error) {
       setSaved(true)
+      // Let the sidebar, listings page and search react to the toggle right
+      // away instead of waiting for the next refetch.
+      announceWebsiteState(website.is_published !== false)
       setTimeout(() => setSaved(false), 2000)
     }
   }

@@ -11,6 +11,7 @@ const MODE_LABELS: Record<string, string> = {
   draft: 'Inbox draft',
   playground: 'Playground',
   test: 'Connection test',
+  website_import: 'Website import',
 }
 
 export default function AiUsage() {

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Plus,
@@ -19,6 +20,7 @@ import {
   Power,
   PowerOff,
   Filter,
+  Globe2,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import {
@@ -32,6 +34,8 @@ import { addToast } from '@/lib/toast-store'
 import ListingFormModal from './listing-form-modal'
 import { useDeepLinkAction } from '@/hooks/use-deep-link-action'
 import { useBusinessCurrency } from '@/hooks/use-business-currency'
+import { useWebsiteEnabled } from '@/hooks/use-website-enabled'
+import { TAB_PARAM } from '@/lib/search/registry'
 import { cn, formatPrice } from '@/lib/utils'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
@@ -41,6 +45,7 @@ export default function ListingsPage() {
   const { canEdit } = useModuleAccess('listings')
   const router = useRouter()
   const { currency } = useBusinessCurrency()
+  const { websiteEnabled, loading: websiteStateLoading } = useWebsiteEnabled()
   const [listings, setListings] = useState<Listing[]>([])
   const [loading, setLoading] = useState(true)
   const [modalOpen, setModalOpen] = useState(false)
@@ -135,6 +140,14 @@ export default function ListingsPage() {
     const supabase = createClient()
     await supabase.from('listings').update({ is_active: !listing.is_active }).eq('id', listing.id)
     fetchListings()
+  }
+
+  // Listing management is fused with the built-in website builder. When the
+  // builder is turned off, inventory lives on the realtor's own website, the
+  // public listing pages are offline, and the AI answers from the imported
+  // website knowledge instead — so this manager hides itself too.
+  if (!websiteStateLoading && !websiteEnabled) {
+    return <ListingsDisabledState />
   }
 
   return (
@@ -334,6 +347,50 @@ export default function ListingsPage() {
           />
         )}
       </AnimatePresence>
+    </div>
+  )
+}
+
+/** Shown when the built-in website builder is disabled: listings are managed
+ *  on the realtor's own website, so this manager is intentionally offline. */
+function ListingsDisabledState() {
+  return (
+    <div className="space-y-8 animate-in fade-in duration-500 pb-20">
+      <div className="flex flex-col gap-1">
+        <h1 className="text-3xl font-bold tracking-tight">Listings</h1>
+        <p className="text-muted-foreground">Manage and showcase your property portfolio.</p>
+      </div>
+
+      <div className="bg-card border rounded-xl p-10 shadow-sm max-w-2xl text-center mx-auto">
+        <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center mx-auto mb-4">
+          <Globe2 className="w-6 h-6 text-muted-foreground" />
+        </div>
+        <h2 className="text-lg font-semibold">Your own website is the source of truth</h2>
+        <p className="text-sm text-muted-foreground mt-2 leading-relaxed">
+          The built-in website builder is turned off, so EstateCall&apos;s listing manager and its
+          public listing pages are disabled too. Nothing was deleted — your saved listings are kept
+          for when you re-enable the builder.
+        </p>
+        <p className="text-sm text-muted-foreground mt-2 leading-relaxed">
+          Your AI assistant now answers listing questions from the knowledge imported from your own
+          website.
+        </p>
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mt-6">
+          <Link
+            href={`/admin/agents?${TAB_PARAM}=website-import`}
+            className="btn-primary h-10 px-5 inline-flex items-center"
+          >
+            <Globe2 className="w-4 h-4 mr-2" />
+            Open Website Knowledge Import
+          </Link>
+          <Link
+            href="/admin/website"
+            className="h-10 px-5 inline-flex items-center rounded-lg border text-sm font-medium hover:bg-muted transition-colors"
+          >
+            Re-enable the website builder
+          </Link>
+        </div>
+      </div>
     </div>
   )
 }

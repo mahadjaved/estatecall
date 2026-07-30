@@ -45,6 +45,22 @@ function normalizeBusiness(
 }
 
 /**
+ * Columns the normalization below cannot live without. Callers occasionally
+ * pass a narrow select (e.g. 'slug, name') which silently produced "no
+ * business found" states — always fold the required columns back in.
+ */
+function withRequiredColumns(select: string): string {
+  const columns = select
+    .split(',')
+    .map((column) => column.trim())
+    .filter(Boolean)
+  for (const required of ['name', 'id']) {
+    if (!columns.includes(required)) columns.unshift(required)
+  }
+  return columns.join(', ')
+}
+
+/**
  * Resolve the dashboard business for the signed-in user.
  *
  * EstateCall originally assumed one owner user per business. Team invites add
@@ -59,6 +75,7 @@ export async function getAccessibleBusiness(
   select = 'id, name, slug'
 ): Promise<AccessibleBusiness | null> {
   if (!supabase || !user?.id) return null
+  select = withRequiredColumns(select)
 
   // Membership first. `business_members` carries an owner row for every
   // business (backfilled + kept current by the
