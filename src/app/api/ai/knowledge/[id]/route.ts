@@ -1,9 +1,5 @@
 /**
- * Update or delete a single universal knowledge base document.
- * 
- * Only documents without agent_id (universal/business-wide) can be
- * managed from this endpoint. Bot-specific documents are managed
- * through the agents interface.
+ * Update or delete a knowledge base document (Universal or Bot-Specific).
  */
 
 import { NextRequest, NextResponse } from 'next/server'
@@ -30,7 +26,6 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const supabase = createServiceClient()
   if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
 
-  // Only update universal documents (those without agent_id)
   const updates: Record<string, unknown> = { updated_at: new Date().toISOString() }
   if (body.title !== undefined) {
     const title = body.title.trim()
@@ -48,12 +43,11 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     .update(updates)
     .eq('id', id)
     .eq('business_id', auth.businessId)
-    .is('agent_id', null)  // Only update universal documents
     .select('*')
     .single()
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  if (!data) return NextResponse.json({ error: 'Document not found or is bot-specific' }, { status: 404 })
+  if (!data) return NextResponse.json({ error: 'Document not found' }, { status: 404 })
 
   // Content changed → rebuild the chunks so retrieval stays accurate.
   let chunkCount: number | undefined
@@ -72,26 +66,13 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
   const supabase = createServiceClient()
   if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
 
-  // Only delete universal documents (those without agent_id)
   const { error } = await supabase
     .from('ai_knowledge_documents')
     .delete()
     .eq('id', id)
     .eq('business_id', auth.businessId)
-    .is('agent_id', null)  // Only delete universal documents
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-
-  // Check if document was actually deleted (or if it was bot-specific)
-  const { data: check } = await supabase
-    .from('ai_knowledge_documents')
-    .select('id')
-    .eq('id', id)
-    .single()
-
-  if (check) {
-    return NextResponse.json({ error: 'Cannot delete bot-specific documents from here' }, { status: 403 })
-  }
 
   return NextResponse.json({ success: true })
 }
