@@ -237,8 +237,11 @@ export function TodaysBrief() {
     }
   }
 
+  // ml-[10px]: the brief is plain text sitting directly on the page, with no
+  // card border to define its left edge like the widgets below it. The nudge
+  // keeps it from looking flush against the gutter.
   return (
-    <div>
+    <div className="ml-[10px]">
       {hour === null ? (
         <Skeleton className="h-9 w-64" />
       ) : (
