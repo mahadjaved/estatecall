@@ -5,6 +5,11 @@ import { UserRound } from 'lucide-react'
 import { useBusinessAccess } from '@/hooks/use-business-access'
 import type { PermissionKey } from '@/lib/permissions'
 import { addToast } from '@/lib/toast-store'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+
+/** Radix Select forbids an empty-string option value, so the "Unassigned"
+ *  choice maps to this sentinel (and back to `null` on assign). */
+const UNASSIGNED = '__unassigned__'
 
 interface AgentOption {
   user_id: string
@@ -84,18 +89,31 @@ export function OperationalAssignmentSelect({
   }
 
   return (
-    <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground" onClick={(event) => event.stopPropagation()}>
-      {!compact ? <UserRound className="h-3.5 w-3.5" /> : null}
-      <select
-        value={value || ''}
-        onChange={(event) => void assign(event.target.value)}
+    <div
+      className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
+      onClick={(event) => event.stopPropagation()}
+    >
+      {!compact ? <UserRound className="h-3.5 w-3.5 shrink-0" /> : null}
+      <Select
+        value={value || UNASSIGNED}
+        onValueChange={(next) => void assign(next === UNASSIGNED ? '' : next)}
         disabled={busy}
-        className="max-w-[180px] rounded-md border bg-background px-2 py-1 text-xs text-foreground"
-        aria-label="Assign Sales Agent"
       >
-        <option value="">Unassigned</option>
-        {eligible.map((agent) => <option key={agent.user_id} value={agent.user_id}>{agent.full_name}</option>)}
-      </select>
-    </label>
+        <SelectTrigger
+          className="h-7 max-w-[180px] gap-1.5 px-2 py-0 text-xs"
+          aria-label="Assign Sales Agent"
+        >
+          <SelectValue placeholder="Unassigned" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={UNASSIGNED}>Unassigned</SelectItem>
+          {eligible.map((agent) => (
+            <SelectItem key={agent.user_id} value={agent.user_id}>
+              {agent.full_name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
   )
 }
