@@ -36,6 +36,7 @@ import { ValidationPanel } from './validation-panel'
 import { TRIGGER_META } from '@/lib/flows/node-meta'
 import type { FlowNodeRow, FlowRow } from '@/lib/flows/types'
 import { cn } from '@/lib/utils'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 interface TagOption {
   id: string
@@ -176,14 +177,18 @@ function EditorBody({ tags }: { tags: TagOption[] }) {
                   {isActive ? 'Pause' : 'Go live'}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(true)}
-                  className="btn-secondary h-9 w-9 p-0 text-muted-foreground hover:text-destructive"
-                  title="Delete flow"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(true)}
+                      className="btn-secondary h-9 w-9 p-0 text-muted-foreground hover:text-destructive"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent>Delete flow</TooltipContent>
+                </Tooltip>
               </>
             )}
           </div>

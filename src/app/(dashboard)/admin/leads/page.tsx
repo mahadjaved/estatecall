@@ -35,6 +35,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 const leadSchema = z.object({
   name: z.string().min(1, 'Name is required'),
@@ -429,9 +430,14 @@ export default function LeadsPage() {
                                     .filter((s) => s !== 'all')
                                     .map((s) => ({ value: s, label: s.charAt(0).toUpperCase() + s.slice(1) }))}
                                 />
-                                <Button variant="ghost" size="icon" onClick={() => void deleteClient(lead)} disabled={!canEdit} className="text-destructive hover:bg-destructive/10" title="Delete Client">
-                                  <X className="w-4 h-4" />
-                                </Button>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button variant="ghost" size="icon" onClick={() => void deleteClient(lead)} disabled={!canEdit} className="text-destructive hover:bg-destructive/10">
+                                      <X className="w-4 h-4" />
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent>Delete Client</TooltipContent>
+                                </Tooltip>
                               </div>
                             </div>
                           </div>

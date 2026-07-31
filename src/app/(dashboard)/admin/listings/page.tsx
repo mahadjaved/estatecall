@@ -40,6 +40,7 @@ import { cn, formatPrice } from '@/lib/utils'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 export default function ListingsPage() {
   const { canEdit } = useModuleAccess('listings')
@@ -295,37 +296,53 @@ export default function ListingsPage() {
                             compact
                             onAssigned={(assigned_to) => setListings((current) => current.map((item) => item.id === listing.id ? { ...item, assigned_to } : item))}
                           />
-                          <button
-                            onClick={() => router.push(`/admin/listings/${listing.id}`)}
-                            className="p-2 hover:bg-muted rounded-lg transition-colors text-muted-foreground hover:text-primary"
-                            title="View Details"
-                          >
-                             <Eye className="w-5 h-5" />
-                          </button>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <button
+                                onClick={() => router.push(`/admin/listings/${listing.id}`)}
+                                className="p-2 hover:bg-muted rounded-lg transition-colors text-muted-foreground hover:text-primary"
+                              >
+                                 <Eye className="w-5 h-5" />
+                              </button>
+                            </TooltipTrigger>
+                            <TooltipContent>View Details</TooltipContent>
+                          </Tooltip>
                           {canEdit ? (
                             <>
-                              <button
-                                onClick={() => openEdit(listing)}
-                                className="p-2 hover:bg-muted rounded-lg transition-colors text-muted-foreground hover:text-foreground"
-                                title="Edit Listing"
-                              >
-                                <Pencil className="w-5 h-5" />
-                              </button>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <button
+                                    onClick={() => openEdit(listing)}
+                                    className="p-2 hover:bg-muted rounded-lg transition-colors text-muted-foreground hover:text-foreground"
+                                  >
+                                    <Pencil className="w-5 h-5" />
+                                  </button>
+                                </TooltipTrigger>
+                                <TooltipContent>Edit Listing</TooltipContent>
+                              </Tooltip>
                               <div className="w-px h-4 bg-border mx-1" />
-                              <button
-                                onClick={() => toggleActive(listing)}
-                                className={cn("p-2 rounded-lg transition-colors", listing.is_active ? "text-emerald-500 hover:bg-emerald-50" : "text-muted-foreground hover:bg-muted")}
-                                title={listing.is_active ? "Active" : "Inactive"}
-                              >
-                                {listing.is_active ? <Power className="w-5 h-5" /> : <PowerOff className="w-5 h-5" />}
-                              </button>
-                              <button
-                                onClick={() => deleteListing(listing.id)}
-                                className="p-2 hover:bg-destructive/10 rounded-lg transition-colors text-muted-foreground hover:text-destructive"
-                                title="Delete"
-                              >
-                                <Trash2 className="w-5 h-5" />
-                              </button>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <button
+                                    onClick={() => toggleActive(listing)}
+                                    className={cn("p-2 rounded-lg transition-colors", listing.is_active ? "text-emerald-500 hover:bg-emerald-50" : "text-muted-foreground hover:bg-muted")}
+                                  >
+                                    {listing.is_active ? <Power className="w-5 h-5" /> : <PowerOff className="w-5 h-5" />}
+                                  </button>
+                                </TooltipTrigger>
+                                <TooltipContent>{listing.is_active ? "Active" : "Inactive"}</TooltipContent>
+                              </Tooltip>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <button
+                                    onClick={() => deleteListing(listing.id)}
+                                    className="p-2 hover:bg-destructive/10 rounded-lg transition-colors text-muted-foreground hover:text-destructive"
+                                  >
+                                    <Trash2 className="w-5 h-5" />
+                                  </button>
+                                </TooltipTrigger>
+                                <TooltipContent>Delete</TooltipContent>
+                              </Tooltip>
                             </>
                           ) : null}
                        </div>

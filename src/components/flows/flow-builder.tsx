@@ -31,6 +31,7 @@ import { NODE_META, summarizeNode, TRIGGER_META } from '@/lib/flows/node-meta'
 import { FLOW_TRIGGER_TYPES, type FlowTriggerType } from '@/lib/flows/types'
 import { issueAt } from './fields'
 import { cn } from '@/lib/utils'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 interface TagOption {
   id: string
@@ -147,23 +148,31 @@ export function FlowBuilder({ tags }: { tags: TagOption[] }) {
                     {canEdit && (
                       <div className="flex shrink-0 items-center gap-1">
                         {!isEntry && (
-                          <button
-                            type="button"
-                            onClick={() => setEntryNodeKey(node.node_key)}
-                            className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-primary"
-                            title="Make this the entry node"
-                          >
-                            <Star className="h-3.5 w-3.5" />
-                          </button>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <button
+                                type="button"
+                                onClick={() => setEntryNodeKey(node.node_key)}
+                                className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-primary"
+                              >
+                                <Star className="h-3.5 w-3.5" />
+                              </button>
+                            </TooltipTrigger>
+                            <TooltipContent>Make this the entry node</TooltipContent>
+                          </Tooltip>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => removeNode(node.node_key)}
-                          className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
-                          title="Delete node"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <button
+                              type="button"
+                              onClick={() => removeNode(node.node_key)}
+                              className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </TooltipTrigger>
+                          <TooltipContent>Delete node</TooltipContent>
+                        </Tooltip>
                       </div>
                     )}
                   </div>

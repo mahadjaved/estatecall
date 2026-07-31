@@ -454,9 +454,11 @@ export default function DashboardPage() {
                         backgroundColor: 'hsl(var(--card))',
                         border: '1px solid hsl(var(--border))',
                         borderRadius: '12px',
+                        color: 'hsl(var(--card-foreground))',
                         boxShadow: '0 8px 30px -10px rgba(0,0,0,0.2)',
                       }}
-                      labelStyle={{ fontWeight: 600 }}
+                      labelStyle={{ color: 'hsl(var(--card-foreground))', fontWeight: 600 }}
+                      itemStyle={{ color: 'hsl(var(--card-foreground))' }}
                       formatter={(value: any) => [`${value} appointments`, 'Count']}
                     />
                     <Area
@@ -520,7 +522,10 @@ export default function DashboardPage() {
                           backgroundColor: 'hsl(var(--card))',
                           border: '1px solid hsl(var(--border))',
                           borderRadius: '8px',
+                          color: 'hsl(var(--card-foreground))',
                         }}
+                        labelStyle={{ color: 'hsl(var(--card-foreground))' }}
+                        itemStyle={{ color: 'hsl(var(--card-foreground))' }}
                         formatter={(value: any, name: any, props: any) => [`${value} leads (${props.payload.percentage}%)`, props.payload.name]}
                       />
                     </PieChart>
@@ -752,7 +757,10 @@ export default function DashboardPage() {
                         backgroundColor: 'hsl(var(--card))',
                         border: '1px solid hsl(var(--border))',
                         borderRadius: '8px',
+                        color: 'hsl(var(--card-foreground))',
                       }}
+                      labelStyle={{ color: 'hsl(var(--card-foreground))' }}
+                      itemStyle={{ color: 'hsl(var(--card-foreground))' }}
                     />
                   </PieChart>
                 </ResponsiveContainer>
