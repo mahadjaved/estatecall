@@ -12,7 +12,7 @@ export function ThemeProvider({
       attribute="class"
       defaultTheme="light"
       enableSystem={false}
-      themes={["light", "dark", "monochrome", "monochrome-dark"]}
+      themes={["light", "dark"]}
       storageKey="estatecall-theme"
       disableTransitionOnChange
       {...props}

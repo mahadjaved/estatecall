@@ -22,7 +22,7 @@ export async function GET() {
     .select('theme, accent, sidebar_collapsed')
     .eq('user_id', id)
     .maybeSingle()
-  return NextResponse.json({ preferences: data || { theme: 'system', accent: 'teal', sidebar_collapsed: false } })
+  return NextResponse.json({ preferences: data || { theme: 'light', accent: 'teal', sidebar_collapsed: false } })
 }
 
 export async function PATCH(request: Request) {
@@ -38,6 +38,7 @@ export async function PATCH(request: Request) {
   if (body.accent !== undefined) {
     const raw = String(body.accent)
     const valid = raw === 'teal' ||
+      raw === 'monochrome' ||
       (raw.startsWith('custom:') && Boolean(normalizeHex(raw.slice('custom:'.length)))) ||
       Boolean(normalizeHex(raw))
     if (!valid) return NextResponse.json({ error: 'Invalid accent' }, { status: 400 })

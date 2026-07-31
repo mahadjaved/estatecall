@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import { ModeToggle } from '@/components/mode-toggle'
 import { GlobalSearch } from '@/components/global-search'
+import { NotificationsBell } from '@/components/notifications-bell'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -194,6 +195,7 @@ export default function DashboardHeader() {
               <TooltipContent>Return to public site</TooltipContent>
             </Tooltip>
           </TooltipProvider>
+          <NotificationsBell />
           <ModeToggle />
         </div>
       </div>

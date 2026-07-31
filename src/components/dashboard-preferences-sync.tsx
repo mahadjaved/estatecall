@@ -15,7 +15,24 @@ export function DashboardPreferencesSync() {
       .then((json) => {
         if (!active || !json?.preferences) return
         const preferences = json.preferences
-        if (preferences.theme) setTheme(preferences.theme)
+
+        // Theme: next-themes owns the live, instant theme via localStorage, so
+        // we only adopt the server's saved theme when there is no explicit
+        // local preference (first visit / cross-device). This prevents a slow
+        // server response from clobbering the mode the user just picked and
+        // causing the brief "flips back then reverts" flicker.
+        const storedTheme =
+          typeof window !== 'undefined' ? window.localStorage.getItem('estatecall-theme') : null
+        const localTheme =
+          storedTheme && ['light', 'dark'].includes(storedTheme) ? storedTheme : null
+        if (
+          preferences.theme &&
+          ['light', 'dark'].includes(preferences.theme) &&
+          !localTheme
+        ) {
+          setTheme(preferences.theme)
+        }
+
         if (preferences.accent) {
           try { localStorage.setItem(ACCENT_STORAGE_KEY, preferences.accent) } catch {}
           applyAccentToDocument(parseAccent(preferences.accent))
