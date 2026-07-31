@@ -25,10 +25,14 @@ import {
   ChevronDown,
   Workflow,
   UsersRound,
+  MoreVertical,
+  Sun,
+  Moon,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import type { User as SupabaseUser } from '@supabase/supabase-js'
+import { useTheme } from 'next-themes'
 import { cn } from '@/lib/utils'
 import { useBusinessAccess } from '@/hooks/use-business-access'
 import { useWebsiteEnabled } from '@/hooks/use-website-enabled'
@@ -40,6 +44,14 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet'
 import { Separator } from '@/components/ui/separator'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from '@/components/ui/dropdown-menu'
 
 interface NavLink {
   href: string
@@ -80,7 +92,6 @@ const getSections = (unreadCount: number): NavSection[] => [
   {
     label: 'Administration',
     links: [
-      { href: '/admin/notifications', label: 'Notifications', icon: Bell, badge: unreadCount, permission: 'notifications' },
       { href: '/admin/sales-agents', label: 'Sales Agents', icon: UsersRound, permission: 'sales_agents' },
       { href: '/admin/settings', label: 'Settings', icon: Settings, permission: 'settings' },
     ],
@@ -96,6 +107,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
   const router = useRouter()
   const { can } = useBusinessAccess()
   const { websiteEnabled } = useWebsiteEnabled()
+  const { resolvedTheme, setTheme } = useTheme()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
@@ -159,6 +171,89 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
     router.push('/login')
     router.refresh()
   }
+
+  const isDark = resolvedTheme === 'dark'
+  const setThemeMode = (mode: 'light' | 'dark') => {
+    setTheme(mode)
+    saveDashboardPreference({ theme: mode } as any)
+  }
+
+  const meta = (user.user_metadata ?? {}) as Record<string, any>
+  const email = user.email || ''
+  const avatarUrl = (meta.avatar_url as string | undefined) || ''
+  const initials = ((meta.full_name as string | undefined) || email || '?')
+    .trim()
+    .slice(0, 2)
+    .toUpperCase()
+
+  const userMenuContent = (
+    <DropdownMenuContent align="end" className="w-56">
+      <div className="flex items-center justify-between px-2 py-1.5">
+        <span className="text-sm font-medium">Theme</span>
+        <div className="flex rounded-md border overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setThemeMode('light')}
+            className={cn(
+              'flex items-center gap-1 px-2 py-1 text-xs transition-colors',
+              !isDark ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'
+            )}
+          >
+            <Sun className="w-3 h-3" /> Light
+          </button>
+          <button
+            type="button"
+            onClick={() => setThemeMode('dark')}
+            className={cn(
+              'flex items-center gap-1 px-2 py-1 text-xs transition-colors border-l',
+              isDark ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'
+            )}
+          >
+            <Moon className="w-3 h-3" /> Dark
+          </button>
+        </div>
+      </div>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={() => router.push('/admin/settings')}>
+        <Settings className="w-4 h-4" />
+        Settings
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={handleSignOut}>
+        <LogOut className="w-4 h-4" />
+        Log out
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => router.push('/')}>
+        <Globe className="w-4 h-4" />
+        Back to site
+      </DropdownMenuItem>
+    </DropdownMenuContent>
+  )
+
+  const NotificationButton = (
+    <div className="relative">
+      <Button variant="ghost" size="icon" className="rounded-full h-9 w-9" asChild>
+        <Link href="/admin/notifications" onClick={() => setMobileOpen(false)} aria-label="Notifications">
+          <Bell className="w-4 h-4" />
+        </Link>
+      </Button>
+      {unreadCount > 0 && (
+        <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-destructive text-destructive-foreground text-[10px] font-semibold flex items-center justify-center ring-2 ring-background">
+          {unreadCount > 99 ? '99+' : unreadCount}
+        </span>
+      )}
+    </div>
+  )
+
+  const UserMenuTrigger = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" className="rounded-full h-9 w-9" aria-label="Open menu">
+          <MoreVertical className="w-4 h-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      {userMenuContent}
+    </DropdownMenu>
+  )
 
   const isActive = (href: string) => {
     if (href === '/admin') return pathname === '/admin'
@@ -280,7 +375,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
         </nav>
       </ScrollArea>
 
-      <div className={cn("py-3 border-t border-border/40 space-y-1", collapsed ? "px-2" : "px-3")}>
+      <div className={cn("border-t border-border/40 space-y-2", collapsed ? "p-2" : "p-3")}>
         {!collapsed ? (
           <Button variant="ghost" onClick={() => setSidebarCollapsed(true)} className="w-full justify-start gap-3 px-3 text-sm text-muted-foreground hover:text-foreground">
             <ChevronLeft className="w-4 h-4 shrink-0" />
@@ -298,18 +393,33 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
             </Tooltip>
           </TooltipProvider>
         )}
+
         <Separator className="my-1" />
-        <Button
-          variant="ghost"
-          onClick={handleSignOut}
-          className={cn(
-            "text-destructive hover:bg-destructive/10 hover:text-destructive rounded-xl",
-            collapsed ? "w-10 h-10 mx-auto p-0" : "w-full justify-start gap-3 px-3"
-          )}
-        >
-          <LogOut className={cn("shrink-0", collapsed ? "w-5 h-5" : "w-4 h-4")} />
-          {!collapsed && <span className="truncate">Sign Out</span>}
-        </Button>
+
+        {collapsed ? (
+          <div className="flex flex-col items-center gap-2">
+            {NotificationButton}
+            {UserMenuTrigger}
+            <Avatar className="h-9 w-9">
+              {avatarUrl ? <AvatarImage src={avatarUrl} alt={email || 'User'} /> : null}
+              <AvatarFallback className="text-xs">{initials}</AvatarFallback>
+            </Avatar>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1">
+              {NotificationButton}
+              {UserMenuTrigger}
+            </div>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="truncate text-xs text-muted-foreground">{email}</span>
+              <Avatar className="h-8 w-8 shrink-0">
+                {avatarUrl ? <AvatarImage src={avatarUrl} alt={email || 'User'} /> : null}
+                <AvatarFallback className="text-xs">{initials}</AvatarFallback>
+              </Avatar>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )
