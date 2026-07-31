@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -114,8 +114,11 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     Operations: true,
     Tools: true,
-    Administration: false,
+    Administration: true,
   })
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [canScrollUp, setCanScrollUp] = useState(false)
+  const [canScrollDown, setCanScrollDown] = useState(false)
 
   useEffect(() => {
     const saved = localStorage.getItem('estatecall_sidebar_collapsed')
@@ -127,6 +130,29 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
 
   useEffect(() => {
     localStorage.setItem('estatecall_sidebar_collapsed', String(collapsed))
+  }, [collapsed])
+
+  // Track whether the nav is scrolled away from its top/bottom edge so the scroll
+  // fades only appear when content is actually hidden underneath — otherwise the
+  // top fade would cover the first link (e.g. the active Dashboard page) at rest.
+  useEffect(() => {
+    const root = scrollRef.current
+    if (!root) return
+    const viewport = root.querySelector<HTMLElement>('[data-radix-scroll-area-viewport]')
+    if (!viewport) return
+    const update = () => {
+      setCanScrollUp(viewport.scrollTop > 1)
+      setCanScrollDown(viewport.scrollTop + viewport.clientHeight < viewport.scrollHeight - 1)
+    }
+    update()
+    viewport.addEventListener('scroll', update, { passive: true })
+    const observer = new ResizeObserver(update)
+    observer.observe(viewport)
+    if (viewport.firstElementChild) observer.observe(viewport.firstElementChild as Element)
+    return () => {
+      viewport.removeEventListener('scroll', update)
+      observer.disconnect()
+    }
   }, [collapsed])
 
   const setSidebarCollapsed = (next: boolean) => {
@@ -248,7 +274,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
   const sidebarWidth = collapsed ? 'w-16' : 'w-64'
 
   const sidebarContent = (
-    <div className="relative flex flex-col h-full bg-background rounded-2xl shadow-soft overflow-hidden">
+    <div className="relative flex flex-col h-full bg-background rounded-2xl border border-border shadow-soft overflow-hidden">
       <div className={cn("flex items-center shrink-0", collapsed ? "justify-center px-2 py-3.5" : "justify-between gap-2 px-4 py-3.5")}>
         {!collapsed ? (
           <>
@@ -277,7 +303,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
       </div>
 
       <div className="relative flex-1 min-h-0">
-        <ScrollArea className="h-full">
+        <ScrollArea ref={scrollRef} className="h-full">
           <nav className={cn("space-y-4 py-3 no-scrollbar", collapsed ? "px-2" : "px-3")}>
             {sections.map((section) => (
             <div key={section.label} className="space-y-1">
@@ -352,10 +378,12 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
           </nav>
         </ScrollArea>
         {/* Scroll fade — nav links fade into the sidebar background as they scroll
-            under the branding header (top) and account footer (bottom). Uses
-            --background so it matches the sidebar in light, dark & monochrome. */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-8 bg-gradient-to-b from-background to-transparent" />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-background to-transparent" />
+            under the branding header (top) and account footer (bottom). The fades
+            only appear when content is actually scrolled underneath (tracked via
+            canScrollUp / canScrollDown) so the active first link stays fully visible
+            at rest. Uses --background so it matches in light, dark & monochrome. */}
+        <div className={cn("pointer-events-none absolute inset-x-0 top-0 h-8 bg-gradient-to-b from-background to-transparent transition-opacity duration-200", canScrollUp ? "opacity-100" : "opacity-0")} />
+        <div className={cn("pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-background to-transparent transition-opacity duration-200", canScrollDown ? "opacity-100" : "opacity-0")} />
       </div>
 
       <div className={cn("shrink-0", collapsed ? "p-2" : "p-3")}>
