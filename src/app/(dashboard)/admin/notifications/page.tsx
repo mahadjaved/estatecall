@@ -17,6 +17,8 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useModuleAccess } from '@/hooks/use-business-access'
+import { announceUnreadNotificationsChanged } from '@/hooks/use-unread-notifications'
+import { addToast } from '@/lib/toast-store'
 
 interface Notification {
   id: string
@@ -106,10 +108,16 @@ export default function NotificationsPage() {
   const markAsRead = async (id: string) => {
     if (!canEdit) return
     const supabase = createClient()
-    await supabase.from('notifications').update({ is_read: true }).eq('id', id)
+    const { error } = await supabase
+      .from('notifications')
+      .update({ is_read: true })
+      .eq('id', id)
+    if (error) return
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)))
+    announceUnreadNotificationsChanged()
   }
 
+  /** Covers every unread row for the business, not just the ones rendered. */
   const markAllRead = async () => {
     if (!canEdit) return
     setMarkingAll(true)
@@ -119,12 +127,25 @@ export default function NotificationsPage() {
       if (!user) return
       const business = await getAccessibleBusiness(supabase, user, 'id')
       if (!business) return
-      await supabase
+
+      const { error } = await supabase
         .from('notifications')
         .update({ is_read: true })
         .eq('business_id', business.id)
         .eq('is_read', false)
+
+      if (error) {
+        addToast({
+          title: 'Could not mark notifications as read',
+          description: error.message,
+          type: 'error',
+        })
+        return
+      }
+
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })))
+      // Keeps the sidebar and bell badges from lagging behind by a poll cycle.
+      announceUnreadNotificationsChanged()
     } finally {
       setMarkingAll(false)
     }

@@ -15,7 +15,11 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { getAccessibleBusiness } from '@/lib/business/access'
-import { useUnreadNotifications } from '@/hooks/use-unread-notifications'
+import {
+  useUnreadNotifications,
+  announceUnreadNotificationsChanged,
+} from '@/hooks/use-unread-notifications'
+import { addToast } from '@/lib/toast-store'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { format } from 'date-fns'
 import { cn } from '@/lib/utils'
@@ -140,10 +144,26 @@ export function NotificationsBell({ className }: { className?: string }) {
   const markRead = async (id: string) => {
     if (!canEdit) return
     const supabase = createClient()
-    await supabase.from('notifications').update({ is_read: true }).eq('id', id)
+    const { error } = await supabase
+      .from('notifications')
+      .update({ is_read: true })
+      .eq('id', id)
+    if (error) return
     setItems((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)))
+    announceUnreadNotificationsChanged()
   }
 
+  /**
+   * Mark every unread notification read — not just the pages loaded so far.
+   *
+   * The filter is `business_id` + `is_read = false` with no id list, so the
+   * write covers rows the panel has never fetched. Nothing here needs to know
+   * how far the user scrolled.
+   *
+   * The local state update is applied only after the write succeeds. Doing it
+   * unconditionally (as this used to) meant an RLS rejection still cleared the
+   * dots, and the unread rows reappeared on the next open.
+   */
   const markAll = async () => {
     if (!canEdit) return
     const supabase = createClient()
@@ -151,12 +171,26 @@ export function NotificationsBell({ className }: { className?: string }) {
     if (!user) return
     const business = await getAccessibleBusiness(supabase, user, 'id')
     if (!business) return
-    await supabase
+
+    const { error } = await supabase
       .from('notifications')
       .update({ is_read: true })
       .eq('business_id', business.id)
       .eq('is_read', false)
+
+    if (error) {
+      addToast({
+        title: 'Could not mark notifications as read',
+        description: error.message,
+        type: 'error',
+      })
+      return
+    }
+
     setItems((prev) => prev.map((n) => ({ ...n, is_read: true })))
+    // The badge count lives in useUnreadNotifications; without this it keeps
+    // the pre-write value for up to 15s and looks like nothing happened.
+    announceUnreadNotificationsChanged()
   }
 
   const openNotification = async (n: AppNotification) => {
