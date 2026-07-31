@@ -10,6 +10,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'lead_name is required' }, { status: 400 })
     }
 
+    if (preferred_time) {
+      const requestedTime = new Date(preferred_time)
+      if (requestedTime.getMinutes() !== 0 || requestedTime.getSeconds() !== 0) {
+        return NextResponse.json({
+          error: 'Please choose a time on the hour, e.g. 3:00 PM or 4:00 PM.',
+        }, { status: 400 })
+      }
+    }
+
     const supabase = await createClient()
 
     if (!supabase) {

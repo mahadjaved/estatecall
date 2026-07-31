@@ -86,6 +86,12 @@ export async function POST(request: Request) {
     }
 
     const requestedTime = new Date(preferred_time)
+    // Enforce top-of-hour rule
+    if (requestedTime.getMinutes() !== 0 || requestedTime.getSeconds() !== 0) {
+      return NextResponse.json({
+        error: 'Please choose a time on the hour, e.g. 3:00 PM or 4:00 PM. Times like 3:38 are not allowed.',
+      }, { status: 400 })
+    }
     const requestedEnd = new Date(requestedTime.getTime() + 45 * 60 * 1000)
     const windowStart = new Date(requestedTime.getTime() - 45 * 60 * 1000)
 

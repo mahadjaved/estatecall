@@ -13,7 +13,7 @@
 import { generateWhatsAppReply } from './agent'
 import { getConfigByPhoneNumberId, recordConnectionState } from './config'
 import { getMediaUrl, markMessageAsRead, normalizePhone } from './graph'
-import { sendAndRecordText } from './outbound'
+import { sendAndRecordButtons, sendAndRecordText } from './outbound'
 import { createServiceClient } from './supabase'
 import {
   applyDeliveryStatus,
@@ -186,6 +186,137 @@ async function notifyWhatsAppInbound(input: {
   }
 }
 
+const APPOINTMENT_YES = 'appointment_confirm_yes'
+const APPOINTMENT_NO = 'appointment_confirm_no'
+
+function formatDraftMessage(data: Record<string, unknown>, customerPhone: string): string {
+  const name = (data.lead_name as string) || (data.name as string) || 'N/A'
+  const phone = (data.lead_phone as string) || customerPhone
+  const preferred = (data.preferred_time as string) || (data.scheduled_at as string) || ''
+  let dateStr = 'N/A'
+  let timeStr = 'N/A'
+  try {
+    if (preferred) {
+      const d = new Date(preferred)
+      dateStr = d.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
+      timeStr = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
+      // Ensure top of hour formatting like 3:00 PM
+      const hours = d.getHours()
+      const minutes = d.getMinutes()
+      if (minutes === 0) {
+        timeStr = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
+      }
+    }
+  } catch {}
+  const notes = (data.notes as string) || ''
+  let msg = `Appointment Drafted\n\nName: ${name}\nPhone: ${phone}\nDate: ${dateStr}\nTime: ${timeStr}`
+  if (notes) msg += `\nNotes: ${notes}`
+  msg += `\n\nPlease confirm if this looks correct.`
+  return msg
+}
+
+async function getLatestDraft(businessId: string, contactId: string): Promise<{ id: string; data: Record<string, unknown> } | null> {
+  const supabase = createServiceClient()
+  if (!supabase) return null
+  const { data } = await supabase
+    .from('whatsapp_appointment_drafts')
+    .select('id, data')
+    .eq('business_id', businessId)
+    .eq('contact_id', contactId)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (!data) return null
+  return { id: (data as { id: string }).id, data: (data as { data: Record<string, unknown> }).data }
+}
+
+async function storeDraft(businessId: string, contactId: string, draftData: Record<string, unknown>): Promise<void> {
+  const supabase = createServiceClient()
+  if (!supabase) return
+  // Keep only one draft per contact - delete old
+  await supabase.from('whatsapp_appointment_drafts').delete().eq('business_id', businessId).eq('contact_id', contactId)
+  await supabase.from('whatsapp_appointment_drafts').insert({
+    business_id: businessId,
+    contact_id: contactId,
+    data: draftData,
+  })
+}
+
+async function deleteDrafts(businessId: string, contactId: string): Promise<void> {
+  const supabase = createServiceClient()
+  if (!supabase) return
+  await supabase.from('whatsapp_appointment_drafts').delete().eq('business_id', businessId).eq('contact_id', contactId)
+}
+
+async function createAppointmentFromDraft(
+  businessId: string,
+  contactId: string,
+  customerPhone: string,
+  draft: Record<string, unknown>,
+  agentId: string | null
+): Promise<{ ok: boolean; error?: string }> {
+  const supabase = createServiceClient()
+  if (!supabase) return { ok: false, error: 'DB not configured' }
+
+  // Validate time is top of hour
+  const preferred = (draft.preferred_time as string) || ''
+  if (preferred) {
+    try {
+      const d = new Date(preferred)
+      if (d.getMinutes() !== 0 || d.getSeconds() !== 0) {
+        // Round to top of hour? For now, adjust to top of hour to enforce rule
+        d.setMinutes(0, 0, 0)
+        draft.preferred_time = d.toISOString()
+      }
+    } catch {}
+  }
+
+  // Check for 45-min window conflict
+  const scheduledAt = (draft.preferred_time as string) || new Date().toISOString()
+  const start = new Date(scheduledAt)
+  const windowStart = new Date(start.getTime() - 45 * 60 * 1000).toISOString()
+  const windowEnd = new Date(start.getTime() + 45 * 60 * 1000).toISOString()
+
+  const { data: conflicting } = await supabase
+    .from('appointments')
+    .select('id')
+    .eq('business_id', businessId)
+    .gte('scheduled_at', windowStart)
+    .lte('scheduled_at', windowEnd)
+    .limit(1)
+
+  if (conflicting && conflicting.length > 0) {
+    return { ok: false, error: 'This time slot conflicts with an existing appointment. Each appointment has a 45-minute window. Please choose a different time.' }
+  }
+
+  const payload: Record<string, unknown> = {
+    business_id: businessId,
+    lead_name: (draft.lead_name as string) || 'WhatsApp Lead',
+    lead_email: (draft.lead_email as string) || null,
+    lead_phone: normalizePhone((draft.lead_phone as string) || customerPhone),
+    scheduled_at: scheduledAt,
+    notes: (draft.notes as string) || null,
+    status: 'scheduled',
+  }
+  if (agentId) payload.agent_id = agentId
+
+  const { error } = await supabase.from('appointments').insert(payload)
+  if (error) return { ok: false, error: error.message }
+
+  // Also create notification
+  try {
+    await supabase.from('notifications').insert({
+      business_id: businessId,
+      type: 'appointment',
+      title: 'New Appointment',
+      description: `${(draft.lead_name as string) || 'Lead'} booked an appointment via WhatsApp`,
+      is_read: false,
+    })
+  } catch {}
+
+  return { ok: true }
+}
+
 async function handleStatuses(statuses: WebhookStatus[], summary: ProcessSummary) {
   for (const status of statuses) {
     const failure = status.errors?.[0]
@@ -275,6 +406,80 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
   summary.processed += 1
 
   // ------------------------------------------------------------------
+  // Appointment confirmation via YES/NO buttons (WhatsApp flow)
+  // ------------------------------------------------------------------
+  // Handle interactive button replies for appointment confirmation before flows/AI
+  if (interactiveReplyId === APPOINTMENT_YES || interactiveReplyId === APPOINTMENT_NO || text.trim().toLowerCase() === 'yes' || text.trim().toLowerCase() === 'no') {
+    const normalized = interactiveReplyId === APPOINTMENT_YES || text.trim().toLowerCase() === 'yes' ? 'yes' : interactiveReplyId === APPOINTMENT_NO || text.trim().toLowerCase() === 'no' ? 'no' : null
+    if (normalized) {
+      const draft = await getLatestDraft(config.business_id, contact.id)
+      if (draft) {
+        if (normalized === 'yes') {
+          // Need agentId for appointment - try to get from last AI config / resolved agent
+          let agentIdForAppointment: string | null = null
+          try {
+            const supabase = createServiceClient()
+            if (supabase) {
+              const { data: cfg } = await supabase
+                .from('whatsapp_config')
+                .select('ai_agent_id')
+                .eq('business_id', config.business_id)
+                .limit(1)
+                .maybeSingle()
+              agentIdForAppointment = ((cfg as { ai_agent_id?: string | null } | null)?.ai_agent_id) ?? null
+            }
+          } catch {}
+          const result = await createAppointmentFromDraft(config.business_id, contact.id, customerPhone, draft.data, agentIdForAppointment)
+          if (result.ok) {
+            await deleteDrafts(config.business_id, contact.id)
+            const confirmMsg = `✅ Your appointment has been booked!\n\n${formatDraftMessage(draft.data, customerPhone)}\n\nWe look forward to seeing you!`
+            const sent = await sendAndRecordText(config, {
+              contactId: contact.id,
+              to: customerPhone,
+              content: confirmMsg,
+              sender: 'bot',
+              replyToMessageId: message.id,
+            })
+            if (sent.ok) summary.replies += 1
+            else summary.errors.push(sent.error || 'Failed to send confirmation')
+          } else {
+            const errMsg = result.error || 'Could not book appointment.'
+            const sent = await sendAndRecordText(config, {
+              contactId: contact.id,
+              to: customerPhone,
+              content: `⚠️ ${errMsg}\n\nPlease choose a different date or time.`,
+              sender: 'bot',
+              replyToMessageId: message.id,
+            })
+            if (sent.ok) summary.replies += 1
+            // Keep draft so user can adjust? For conflict, keep draft but ask for new time
+            // Delete draft if generic error
+            if (!errMsg.includes('conflicts')) {
+              await deleteDrafts(config.business_id, contact.id)
+            }
+          }
+        } else {
+          // NO - cancel draft
+          await deleteDrafts(config.business_id, contact.id)
+          const sent = await sendAndRecordText(config, {
+            contactId: contact.id,
+            to: customerPhone,
+            content: `No problem! The draft has been cancelled.\n\nWhat would you like to change? You can tell me new date, time, or other details and I'll prepare a new draft.`,
+            sender: 'bot',
+            replyToMessageId: message.id,
+          })
+          if (sent.ok) summary.replies += 1
+        }
+        // Mark read and skip AI
+        if (config.phone_number_id && config.access_token && message.id) {
+          void markMessageAsRead({ phoneNumberId: config.phone_number_id, accessToken: config.access_token }, message.id)
+        }
+        return
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------
   // Flows run BEFORE the AI auto-reply.
   //
   // A flow is an explicit script the business authored; the AI is the
@@ -357,18 +562,87 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
     incomingText: aiText,
   })
 
-  const sent = await sendAndRecordText(config, {
-    contactId: contact.id,
-    to: customerPhone,
-    content: reply.text,
-    sender: 'bot',
-    replyToMessageId: message.id,
-  })
+  // If AI returned booking data, handle Appointment Drafted flow with YES/NO buttons
+  if (reply.bookingData) {
+    try {
+      // Merge phone if not present
+      const bookingJson: Record<string, unknown> = {
+        lead_name: reply.bookingData.lead_name,
+        lead_email: reply.bookingData.lead_email || null,
+        lead_phone: reply.bookingData.lead_phone || customerPhone,
+        preferred_time: reply.bookingData.preferred_time,
+        notes: reply.bookingData.notes || null,
+      }
 
-  if (sent.ok) {
-    summary.replies += 1
-    await incrementAiReplyCount(contact.id)
-  } else if (sent.error) summary.errors.push(sent.error)
+      await storeDraft(config.business_id, contact.id, bookingJson)
+
+      // Use AI provided text if it already contains "Appointment Drafted", otherwise format
+      let draftText = reply.text
+      if (!draftText.toLowerCase().includes('appointment drafted')) {
+        draftText = formatDraftMessage(bookingJson, customerPhone)
+      }
+
+      // Try to send with YES/NO buttons, fallback to plain text if button send fails
+      const buttonResult = await sendAndRecordButtons(config, {
+        contactId: contact.id,
+        to: customerPhone,
+        bodyText: draftText,
+        buttons: [
+          { id: APPOINTMENT_YES, title: 'YES' },
+          { id: APPOINTMENT_NO, title: 'NO' },
+        ],
+        footerText: 'Confirm appointment?',
+      })
+
+      if (buttonResult.ok) {
+        summary.replies += 1
+        await incrementAiReplyCount(contact.id)
+      } else {
+        // Fallback to text if buttons fail (some numbers/templates restrictions)
+        const fallbackText = `${draftText}\n\nReply YES to confirm or NO to cancel.`
+        const sentFallback = await sendAndRecordText(config, {
+          contactId: contact.id,
+          to: customerPhone,
+          content: fallbackText,
+          sender: 'bot',
+          replyToMessageId: message.id,
+        })
+        if (sentFallback.ok) {
+          summary.replies += 1
+          await incrementAiReplyCount(contact.id)
+        } else {
+          summary.errors.push(sentFallback.error || buttonResult.error || 'Failed to send draft')
+        }
+      }
+    } catch (err) {
+      console.error('[whatsapp] appointment draft handling failed:', err)
+      // Fallback to sending original text
+      const sent = await sendAndRecordText(config, {
+        contactId: contact.id,
+        to: customerPhone,
+        content: reply.text,
+        sender: 'bot',
+        replyToMessageId: message.id,
+      })
+      if (sent.ok) {
+        summary.replies += 1
+        await incrementAiReplyCount(contact.id)
+      } else if (sent.error) summary.errors.push(sent.error)
+    }
+  } else {
+    const sent = await sendAndRecordText(config, {
+      contactId: contact.id,
+      to: customerPhone,
+      content: reply.text,
+      sender: 'bot',
+      replyToMessageId: message.id,
+    })
+
+    if (sent.ok) {
+      summary.replies += 1
+      await incrementAiReplyCount(contact.id)
+    } else if (sent.error) summary.errors.push(sent.error)
+  }
 
   // The AI asked for a human — stop auto-replying and assign the chat now.
   if (reply.handedOff) {
