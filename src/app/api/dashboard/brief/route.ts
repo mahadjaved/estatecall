@@ -112,6 +112,7 @@ export async function GET(request: NextRequest) {
 
   const [
     viewingsToday,
+    completedToday,
     unreadContacts,
     followUps,
     unpublishedListings,
@@ -127,6 +128,16 @@ export async function GET(request: NextRequest) {
         .gte('scheduled_at', range.todayStart)
         .lt('scheduled_at', range.todayEnd)
         .in('status', LIVE_APPOINTMENT_STATUSES)
+    ),
+    // Today's completions drive the "making good progress" greeting.
+    mine(
+      supabase
+        .from('appointments')
+        .select('id', { count: 'exact', head: true })
+        .eq('business_id', businessId)
+        .gte('scheduled_at', range.todayStart)
+        .lt('scheduled_at', range.todayEnd)
+        .eq('status', 'completed')
     ),
     mine(
       supabase
@@ -185,6 +196,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     today: {
       viewings: viewingsToday.count ?? 0,
+      viewings_completed: completedToday.count ?? 0,
       unread_messages: unread,
       follow_ups: followUps.count ?? 0,
       unpublished_listings: unpublishedListings.count ?? 0,

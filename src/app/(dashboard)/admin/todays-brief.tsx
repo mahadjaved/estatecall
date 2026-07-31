@@ -3,12 +3,15 @@
 /**
  * Today's Brief — the opening of the dashboard.
  *
- * Not a card. It sits directly on the page: the greeting is the page's
- * heading, and the lines below it are plain sentences rather than a boxed
- * widget.
+ * Not a card and not a widget: the greeting is the page's heading and the
+ * lines below it are plain sentences sitting directly on the page.
  *
- * Every line is a real number pulled from the workspace, and lines that would
- * read as "0 something" are dropped rather than displayed as noise.
+ * There are no "Today" / "Yesterday" labels. Today's lines are written in the
+ * present tense and speak for themselves; the few lines that look back are
+ * prefixed with "Yesterday," inside the sentence itself.
+ *
+ * Every line is a real number from the workspace, and lines that would read as
+ * "0 something" are dropped rather than shown as noise.
  *
  * The greeting and the day boundaries both come from the browser, so a viewer
  * in Karachi and one in London see their own time of day and their own
@@ -17,21 +20,12 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import {
-  Building2,
-  CalendarCheck,
-  CalendarDays,
-  MessageCircle,
-  Timer,
-  UserPlus,
-  Users,
-  type LucideIcon,
-} from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 
 interface BriefData {
   today: {
     viewings: number
+    viewings_completed: number
     unread_messages: number
     follow_ups: number
     unpublished_listings: number
@@ -43,32 +37,23 @@ interface BriefData {
   }
 }
 
-interface BriefItem {
+interface BriefLine {
   key: string
-  icon: LucideIcon
   text: string
   href?: string
 }
 
-/**
- * Greeting for the viewer's own wall-clock hour.
- *
- * The night boundary is the subtle one: 1am is not morning, even though the
- * hour number is small. Anything from 5pm until 5am closes the day out —
- * a 1am "good morning" is wrong, and a 1am "good evening" reads like a prompt
- * to start work.
- */
-function greetingFor(hour: number): string {
-  if (hour >= 5 && hour < 12) return 'Good morning'
-  if (hour >= 12 && hour < 17) return 'Good afternoon'
-  return 'Nice work today'
-}
+/** A packed calendar. At or above this, today reads as a busy day. */
+const BUSY_VIEWINGS = 5
+
+/** Below this much total activity, today reads as a quiet day. */
+const QUIET_THRESHOLD = 2
 
 function plural(count: number, singular: string, pluralForm = `${singular}s`) {
   return count === 1 ? singular : pluralForm
 }
 
-/** "1 minute" / "12 minutes" / "1 hour 5 minutes" — spelled out, for prose. */
+/** "1 minute" / "12 minutes" / "1 hour 30 minutes" — spelled out, for prose. */
 function formatDuration(minutes: number): string {
   if (minutes < 60) return `${minutes} ${plural(minutes, 'minute')}`
   const hours = Math.floor(minutes / 60)
@@ -77,53 +62,57 @@ function formatDuration(minutes: number): string {
   return rest ? `${hourPart} ${rest} ${plural(rest, 'minute')}` : hourPart
 }
 
-function BriefLine({ item }: { item: BriefItem }) {
-  const Icon = item.icon
-  const body = (
-    <>
-      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-      <span className="text-sm leading-snug text-muted-foreground">{item.text}</span>
-    </>
-  )
+/**
+ * The heading, chosen from the viewer's clock and what the day actually looks
+ * like.
+ *
+ * Time of day wins at the two ends. Evening and night always close the day out
+ * — telling someone their day is busy at 11pm is useless, the day is over. The
+ * small hours matter here: 1am is night, not morning, even though the hour
+ * number is small.
+ *
+ * Between 5am and 5pm the day still has room to change, so the shape of the
+ * day is allowed to speak instead of the clock:
+ *
+ *   - progress   — things have actually been completed today
+ *   - busy       — the calendar is packed
+ *   - quiet      — almost nothing on the books
+ *   - otherwise  — plain morning / afternoon
+ *
+ * Progress outranks busy: having closed three viewings out of eight is a
+ * better thing to hear than being told the day is full. `data` is null while
+ * the counts load, in which case the plain clock greeting is used.
+ */
+function greetingFor(hour: number, data: BriefData | null): string {
+  const isNight = hour < 5 || hour >= 17
+  if (isNight) return 'Nice work today'
 
-  if (!item.href) {
-    return <li className="flex items-start gap-2.5">{body}</li>
+  const clock = hour < 12 ? 'Good morning' : 'Good afternoon'
+  if (!data) return clock
+
+  const { today } = data
+
+  if (today.viewings_completed > 0) return "You're making good progress today"
+  if (today.viewings >= BUSY_VIEWINGS) return 'Busy day ahead'
+
+  const load =
+    today.viewings + today.unread_messages + today.follow_ups + today.unpublished_listings
+  if (load < QUIET_THRESHOLD) return 'Quiet day today'
+
+  return clock
+}
+
+function Line({ line }: { line: BriefLine }) {
+  if (!line.href) {
+    return <li className="text-sm leading-relaxed text-muted-foreground">{line.text}</li>
   }
 
   return (
-    <li>
-      <Link
-        href={item.href}
-        className="flex items-start gap-2.5 py-0.5 transition-colors [&>span]:hover:text-foreground [&>svg]:hover:text-foreground"
-      >
-        {body}
+    <li className="text-sm leading-relaxed text-muted-foreground">
+      <Link href={line.href} className="transition-colors hover:text-foreground">
+        {line.text}
       </Link>
     </li>
-  )
-}
-
-function Section({
-  title,
-  items,
-  empty,
-}: {
-  title: string
-  items: BriefItem[]
-  empty: string
-}) {
-  return (
-    <div className="min-w-0 flex-1">
-      <p className="mb-2.5 text-sm font-medium text-muted-foreground">{title}</p>
-      {items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{empty}</p>
-      ) : (
-        <ul className="space-y-2">
-          {items.map((item) => (
-            <BriefLine key={item.key} item={item} />
-          ))}
-        </ul>
-      )}
-    </div>
   )
 }
 
@@ -131,7 +120,7 @@ export function TodaysBrief() {
   // Rendered as a skeleton on the server: the greeting depends on the viewer's
   // clock, so committing to one before hydration would flash the wrong time of
   // day.
-  const [greeting, setGreeting] = useState<string | null>(null)
+  const [hour, setHour] = useState<number | null>(null)
   const [data, setData] = useState<BriefData | null>(null)
   const [failed, setFailed] = useState(false)
 
@@ -146,7 +135,7 @@ export function TodaysBrief() {
       const yesterdayStart = new Date(todayStart)
       yesterdayStart.setDate(yesterdayStart.getDate() - 1)
 
-      setGreeting(greetingFor(now.getHours()))
+      setHour(now.getHours())
 
       try {
         const params = new URLSearchParams({
@@ -172,16 +161,14 @@ export function TodaysBrief() {
     }
   }, [])
 
-  const todayItems: BriefItem[] = []
-  const yesterdayItems: BriefItem[] = []
+  const lines: BriefLine[] = []
 
   if (data) {
     const { today, yesterday } = data
 
     if (today.viewings > 0) {
-      todayItems.push({
+      lines.push({
         key: 'viewings',
-        icon: CalendarDays,
         text: `${today.viewings} ${plural(today.viewings, 'viewing')} ${
           today.viewings === 1 ? 'is' : 'are'
         } scheduled for today.`,
@@ -189,9 +176,8 @@ export function TodaysBrief() {
       })
     }
     if (today.unread_messages > 0) {
-      todayItems.push({
+      lines.push({
         key: 'unread',
-        icon: MessageCircle,
         text: `You have ${today.unread_messages} unread WhatsApp ${plural(
           today.unread_messages,
           'message'
@@ -200,19 +186,17 @@ export function TodaysBrief() {
       })
     }
     if (today.follow_ups > 0) {
-      todayItems.push({
+      lines.push({
         key: 'follow-ups',
-        icon: Users,
         text: `${today.follow_ups} ${plural(today.follow_ups, 'lead')} ${
           today.follow_ups === 1 ? 'is' : 'are'
-        } waiting for a follow-up.`,
+        } waiting for follow-up.`,
         href: '/admin/leads',
       })
     }
     if (today.unpublished_listings > 0) {
-      todayItems.push({
+      lines.push({
         key: 'listings',
-        icon: Building2,
         text: `${today.unpublished_listings} ${plural(
           today.unpublished_listings,
           'listing'
@@ -221,11 +205,12 @@ export function TodaysBrief() {
       })
     }
 
+    // Looking back. These carry "Yesterday," in the sentence, which is what
+    // removing the section labels costs — and reads better than a header.
     if (yesterday.viewings_completed > 0) {
-      yesterdayItems.push({
+      lines.push({
         key: 'completed',
-        icon: CalendarCheck,
-        text: `You completed ${yesterday.viewings_completed} ${plural(
+        text: `Yesterday, you completed ${yesterday.viewings_completed} ${plural(
           yesterday.viewings_completed,
           'viewing'
         )}.`,
@@ -233,18 +218,19 @@ export function TodaysBrief() {
       })
     }
     if (yesterday.new_leads > 0) {
-      yesterdayItems.push({
+      lines.push({
         key: 'new-leads',
-        icon: UserPlus,
-        text: `${yesterday.new_leads} new ${plural(yesterday.new_leads, 'lead')} came in.`,
+        text: `Yesterday, ${yesterday.new_leads} new ${plural(
+          yesterday.new_leads,
+          'lead'
+        )} came in.`,
         href: '/admin/leads',
       })
     }
     if (yesterday.avg_response_minutes !== null) {
-      yesterdayItems.push({
+      lines.push({
         key: 'response',
-        icon: Timer,
-        text: `Your average response time was ${formatDuration(
+        text: `Yesterday, your average response time was ${formatDuration(
           yesterday.avg_response_minutes
         )}.`,
       })
@@ -253,35 +239,30 @@ export function TodaysBrief() {
 
   return (
     <div>
-      {greeting ? (
-        <h1 className="text-3xl font-bold tracking-tight">{greeting}</h1>
-      ) : (
+      {hour === null ? (
         <Skeleton className="h-9 w-64" />
+      ) : (
+        <h1 className="text-3xl font-bold tracking-tight">{greetingFor(hour, data)}</h1>
       )}
 
-      {/* The counts are supplementary — if they fail to load the greeting still
+      {/* The lines are supplementary — if they fail to load the greeting still
           stands on its own as the page heading. */}
       {!failed && (
-        <div className="mt-6 flex flex-col gap-6 sm:flex-row sm:gap-16">
+        <div className="mt-4">
           {data ? (
-            <>
-              <Section title="Today" items={todayItems} empty="Nothing needs your attention." />
-              <Section title="Yesterday" items={yesterdayItems} empty="No activity recorded." />
-            </>
+            lines.length > 0 && (
+              <ul className="list-disc space-y-1.5 pl-5 marker:text-muted-foreground/50">
+                {lines.map((line) => (
+                  <Line key={line.key} line={line} />
+                ))}
+              </ul>
+            )
           ) : (
-            <>
-              <div className="flex-1 space-y-2">
-                <Skeleton className="h-4 w-16" />
-                <Skeleton className="h-4 w-56" />
-                <Skeleton className="h-4 w-64" />
-                <Skeleton className="h-4 w-48" />
-              </div>
-              <div className="flex-1 space-y-2">
-                <Skeleton className="h-4 w-20" />
-                <Skeleton className="h-4 w-52" />
-                <Skeleton className="h-4 w-44" />
-              </div>
-            </>
+            <div className="space-y-2">
+              <Skeleton className="h-4 w-72" />
+              <Skeleton className="h-4 w-64" />
+              <Skeleton className="h-4 w-80" />
+            </div>
           )}
         </div>
       )}
