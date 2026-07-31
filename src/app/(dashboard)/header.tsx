@@ -23,7 +23,7 @@ import {
 } from 'lucide-react'
 import { ModeToggle } from '@/components/mode-toggle'
 import { GlobalSearch } from '@/components/global-search'
-import { useUnreadNotifications } from '@/hooks/use-unread-notifications'
+import { NotificationsBell } from '@/components/notifications-bell'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -121,7 +121,6 @@ function getPageInfo(pathname: string): PageInfo {
 
 export default function DashboardHeader() {
   const pathname = usePathname()
-  const unreadCount = useUnreadNotifications()
   const [scrolled, setScrolled] = useState(false)
 
   useEffect(() => {
@@ -196,23 +195,7 @@ export default function DashboardHeader() {
               <TooltipContent>Return to public site</TooltipContent>
             </Tooltip>
           </TooltipProvider>
-          <div className="relative">
-            <Button
-              variant="outline"
-              size="icon"
-              asChild
-              className="rounded-xl w-9 h-9 border-input bg-background shadow-soft hover:bg-accent hover:text-accent-foreground transition-colors"
-            >
-              <Link href="/admin/notifications" aria-label="Notifications">
-                <Bell className="h-[1.2rem] w-[1.2rem]" />
-              </Link>
-            </Button>
-            {unreadCount > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-destructive text-destructive-foreground text-[10px] font-semibold flex items-center justify-center ring-2 ring-background">
-                {unreadCount > 99 ? '99+' : unreadCount}
-              </span>
-            )}
-          </div>
+          <NotificationsBell />
           <ModeToggle />
         </div>
       </div>

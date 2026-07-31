@@ -14,7 +14,6 @@ import {
   Menu,
   Building2,
   Globe,
-  Bell,
   Eye,
   ChevronLeft,
   Code,
@@ -51,6 +50,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu'
+import { NotificationsBell } from '@/components/notifications-bell'
 
 interface NavLink {
   href: string
@@ -215,21 +215,6 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
     </DropdownMenuContent>
   )
 
-  const NotificationButton = (
-    <div className="relative">
-      <Button variant="ghost" size="icon" className="rounded-full h-9 w-9" asChild>
-        <Link href="/admin/notifications" onClick={() => setMobileOpen(false)} aria-label="Notifications">
-          <Bell className="w-4 h-4" />
-        </Link>
-      </Button>
-      {unreadCount > 0 && (
-        <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-destructive text-destructive-foreground text-[10px] font-semibold flex items-center justify-center ring-2 ring-background">
-          {unreadCount > 99 ? '99+' : unreadCount}
-        </span>
-      )}
-    </div>
-  )
-
   const UserMenuTrigger = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -263,8 +248,12 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
   const sidebarWidth = collapsed ? 'w-16' : 'w-64'
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-background rounded-2xl border border-border shadow-soft overflow-hidden">
-      <div className={cn("flex items-center border-b border-border/40", collapsed ? "justify-center px-2 py-3.5" : "justify-between gap-2 px-4 py-3.5")}>
+    <div className="relative flex flex-col h-full bg-background rounded-2xl border border-border shadow-soft overflow-hidden">
+      {/* Progressive fade behind the branding (top) and account (bottom) — replaces hard divider lines */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/[0.05] to-transparent dark:from-white/[0.04]" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/[0.05] to-transparent dark:from-white/[0.04]" />
+
+      <div className={cn("flex items-center", collapsed ? "justify-center px-2 py-3.5" : "justify-between gap-2 px-4 py-3.5")}>
         {!collapsed ? (
           <>
             <div className="flex items-center gap-2.5 min-w-0">
@@ -366,7 +355,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
         </nav>
       </ScrollArea>
 
-      <div className={cn("border-t border-border/40", collapsed ? "p-2" : "p-3")}>
+      <div className={collapsed ? "p-2" : "p-3"}>
         {collapsed ? (
           <div className="flex justify-center">
             <DropdownMenu>
@@ -381,12 +370,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
           </div>
         ) : (
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1">
-              {NotificationButton}
-              {UserMenuTrigger}
-            </div>
             <div className="flex items-center gap-2 min-w-0">
-              <span className="truncate text-xs text-muted-foreground">{email}</span>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Avatar className="h-8 w-8 shrink-0 cursor-pointer">
@@ -396,6 +380,11 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
                 </DropdownMenuTrigger>
                 {userMenuContent}
               </DropdownMenu>
+              <span className="truncate text-xs text-muted-foreground">{email}</span>
+            </div>
+            <div className="flex items-center gap-1">
+              <NotificationsBell className="rounded-full h-9 w-9 border-0 bg-transparent shadow-none hover:bg-accent" />
+              {UserMenuTrigger}
             </div>
           </div>
         )}
