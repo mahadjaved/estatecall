@@ -48,6 +48,7 @@ import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
+import { TodaysBrief } from './todays-brief'
 
 interface Stats {
   totalAgents: number
@@ -372,10 +373,11 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-8 animate-in fade-in duration-700">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-3xl font-bold tracking-tight">Dashboard Overview</h1>
-        <p className="text-muted-foreground text-sm">Welcome back. Here is what&apos;s happening today.</p>
-      </div>
+      <h1 className="text-3xl font-bold tracking-tight">Dashboard Overview</h1>
+
+      {/* The brief answers "what's happening today", so the old static
+          "Welcome back…" subtitle under the title was dropped with it. */}
+      <TodaysBrief />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {statCards.map((card, i) => {
