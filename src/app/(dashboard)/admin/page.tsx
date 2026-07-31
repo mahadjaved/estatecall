@@ -410,13 +410,12 @@ export default function DashboardPage() {
         {/* Weekly Activity — Area Chart Gradient */}
         <Card className="lg:col-span-4 overflow-hidden">
           <CardHeader className="border-b bg-muted/20">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-primary" />
-                <CardTitle className="text-base">Weekly Activity</CardTitle>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <TrendingUp className="w-4 h-4 text-primary" />
+                  <CardTitle className="text-base">Weekly Activity</CardTitle>
+                </div>
               </div>
-              <Badge variant="outline" className="text-[10px]">Area • Gradient</Badge>
-            </div>
             <CardDescription>Appointments scheduled per day this week</CardDescription>
           </CardHeader>
           <CardContent className="p-6">

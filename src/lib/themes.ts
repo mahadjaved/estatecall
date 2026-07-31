@@ -33,10 +33,13 @@ export const ACCENT_PRESETS: ReadonlyArray<AccentPreset> = [
 export type AccentValue =
   | { kind: 'preset'; id: string; hex: string }
   | { kind: 'custom'; hex: string }
+  | { kind: 'monochrome' }
 
 /** Parse a stored accent string into a structured value. */
 export function parseAccent(raw: string | null | undefined): AccentValue {
   if (!raw) return { kind: 'preset', id: DEFAULT_ACCENT_ID, hex: DEFAULT_ACCENT_HEX }
+
+  if (raw === 'monochrome') return { kind: 'monochrome' }
 
   if (raw.startsWith('custom:')) {
     const hex = normalizeHex(raw.slice('custom:'.length))
@@ -71,6 +74,7 @@ export function parseAccent(raw: string | null | undefined): AccentValue {
 }
 
 export function serializeAccent(value: AccentValue): string {
+  if (value.kind === 'monochrome') return 'monochrome'
   if (value.kind === 'preset') return value.id
   return `custom:${value.hex.toLowerCase()}`
 }
@@ -206,12 +210,25 @@ function hslToApproxHex(h: number, s: number, l: number): string {
 export function applyAccentToDocument(value: AccentValue) {
   if (typeof document === 'undefined') return
   const root = document.documentElement
-  // If monochrome is active, preserve grayscale palette — do not overwrite --primary/--ring
-  if (root.classList.contains('monochrome') || root.classList.contains('monochrome-dark')) {
-    root.setAttribute('data-accent', value.kind === 'preset' ? value.id : 'custom')
-    root.setAttribute('data-accent-hex', value.hex)
+
+  // Monochrome is an accent choice (not a theme mode). Force grayscale by
+  // adding the `monochrome` class — globals.css overrides --primary to
+  // black/white/gray for both light and dark bases — and clear any inline or
+  // colored accent so the class-based grayscale always wins.
+  if (value.kind === 'monochrome') {
+    root.classList.add('monochrome')
+    root.style.removeProperty('--primary')
+    root.style.removeProperty('--primary-foreground')
+    root.style.removeProperty('--ring')
+    const tag = document.getElementById('estatecall-accent-style')
+    if (tag) tag.remove()
+    root.setAttribute('data-accent', 'monochrome')
+    root.setAttribute('data-accent-hex', '')
     return
   }
+
+  // Colored accent (preset or custom): drop grayscale and apply the hue.
+  root.classList.remove('monochrome')
   const tokens = deriveAccentTokens(value.hex)
   root.style.setProperty('--primary', tokens.light.primary)
   root.style.setProperty('--primary-foreground', tokens.light.foreground)
@@ -230,8 +247,6 @@ export function applyAccentToDocument(value: AccentValue) {
       --primary-foreground: ${tokens.dark.foreground};
       --ring: ${tokens.dark.ring};
     }
-    .monochrome { --primary: 0 0% 9%; --primary-foreground: 0 0% 98%; --ring: 0 0% 9%; }
-    .monochrome-dark, .dark.monochrome, .monochrome.dark { --primary: 0 0% 96%; --primary-foreground: 0 0% 9%; --ring: 0 0% 96%; }
   `
   root.setAttribute('data-accent', value.kind === 'preset' ? value.id : 'custom')
   root.setAttribute('data-accent-hex', value.hex)

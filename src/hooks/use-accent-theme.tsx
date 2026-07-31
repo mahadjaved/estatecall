@@ -26,6 +26,7 @@ export function useAccentTheme(): {
   hex: string
   setPreset: (id: string, hex: string) => void
   setCustomHex: (hex: string) => void
+  setMonochrome: () => void
   /** @deprecated kept for any leftover callers */
   setAccent: (next: string) => void
 } {
@@ -82,6 +83,10 @@ export function useAccentTheme(): {
     [commit]
   )
 
+  const setMonochrome = useCallback(() => {
+    commit({ kind: 'monochrome' })
+  }, [commit])
+
   // Back-compat for any code still calling setAccent('teal') etc.
   const setAccent = useCallback(
     (next: string) => {
@@ -90,5 +95,12 @@ export function useAccentTheme(): {
     [commit]
   )
 
-  return { accent, hex: accent.hex, setPreset, setCustomHex, setAccent }
+  return {
+    accent,
+    hex: accent.kind === 'monochrome' ? DEFAULT_ACCENT_HEX : accent.hex,
+    setPreset,
+    setCustomHex,
+    setMonochrome,
+    setAccent,
+  }
 }

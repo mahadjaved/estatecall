@@ -1,8 +1,9 @@
 /**
  * No-flash accent-color boot script — applies --primary / --ring on <html>
- * before first paint from whatever the admin last picked (Teal preset or a
- * custom hex). Mirrors what next-themes does for light/dark mode.
- * Respects monochrome theme by skipping accent application when monochrome is active.
+ * before first paint from whatever the admin last picked (Teal preset, a
+ * custom hex, or monochrome). Mirrors what next-themes does for light/dark mode.
+ * When the saved accent is monochrome it adds the grayscale class instead of
+ * applying a colored accent.
  */
 
 import { ACCENT_STORAGE_KEY, DEFAULT_ACCENT_HEX } from '@/lib/themes'
@@ -15,16 +16,31 @@ const BOOT_SCRIPT = `
   try {
     var KEY = ${JSON.stringify(ACCENT_STORAGE_KEY)};
     var DEFAULT_HEX = ${JSON.stringify(DEFAULT_ACCENT_HEX)};
+    var THEME_KEY = 'estatecall-theme';
+
+    // Migration: monochrome used to be a next-themes mode. It is now an accent
+    // choice, so move any legacy monochrome *theme* into the accent dimension
+    // and map its base to light/dark. Runs before next-themes' own script.
+    try {
+      var legacyTheme = localStorage.getItem(THEME_KEY);
+      if (legacyTheme === 'monochrome' || legacyTheme === 'monochrome-dark') {
+        localStorage.setItem(THEME_KEY, legacyTheme === 'monochrome-dark' ? 'dark' : 'light');
+        localStorage.setItem(KEY, 'monochrome');
+      }
+    } catch (e) {}
+
     var raw = localStorage.getItem(KEY) || '';
     var legacy = { teal: DEFAULT_HEX, violet: '#7c3aed', emerald: '#059669', amber: '#d97706', rose: '#e11d48' };
 
-    // Respect monochrome — do not overwrite grayscale primary
-    var rootEarly = document.documentElement;
-    var themeRaw = localStorage.getItem('estatecall-theme') || localStorage.getItem('theme') || '';
-    // next-themes stores theme under 'theme' or we store custom key; also check class
-    if (rootEarly.classList.contains('monochrome') || rootEarly.classList.contains('monochrome-dark') || themeRaw.indexOf('monochrome') !== -1) {
+    // Monochrome is an accent choice (not a theme). If the stored accent is
+    // monochrome, add the grayscale class and skip any colored accent so the
+    // CSS-driven grayscale is what paints before React hydrates.
+    if (raw === 'monochrome') {
+      document.documentElement.classList.add('monochrome');
       return;
     }
+    // Defensive: clear any stray grayscale class when applying a colored accent.
+    document.documentElement.classList.remove('monochrome');
 
     function norm(h) {
       if (!h) return null;
@@ -96,8 +112,6 @@ const BOOT_SCRIPT = `
     var darkFg = lum(darkApprox) > 0.45 ? '0 0% 10%' : '0 0% 100%';
 
     var root = document.documentElement;
-    // Double-check monochrome again at apply time (class may have been added by theme boot)
-    if (root.classList.contains('monochrome') || root.classList.contains('monochrome-dark')) return;
     root.style.setProperty('--primary', lightPrimary);
     root.style.setProperty('--primary-foreground', lightFg);
     root.style.setProperty('--ring', lightPrimary);
@@ -110,14 +124,11 @@ const BOOT_SCRIPT = `
       tag.id = 'estatecall-accent-style';
       document.head.appendChild(tag);
     }
-    tag.textContent = '.dark{--primary:' + darkPrimary + ';--primary-foreground:' + darkFg + ';--ring:' + darkPrimary + ';}' +
-                      '.monochrome-dark, .dark.monochrome, .monochrome.dark { --primary: 0 0% 96%; --primary-foreground: 0 0% 9%; --ring: 0 0% 96%; }' +
-                      '.monochrome { --primary: 0 0% 9%; --primary-foreground: 0 0% 98%; --ring: 0 0% 9%; }';
+    tag.textContent = '.dark{--primary:' + darkPrimary + ';--primary-foreground:' + darkFg + ';--ring:' + darkPrimary + ';}';
   } catch (e) {}
 })();
 `
 
 export function AccentBootScript() {
-  // eslint-disable-next-line react/no-danger
   return <script dangerouslySetInnerHTML={{ __html: BOOT_SCRIPT }} />
 }

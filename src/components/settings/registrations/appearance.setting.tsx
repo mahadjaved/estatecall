@@ -1,9 +1,12 @@
 'use client'
 
 /**
- * Settings → Appearance — light/dark/monochrome mode + accent color picker.
- * Now built on shadcn/ui primitives (Card, Button, Input, Badge) and
- * exposes monochrome as third theme mode.
+ * Settings → Appearance — light/dark mode + accent color picker.
+ *
+ * Mode is a simple Light / Dark choice. Monochrome is NOT a mode; it is an
+ * accent option living alongside Teal and the custom color picker. Selecting
+ * Monochrome forces a grayscale palette (no accent color) while still
+ * following the chosen light/dark base.
  */
 
 import { Check, Moon, Palette, Pipette, Sun, SunMoon, Contrast } from 'lucide-react'
@@ -33,12 +36,11 @@ type ThemeOption = { id: string; label: string; icon: any; description: string }
 const THEMES: ThemeOption[] = [
   { id: 'light', label: 'Light', icon: Sun, description: 'Bright, clean interface' },
   { id: 'dark', label: 'Dark', icon: Moon, description: 'Easy on eyes in low light' },
-  { id: 'monochrome', label: 'Monochrome', icon: Contrast, description: 'Grayscale only — no accent' },
 ]
 
 export default function AppearanceSetting() {
   const { theme, setTheme, resolvedTheme } = useTheme()
-  const { accent, hex, setPreset, setCustomHex } = useAccentTheme()
+  const { accent, hex, setPreset, setCustomHex, setMonochrome } = useAccentTheme()
   const [mounted, setMounted] = useState(false)
   const [draftHex, setDraftHex] = useState(hex)
 
@@ -46,10 +48,8 @@ export default function AppearanceSetting() {
   useEffect(() => setDraftHex(hex), [hex])
 
   const currentTheme = mounted ? (theme || resolvedTheme || 'light') : 'light'
-  const isMonochromeActive = currentTheme === 'monochrome' || currentTheme === 'monochrome-dark'
-  const activeDisplay = isMonochromeActive ? 'monochrome' : currentTheme
   const isCustom = accent.kind === 'custom'
-  const isMono = currentTheme === 'monochrome' || currentTheme === 'monochrome-dark'
+  const isMono = accent.kind === 'monochrome'
 
   const commitHex = (value: string) => {
     const clean = normalizeHex(value)
@@ -59,15 +59,8 @@ export default function AppearanceSetting() {
   }
 
   const handleThemeSelect = (id: string) => {
-    if (id === 'monochrome') {
-      const isDarkBase = currentTheme === 'dark' || currentTheme === 'monochrome-dark'
-      const next = isDarkBase ? 'monochrome-dark' : 'monochrome'
-      setTheme(next)
-      saveDashboardPreference({ theme: next } as any)
-    } else {
-      setTheme(id)
-      saveDashboardPreference({ theme: id } as any)
-    }
+    setTheme(id)
+    saveDashboardPreference({ theme: id } as any)
   }
 
   return (
@@ -77,15 +70,15 @@ export default function AppearanceSetting() {
           <SunMoon className="size-4 text-muted-foreground" /> Appearance
         </CardTitle>
         <CardDescription>
-          Choose theme and accent. Monochrome uses only black/white/gray — no accent color.
+          Choose a light or dark theme. Pick an accent color — or go monochrome for a clean grayscale look.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
         <div className="space-y-3">
           <Label className="text-sm font-semibold">Mode</Label>
-          <div role="radiogroup" aria-label="Color mode" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div role="radiogroup" aria-label="Color mode" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {THEMES.map((t) => {
-              const isActive = activeDisplay === t.id
+              const isActive = currentTheme === t.id
               const Icon = t.icon
               return (
                 <button
@@ -107,33 +100,10 @@ export default function AppearanceSetting() {
                     {isActive && <Check className="size-4 text-primary" />}
                   </span>
                   <span className="text-xs text-muted-foreground">{t.description}</span>
-                  {isActive && t.id === 'monochrome' && (
-                    <Badge variant="secondary" className="w-fit text-[10px]">
-                      {currentTheme === 'monochrome-dark' ? 'Dark base' : 'Light base'} — click again to toggle base
-                    </Badge>
-                  )}
                 </button>
               )
             })}
           </div>
-          {isMono && (
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  const next = currentTheme === 'monochrome' ? 'monochrome-dark' : 'monochrome'
-                  setTheme(next)
-                  saveDashboardPreference({ theme: next } as any)
-                }}
-              >
-                Switch to {currentTheme === 'monochrome' ? 'Dark' : 'Light'} base
-              </Button>
-              <span className="text-xs text-muted-foreground self-center">
-                Monochrome {currentTheme === 'monochrome-dark' ? 'dark' : 'light'} variant active
-              </span>
-            </div>
-          )}
         </div>
 
         <div className="space-y-4 border-t pt-5">
@@ -142,25 +112,23 @@ export default function AppearanceSetting() {
               <Palette className="size-4 text-muted-foreground" /> Accent color
             </h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              Used for buttons, highlights, and charts. Automatically adjusted for light and dark mode contrast.
-              {isMono && <span className="font-medium text-foreground"> Disabled in monochrome — grayscale is forced.</span>}
+              Used for buttons, highlights, and charts. Automatically adjusted for light and dark
+              mode contrast. Choose Monochrome for a grayscale interface with no accent.
             </p>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {ACCENT_PRESETS.map((preset) => {
-              const actuallyActive = accent.kind === 'preset' && accent.id === preset.id && !isMono
+              const actuallyActive = accent.kind === 'preset' && accent.id === preset.id
               return (
                 <button
                   key={preset.id}
                   type="button"
-                  disabled={isMono}
-                  onClick={() => !isMono && setPreset(preset.id, preset.hex)}
+                  onClick={() => setPreset(preset.id, preset.hex)}
                   aria-pressed={actuallyActive}
                   className={cn(
                     'flex items-center gap-3 rounded-lg border bg-card p-4 text-left transition-colors',
-                    actuallyActive ? 'border-primary/60 ring-2 ring-primary/30' : 'hover:bg-muted/40',
-                    isMono && 'opacity-50 cursor-not-allowed'
+                    actuallyActive ? 'border-primary/60 ring-2 ring-primary/30' : 'hover:bg-muted/40'
                   )}
                 >
                   <span
@@ -181,11 +149,38 @@ export default function AppearanceSetting() {
               )
             })}
 
+            <button
+              type="button"
+              onClick={() => setMonochrome()}
+              aria-pressed={isMono}
+              className={cn(
+                'flex items-center gap-3 rounded-lg border bg-card p-4 text-left transition-colors',
+                isMono ? 'border-primary/60 ring-2 ring-primary/30' : 'hover:bg-muted/40'
+              )}
+            >
+              <span
+                aria-hidden
+                className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-zinc-200 to-zinc-500 text-zinc-900 ring-1 ring-black/10"
+              >
+                <Contrast className="size-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold">Monochrome</span>
+                <span className="mt-0.5 block text-xs text-muted-foreground">
+                  Grayscale only — no accent color
+                </span>
+              </span>
+              {isMono && (
+                <Badge className="gap-1">
+                  <Check className="size-3" /> Active
+                </Badge>
+              )}
+            </button>
+
             <div
               className={cn(
-                'flex flex-col gap-3 rounded-lg border bg-card p-4 transition-colors sm:col-span-1',
-                isCustom && !isMono ? 'border-primary/60 ring-2 ring-primary/30' : '',
-                isMono && 'opacity-60'
+                'flex flex-col gap-3 rounded-lg border bg-card p-4 transition-colors sm:col-span-2',
+                isCustom ? 'border-primary/60 ring-2 ring-primary/30' : ''
               )}
             >
               <div className="flex items-center gap-3">
@@ -198,8 +193,7 @@ export default function AppearanceSetting() {
                   <input
                     type="color"
                     value={draftHex}
-                    onChange={(e) => !isMono && commitHex(e.target.value)}
-                    disabled={isMono}
+                    onChange={(e) => commitHex(e.target.value)}
                     className="absolute inset-0 cursor-pointer opacity-0"
                     aria-label="Custom accent color"
                   />
@@ -208,7 +202,7 @@ export default function AppearanceSetting() {
                   <div className="text-sm font-semibold">Custom</div>
                   <div className="mt-0.5 text-xs text-muted-foreground">Any color — adapted for both modes</div>
                 </div>
-                {isCustom && !isMono && (
+                {isCustom && (
                   <Badge className="gap-1">
                     <Check className="size-3" /> Active
                   </Badge>
@@ -220,11 +214,10 @@ export default function AppearanceSetting() {
                   type="text"
                   value={draftHex.toUpperCase()}
                   onChange={(e) => setDraftHex(e.target.value)}
-                  onBlur={() => !isMono && commitHex(draftHex)}
+                  onBlur={() => commitHex(draftHex)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !isMono) commitHex(draftHex)
+                    if (e.key === 'Enter') commitHex(draftHex)
                   }}
-                  disabled={isMono}
                   spellCheck={false}
                   className="h-9 font-mono text-xs uppercase"
                   placeholder="#0D7377"
@@ -233,8 +226,7 @@ export default function AppearanceSetting() {
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={isMono}
-                  onClick={() => !isMono && commitHex(draftHex)}
+                  onClick={() => commitHex(draftHex)}
                   className="h-9 shrink-0 px-3 text-xs"
                 >
                   Apply
