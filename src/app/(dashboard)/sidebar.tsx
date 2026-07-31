@@ -248,12 +248,8 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
   const sidebarWidth = collapsed ? 'w-16' : 'w-64'
 
   const sidebarContent = (
-    <div className="relative flex flex-col h-full bg-background rounded-2xl border border-border shadow-soft overflow-hidden">
-      {/* Progressive fade behind the branding (top) and account (bottom) — replaces hard divider lines */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/[0.05] to-transparent dark:from-white/[0.04]" />
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/[0.05] to-transparent dark:from-white/[0.04]" />
-
-      <div className={cn("flex items-center", collapsed ? "justify-center px-2 py-3.5" : "justify-between gap-2 px-4 py-3.5")}>
+    <div className="relative flex flex-col h-full bg-background rounded-2xl shadow-soft overflow-hidden">
+      <div className={cn("flex items-center shrink-0", collapsed ? "justify-center px-2 py-3.5" : "justify-between gap-2 px-4 py-3.5")}>
         {!collapsed ? (
           <>
             <div className="flex items-center gap-2.5 min-w-0">
@@ -280,9 +276,10 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
         )}
       </div>
 
-      <ScrollArea className="flex-1">
-        <nav className={cn("space-y-4 py-3 no-scrollbar", collapsed ? "px-2" : "px-3")}>
-          {sections.map((section) => (
+      <div className="relative flex-1 min-h-0">
+        <ScrollArea className="h-full">
+          <nav className={cn("space-y-4 py-3 no-scrollbar", collapsed ? "px-2" : "px-3")}>
+            {sections.map((section) => (
             <div key={section.label} className="space-y-1">
               {!collapsed && (
                 <Button
@@ -351,11 +348,17 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
                 )}
               </AnimatePresence>
             </div>
-          ))}
-        </nav>
-      </ScrollArea>
+            ))}
+          </nav>
+        </ScrollArea>
+        {/* Scroll fade — nav links fade into the sidebar background as they scroll
+            under the branding header (top) and account footer (bottom). Uses
+            --background so it matches the sidebar in light, dark & monochrome. */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-8 bg-gradient-to-b from-background to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-background to-transparent" />
+      </div>
 
-      <div className={collapsed ? "p-2" : "p-3"}>
+      <div className={cn("shrink-0", collapsed ? "p-2" : "p-3")}>
         {collapsed ? (
           <div className="flex justify-center">
             <DropdownMenu>
