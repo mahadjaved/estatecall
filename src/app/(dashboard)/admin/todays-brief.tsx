@@ -1,16 +1,18 @@
 'use client'
 
 /**
- * Today's Brief — the first thing on the dashboard.
+ * Today's Brief — the opening of the dashboard.
  *
- * A plain-language summary of what needs attention now and how yesterday went.
- * Deliberately text-first: no charts, no status dots, no decoration. Every row
- * is a real number pulled from the workspace, and rows that would read as
- * "0 something" are dropped rather than displayed as noise.
+ * Not a card. It sits directly on the page: the greeting is the page's
+ * heading, and the lines below it are plain sentences rather than a boxed
+ * widget.
+ *
+ * Every line is a real number pulled from the workspace, and lines that would
+ * read as "0 something" are dropped rather than displayed as noise.
  *
  * The greeting and the day boundaries both come from the browser, so a viewer
- * in Dubai and one in London see their own morning and their own "yesterday".
- * Everything is recomputed on mount, so a refresh is always current.
+ * in Karachi and one in London see their own time of day and their own
+ * "yesterday". Everything is recomputed on mount, so a refresh is current.
  */
 
 import { useEffect, useState } from 'react'
@@ -25,7 +27,6 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react'
-import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 
 interface BriefData {
@@ -45,22 +46,21 @@ interface BriefData {
 interface BriefItem {
   key: string
   icon: LucideIcon
-  value: string
-  label: string
+  text: string
   href?: string
 }
 
 /**
- * Evenings close the day out instead of opening it, because a 9pm "good
- * evening" reads like a prompt to start work.
+ * Greeting for the viewer's own wall-clock hour.
  *
- * No name: the only reliable source is the email handle, which produces
- * garbage like "Good morning, Pu" for pu-realty@… — and the viewer already
- * knows who they are.
+ * The night boundary is the subtle one: 1am is not morning, even though the
+ * hour number is small. Anything from 5pm until 5am closes the day out —
+ * a 1am "good morning" is wrong, and a 1am "good evening" reads like a prompt
+ * to start work.
  */
 function greetingFor(hour: number): string {
-  if (hour < 12) return 'Good morning'
-  if (hour < 17) return 'Good afternoon'
+  if (hour >= 5 && hour < 12) return 'Good morning'
+  if (hour >= 12 && hour < 17) return 'Good afternoon'
   return 'Nice work today'
 }
 
@@ -68,22 +68,21 @@ function plural(count: number, singular: string, pluralForm = `${singular}s`) {
   return count === 1 ? singular : pluralForm
 }
 
+/** "1 minute" / "12 minutes" / "1 hour 5 minutes" — spelled out, for prose. */
 function formatDuration(minutes: number): string {
-  if (minutes < 60) return `${minutes} min`
+  if (minutes < 60) return `${minutes} ${plural(minutes, 'minute')}`
   const hours = Math.floor(minutes / 60)
   const rest = minutes % 60
-  return rest ? `${hours}h ${rest}m` : `${hours}h`
+  const hourPart = `${hours} ${plural(hours, 'hour')}`
+  return rest ? `${hourPart} ${rest} ${plural(rest, 'minute')}` : hourPart
 }
 
-function BriefRow({ item }: { item: BriefItem }) {
+function BriefLine({ item }: { item: BriefItem }) {
   const Icon = item.icon
   const body = (
     <>
       <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-      <span className="text-sm leading-snug">
-        <span className="font-semibold tabular-nums">{item.value}</span>{' '}
-        <span className="text-muted-foreground">{item.label}</span>
-      </span>
+      <span className="text-sm leading-snug text-muted-foreground">{item.text}</span>
     </>
   )
 
@@ -95,7 +94,7 @@ function BriefRow({ item }: { item: BriefItem }) {
     <li>
       <Link
         href={item.href}
-        className="flex items-start gap-2.5 rounded-md py-0.5 transition-colors hover:text-foreground [&_svg]:hover:text-foreground"
+        className="flex items-start gap-2.5 py-0.5 transition-colors [&>span]:hover:text-foreground [&>svg]:hover:text-foreground"
       >
         {body}
       </Link>
@@ -120,7 +119,7 @@ function Section({
       ) : (
         <ul className="space-y-2">
           {items.map((item) => (
-            <BriefRow key={item.key} item={item} />
+            <BriefLine key={item.key} item={item} />
           ))}
         </ul>
       )}
@@ -129,8 +128,9 @@ function Section({
 }
 
 export function TodaysBrief() {
-  // Rendered empty on the server: the greeting depends on the viewer's clock,
-  // so committing to one before hydration would flash the wrong time of day.
+  // Rendered as a skeleton on the server: the greeting depends on the viewer's
+  // clock, so committing to one before hydration would flash the wrong time of
+  // day.
   const [greeting, setGreeting] = useState<string | null>(null)
   const [data, setData] = useState<BriefData | null>(null)
   const [failed, setFailed] = useState(false)
@@ -172,8 +172,6 @@ export function TodaysBrief() {
     }
   }, [])
 
-  if (failed) return null
-
   const todayItems: BriefItem[] = []
   const yesterdayItems: BriefItem[] = []
 
@@ -184,8 +182,9 @@ export function TodaysBrief() {
       todayItems.push({
         key: 'viewings',
         icon: CalendarDays,
-        value: String(today.viewings),
-        label: `${plural(today.viewings, 'viewing')} scheduled`,
+        text: `${today.viewings} ${plural(today.viewings, 'viewing')} ${
+          today.viewings === 1 ? 'is' : 'are'
+        } scheduled for today.`,
         href: '/admin/calendar',
       })
     }
@@ -193,8 +192,10 @@ export function TodaysBrief() {
       todayItems.push({
         key: 'unread',
         icon: MessageCircle,
-        value: String(today.unread_messages),
-        label: `unread WhatsApp ${plural(today.unread_messages, 'message')}`,
+        text: `You have ${today.unread_messages} unread WhatsApp ${plural(
+          today.unread_messages,
+          'message'
+        )}.`,
         href: '/admin/whatsapp',
       })
     }
@@ -202,8 +203,9 @@ export function TodaysBrief() {
       todayItems.push({
         key: 'follow-ups',
         icon: Users,
-        value: String(today.follow_ups),
-        label: `${plural(today.follow_ups, 'lead')} waiting on follow-up`,
+        text: `${today.follow_ups} ${plural(today.follow_ups, 'lead')} ${
+          today.follow_ups === 1 ? 'is' : 'are'
+        } waiting for a follow-up.`,
         href: '/admin/leads',
       })
     }
@@ -211,8 +213,10 @@ export function TodaysBrief() {
       todayItems.push({
         key: 'listings',
         icon: Building2,
-        value: String(today.unpublished_listings),
-        label: `${plural(today.unpublished_listings, 'listing')} not published`,
+        text: `${today.unpublished_listings} ${plural(
+          today.unpublished_listings,
+          'listing'
+        )} ${today.unpublished_listings === 1 ? 'is' : 'are'} not published yet.`,
         href: '/admin/listings',
       })
     }
@@ -221,8 +225,10 @@ export function TodaysBrief() {
       yesterdayItems.push({
         key: 'completed',
         icon: CalendarCheck,
-        value: String(yesterday.viewings_completed),
-        label: `${plural(yesterday.viewings_completed, 'viewing')} completed`,
+        text: `You completed ${yesterday.viewings_completed} ${plural(
+          yesterday.viewings_completed,
+          'viewing'
+        )}.`,
         href: '/admin/appointments',
       })
     }
@@ -230,8 +236,7 @@ export function TodaysBrief() {
       yesterdayItems.push({
         key: 'new-leads',
         icon: UserPlus,
-        value: `+${yesterday.new_leads}`,
-        label: `new ${plural(yesterday.new_leads, 'lead')}`,
+        text: `${yesterday.new_leads} new ${plural(yesterday.new_leads, 'lead')} came in.`,
         href: '/admin/leads',
       })
     }
@@ -239,46 +244,47 @@ export function TodaysBrief() {
       yesterdayItems.push({
         key: 'response',
         icon: Timer,
-        value: formatDuration(yesterday.avg_response_minutes),
-        label: 'average reply time',
+        text: `Your average response time was ${formatDuration(
+          yesterday.avg_response_minutes
+        )}.`,
       })
     }
   }
 
   return (
-    <Card>
-      <CardContent className="p-6">
-        {greeting ? (
-          <h2 className="text-lg font-semibold tracking-tight">{greeting}</h2>
-        ) : (
-          <Skeleton className="h-6 w-36" />
-        )}
+    <div>
+      {greeting ? (
+        <h1 className="text-3xl font-bold tracking-tight">{greeting}</h1>
+      ) : (
+        <Skeleton className="h-9 w-64" />
+      )}
 
-        <div className="mt-5 flex flex-col gap-6 sm:flex-row sm:gap-10">
+      {/* The counts are supplementary — if they fail to load the greeting still
+          stands on its own as the page heading. */}
+      {!failed && (
+        <div className="mt-6 flex flex-col gap-6 sm:flex-row sm:gap-16">
           {data ? (
             <>
               <Section title="Today" items={todayItems} empty="Nothing needs your attention." />
-              <div className="hidden w-px self-stretch bg-border sm:block" />
               <Section title="Yesterday" items={yesterdayItems} empty="No activity recorded." />
             </>
           ) : (
             <>
               <div className="flex-1 space-y-2">
-                <Skeleton className="h-3 w-16" />
-                <Skeleton className="h-4 w-44" />
-                <Skeleton className="h-4 w-52" />
-                <Skeleton className="h-4 w-40" />
+                <Skeleton className="h-4 w-16" />
+                <Skeleton className="h-4 w-56" />
+                <Skeleton className="h-4 w-64" />
+                <Skeleton className="h-4 w-48" />
               </div>
-              <div className="hidden w-px self-stretch bg-border sm:block" />
               <div className="flex-1 space-y-2">
-                <Skeleton className="h-3 w-20" />
-                <Skeleton className="h-4 w-40" />
-                <Skeleton className="h-4 w-36" />
+                <Skeleton className="h-4 w-20" />
+                <Skeleton className="h-4 w-52" />
+                <Skeleton className="h-4 w-44" />
               </div>
             </>
           )}
         </div>
-      </CardContent>
-    </Card>
+      )}
+    </div>
   )
 }
