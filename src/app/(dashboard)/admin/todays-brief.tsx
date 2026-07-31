@@ -25,7 +25,6 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 
@@ -52,27 +51,17 @@ interface BriefItem {
 }
 
 /**
- * Morning and afternoon greet by name; evenings close the day out instead of
- * opening it, because a 9pm "good evening" reads like a prompt to start work.
+ * Evenings close the day out instead of opening it, because a 9pm "good
+ * evening" reads like a prompt to start work.
+ *
+ * No name: the only reliable source is the email handle, which produces
+ * garbage like "Good morning, Pu" for pu-realty@… — and the viewer already
+ * knows who they are.
  */
-function greetingFor(hour: number, name: string | null): string {
-  if (hour < 12) return name ? `Good morning, ${name}` : 'Good morning'
-  if (hour < 17) return name ? `Good afternoon, ${name}` : 'Good afternoon'
-  return name ? `Nice work today, ${name}` : 'Nice work today'
-}
-
-/** "Mahad Javed" / "mahad@estatecall.com" → "Mahad". */
-function firstNameOf(metadata: Record<string, unknown>, email: string | undefined): string | null {
-  const full =
-    (typeof metadata.full_name === 'string' && metadata.full_name) ||
-    (typeof metadata.name === 'string' && metadata.name) ||
-    ''
-  const fromName = full.trim().split(/\s+/)[0]
-  if (fromName) return fromName
-
-  const handle = (email || '').split('@')[0].split(/[._-]/)[0]
-  if (!handle) return null
-  return handle.charAt(0).toUpperCase() + handle.slice(1)
+function greetingFor(hour: number): string {
+  if (hour < 12) return 'Good morning'
+  if (hour < 17) return 'Good afternoon'
+  return 'Nice work today'
 }
 
 function plural(count: number, singular: string, pluralForm = `${singular}s`) {
@@ -125,9 +114,7 @@ function Section({
 }) {
   return (
     <div className="min-w-0 flex-1">
-      <p className="mb-2.5 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
-        {title}
-      </p>
+      <p className="mb-2.5 text-sm font-medium text-muted-foreground">{title}</p>
       {items.length === 0 ? (
         <p className="text-sm text-muted-foreground">{empty}</p>
       ) : (
@@ -159,17 +146,7 @@ export function TodaysBrief() {
       const yesterdayStart = new Date(todayStart)
       yesterdayStart.setDate(yesterdayStart.getDate() - 1)
 
-      const supabase = createClient()
-      const { data: auth } = await supabase.auth.getUser()
-      if (!active) return
-      setGreeting(
-        greetingFor(
-          now.getHours(),
-          auth?.user
-            ? firstNameOf((auth.user.user_metadata ?? {}) as Record<string, unknown>, auth.user.email)
-            : null
-        )
-      )
+      setGreeting(greetingFor(now.getHours()))
 
       try {
         const params = new URLSearchParams({
@@ -274,7 +251,7 @@ export function TodaysBrief() {
         {greeting ? (
           <h2 className="text-lg font-semibold tracking-tight">{greeting}</h2>
         ) : (
-          <Skeleton className="h-6 w-52" />
+          <Skeleton className="h-6 w-36" />
         )}
 
         <div className="mt-5 flex flex-col gap-6 sm:flex-row sm:gap-10">

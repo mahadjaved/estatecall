@@ -316,6 +316,22 @@
     @apply bg-card text-card-foreground border rounded-lg shadow-sm transition-all duration-200;
   }
 
+  /* Unread counter on the notifications bell.
+   *
+   * Red by default. Monochrome has no red to fall back on, and `--destructive`
+   * there is a mid-gray (35% light / 70% dark) that reads as a disabled chip
+   * rather than an alert — so the badge switches to `--primary`, which the
+   * monochrome palette already defines as near-black on light and near-white
+   * on dark. Both stay high-contrast against the surface behind them. */
+  .notification-badge {
+    @apply bg-destructive text-destructive-foreground;
+  }
+
+  .monochrome .notification-badge,
+  .monochrome-dark .notification-badge {
+    @apply bg-primary text-primary-foreground;
+  }
+
   .btn-primary {
     @apply inline-flex items-center justify-center rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground hover:bg-primary/90 h-10 px-4 py-2;
   }
