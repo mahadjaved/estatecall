@@ -16,7 +16,6 @@ import {
   Globe,
   Bell,
   Eye,
-  ChevronRight,
   ChevronLeft,
   Code,
   MessageSquare,
@@ -36,13 +35,13 @@ import { useTheme } from 'next-themes'
 import { cn } from '@/lib/utils'
 import { useBusinessAccess } from '@/hooks/use-business-access'
 import { useWebsiteEnabled } from '@/hooks/use-website-enabled'
+import { useUnreadNotifications } from '@/hooks/use-unread-notifications'
 import type { PermissionKey } from '@/lib/permissions'
 import { saveDashboardPreference } from '@/components/dashboard-preferences-sync'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet'
-import { Separator } from '@/components/ui/separator'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
@@ -110,7 +109,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
   const { resolvedTheme, setTheme } = useTheme()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
-  const [unreadCount, setUnreadCount] = useState(0)
+  const unreadCount = useUnreadNotifications()
   const [brandName, setBrandName] = useState('')
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     Operations: true,
@@ -143,26 +142,12 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
       const business = await getAccessibleBusiness(supabase, u, 'id, name, slug, brand_name')
       if (business) {
         setBrandName(business.brand_name || '')
-        const { count } = await supabase
-          .from('notifications')
-          .select('*', { count: 'exact', head: true })
-          .eq('business_id', business.id)
-          .eq('is_read', false)
-        setUnreadCount(count || 0)
       }
     } catch {}
   }, [])
 
   useEffect(() => {
     fetchBusinessData()
-    const interval = setInterval(fetchBusinessData, 15000)
-    return () => clearInterval(interval)
-  }, [fetchBusinessData, pathname])
-
-  useEffect(() => {
-    const onFocus = () => { void fetchBusinessData() }
-    window.addEventListener('focus', onFocus)
-    return () => window.removeEventListener('focus', onFocus)
   }, [fetchBusinessData])
 
   const handleSignOut = async () => {
@@ -218,13 +203,14 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
         <Settings className="w-4 h-4" />
         Settings
       </DropdownMenuItem>
-      <DropdownMenuItem onClick={handleSignOut}>
-        <LogOut className="w-4 h-4" />
-        Log out
-      </DropdownMenuItem>
       <DropdownMenuItem onClick={() => router.push('/')}>
         <Globe className="w-4 h-4" />
         Back to site
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={handleSignOut} className="text-destructive focus:text-destructive focus:bg-destructive/10">
+        <LogOut className="w-4 h-4" />
+        Log out
       </DropdownMenuItem>
     </DropdownMenuContent>
   )
@@ -278,23 +264,28 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-background rounded-2xl border border-border shadow-soft overflow-hidden">
-      <div className={cn("p-3.5 px-4 flex items-center justify-between border-b border-border/40", collapsed && "justify-center px-2 py-3.5")}>
+      <div className={cn("flex items-center border-b border-border/40", collapsed ? "justify-center px-2 py-3.5" : "justify-between gap-2 px-4 py-3.5")}>
         {!collapsed ? (
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center shrink-0 shadow-soft">
-              <Bot className="w-5 h-5 text-primary-foreground" />
+          <>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center shrink-0 shadow-soft">
+                <Bot className="w-5 h-5 text-primary-foreground" />
+              </div>
+              <span className="font-bold text-base tracking-tight truncate text-foreground">{displayName}</span>
             </div>
-            <span className="font-bold text-base tracking-tight truncate text-foreground">{displayName}</span>
-          </div>
+            <Button variant="ghost" size="icon" onClick={() => setSidebarCollapsed(true)} className="rounded-xl w-9 h-9 shrink-0" aria-label="Collapse sidebar">
+              <ChevronLeft className="w-4 h-4" />
+            </Button>
+          </>
         ) : (
           <TooltipProvider>
             <Tooltip>
               <TooltipTrigger asChild>
-                <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center shrink-0 shadow-soft mx-auto">
-                  <Bot className="w-5 h-5 text-primary-foreground" />
-                </div>
+                <Button variant="ghost" size="icon" onClick={() => setSidebarCollapsed(false)} className="rounded-xl w-10 h-10 cursor-col-resize bg-primary text-primary-foreground hover:bg-primary/90" aria-label="Expand sidebar">
+                  <Bot className="w-5 h-5" />
+                </Button>
               </TooltipTrigger>
-              <TooltipContent side="right">{displayName}</TooltipContent>
+              <TooltipContent side="right">Expand sidebar</TooltipContent>
             </Tooltip>
           </TooltipProvider>
         )}
@@ -375,35 +366,18 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
         </nav>
       </ScrollArea>
 
-      <div className={cn("border-t border-border/40 space-y-2", collapsed ? "p-2" : "p-3")}>
-        {!collapsed ? (
-          <Button variant="ghost" onClick={() => setSidebarCollapsed(true)} className="w-full justify-start gap-3 px-3 text-sm text-muted-foreground hover:text-foreground">
-            <ChevronLeft className="w-4 h-4 shrink-0" />
-            <span className="truncate">Collapse Sidebar</span>
-          </Button>
-        ) : (
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button variant="ghost" size="icon" onClick={() => setSidebarCollapsed(false)} className="w-10 h-10 mx-auto flex">
-                  <ChevronRight className="w-5 h-5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="right">Expand sidebar</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        )}
-
-        <Separator className="my-1" />
-
+      <div className={cn("border-t border-border/40", collapsed ? "p-2" : "p-3")}>
         {collapsed ? (
-          <div className="flex flex-col items-center gap-2">
-            {NotificationButton}
-            {UserMenuTrigger}
-            <Avatar className="h-9 w-9">
-              {avatarUrl ? <AvatarImage src={avatarUrl} alt={email || 'User'} /> : null}
-              <AvatarFallback className="text-xs">{initials}</AvatarFallback>
-            </Avatar>
+          <div className="flex justify-center">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Avatar className="h-9 w-9 cursor-pointer">
+                  {avatarUrl ? <AvatarImage src={avatarUrl} alt={email || 'User'} /> : null}
+                  <AvatarFallback className="text-xs">{initials}</AvatarFallback>
+                </Avatar>
+              </DropdownMenuTrigger>
+              {userMenuContent}
+            </DropdownMenu>
           </div>
         ) : (
           <div className="flex items-center justify-between gap-2">
@@ -413,10 +387,15 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
             </div>
             <div className="flex items-center gap-2 min-w-0">
               <span className="truncate text-xs text-muted-foreground">{email}</span>
-              <Avatar className="h-8 w-8 shrink-0">
-                {avatarUrl ? <AvatarImage src={avatarUrl} alt={email || 'User'} /> : null}
-                <AvatarFallback className="text-xs">{initials}</AvatarFallback>
-              </Avatar>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Avatar className="h-8 w-8 shrink-0 cursor-pointer">
+                    {avatarUrl ? <AvatarImage src={avatarUrl} alt={email || 'User'} /> : null}
+                    <AvatarFallback className="text-xs">{initials}</AvatarFallback>
+                  </Avatar>
+                </DropdownMenuTrigger>
+                {userMenuContent}
+              </DropdownMenu>
             </div>
           </div>
         )}
