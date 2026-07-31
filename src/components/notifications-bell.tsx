@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -64,6 +64,9 @@ function hrefForNotification(n: AppNotification): string | null {
   }
 }
 
+/** Rows fetched per request — both the first page and each scroll append. */
+const PAGE_SIZE = 15
+
 export function NotificationsBell({ className }: { className?: string }) {
   const unreadCount = useUnreadNotifications()
   const { canEdit } = useModuleAccess('notifications')
@@ -71,9 +74,23 @@ export function NotificationsBell({ className }: { className?: string }) {
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState<AppNotification[]>([])
   const [loading, setLoading] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [exhausted, setExhausted] = useState(false)
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  // Guards against a scroll event firing another fetch while one is in
+  // flight — state updates are async and would let duplicates through.
+  const fetchingRef = useRef(false)
 
-  const load = useCallback(async () => {
-    setLoading(true)
+  /**
+   * Fetch one page. `offset` 0 replaces the list (panel opened), anything
+   * higher appends (scrolled to the bottom).
+   */
+  const load = useCallback(async (offset: number) => {
+    if (fetchingRef.current) return
+    fetchingRef.current = true
+    if (offset === 0) setLoading(true)
+    else setLoadingMore(true)
+
     try {
       const supabase = createClient()
       const { data: { user } } = await supabase.auth.getUser()
@@ -85,16 +102,40 @@ export function NotificationsBell({ className }: { className?: string }) {
         .select('*')
         .eq('business_id', business.id)
         .order('created_at', { ascending: false })
-        .limit(8)
-      setItems((data ?? []) as AppNotification[])
+        .range(offset, offset + PAGE_SIZE - 1)
+
+      const page = (data ?? []) as AppNotification[]
+      // A short page means the table is exhausted, which is what hides the
+      // "View all" link — the panel is now showing everything.
+      setExhausted(page.length < PAGE_SIZE)
+      setItems((prev) => {
+        if (offset === 0) return page
+        // De-duplicate: a notification arriving between pages shifts every
+        // row down one, which would otherwise repeat an id across pages.
+        const seen = new Set(prev.map((n) => n.id))
+        return [...prev, ...page.filter((n) => !seen.has(n.id))]
+      })
     } finally {
+      fetchingRef.current = false
       setLoading(false)
+      setLoadingMore(false)
     }
   }, [])
 
   useEffect(() => {
-    if (open) load()
+    if (!open) return
+    // Reset paging each time the panel opens so it never reopens mid-list.
+    setItems([])
+    setExhausted(false)
+    void load(0)
   }, [open, load])
+
+  const onScroll = useCallback(() => {
+    const element = scrollRef.current
+    if (!element || exhausted || fetchingRef.current) return
+    const remaining = element.scrollHeight - element.scrollTop - element.clientHeight
+    if (remaining < 120) void load(items.length)
+  }, [exhausted, items.length, load])
 
   const markRead = async (id: string) => {
     if (!canEdit) return
@@ -145,7 +186,7 @@ export function NotificationsBell({ className }: { className?: string }) {
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 p-0">
+      <PopoverContent align="end" className="w-96 p-0">
         <div className="flex items-center justify-between px-4 py-3">
           <span className="text-sm font-semibold">Notifications</span>
           <div className="flex items-center gap-2">
@@ -165,7 +206,7 @@ export function NotificationsBell({ className }: { className?: string }) {
             </button>
           </div>
         </div>
-        <div className="max-h-80 overflow-y-auto border-t">
+        <div ref={scrollRef} onScroll={onScroll} className="max-h-[28rem] overflow-y-auto border-t">
           {loading ? (
             <div className="flex items-center justify-center py-10">
               <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
@@ -209,12 +250,24 @@ export function NotificationsBell({ className }: { className?: string }) {
               )
             })
           )}
+
+          {loadingMore && (
+            <div className="flex items-center justify-center py-3">
+              <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
+            </div>
+          )}
         </div>
-        <div className="border-t p-2">
-          <Button asChild variant="ghost" className="w-full text-sm">
-            <Link href="/admin/notifications">View all</Link>
-          </Button>
-        </div>
+
+        {/* "View all" is only a way to reach the rows this panel is not
+            showing. Once scrolling has loaded them all, it leads nowhere new,
+            so it goes away. */}
+        {!loading && !exhausted && (
+          <div className="border-t p-2">
+            <Button asChild variant="ghost" className="w-full text-sm">
+              <Link href="/admin/notifications">View all</Link>
+            </Button>
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   )
