@@ -421,7 +421,8 @@ export async function POST(request: Request) {
           .limit(5)
 
         if (fallbackListings && fallbackListings.length > 0) {
-          const listingTexts = fallbackListings.map((l: Record<string, unknown>) => {
+          if (fallbackListings.length === 1) {
+            const l = fallbackListings[0] as Record<string, unknown>
             const title = l.title || 'Untitled'
             const type = l.property_type || 'property'
             const forType = l.listing_type === 'for_sale' ? 'For Sale' : 'For Rent'
@@ -431,10 +432,17 @@ export async function POST(request: Request) {
             const baths = l.bathrooms ?? 'N/A'
             const area = l.area_sqft ? `${l.area_sqft} sqft` : 'N/A'
             const features = Array.isArray(l.features) ? l.features.join(', ') : ''
-            return `${title}\nType: ${type} | ${forType} | ${l.status || 'Available'}\nLocation: ${location}\nPrice: ${price}\nBedrooms: ${beds} | Baths: ${baths} | Area: ${area}${features ? '\nFeatures: ' + features : ''}`
-          }).join('\n\n')
-
-          text = `Here are the listings I found:\n\n${listingTexts}\n\nWould you like more details on any of these, or would you like to schedule a viewing?`
+            const listingText = `${title}\nType: ${type} | ${forType} | ${l.status || 'Available'}\nLocation: ${location}\nPrice: ${price}\nBedrooms: ${beds} | Baths: ${baths} | Area: ${area}${features ? '\nFeatures: ' + features : ''}`
+            text = `${listingText}\n\nWould you like to schedule a viewing or need more details?`
+          } else {
+            // Summarize instead of dumping all
+            const city = (fallbackListings[0] as Record<string, unknown>).city as string || ''
+            const count = fallbackListings.length
+            // Extract short titles for teaser
+            const teaser = fallbackListings.slice(0, 3).map((r: Record<string, unknown>) => r.title as string).filter(Boolean).join(', ')
+            const locationHint = city ? ` in ${city}` : ''
+            text = `Yes, we have ${count} listings available${locationHint}${teaser ? ` including ${teaser}` : ''}. Would you like details on any specific one? Just tell me which one you're interested in or ask for more details.`
+          }
         } else {
           text = "I searched our listings but couldn't find any that match your criteria. Could you tell me more about what you're looking for? For example, the type of property, preferred location, or your budget range."
         }

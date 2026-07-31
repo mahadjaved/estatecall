@@ -22,6 +22,7 @@ import {
   ChevronDown,
   UserRound,
   Clock3,
+  Trash2,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import SettingsPanel from './settings-panel'
@@ -105,6 +106,8 @@ export default function WhatsAppPage() {
   const [transferring, setTransferring] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [quickOpen, setQuickOpen] = useState(false)
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
+  const [clearing, setClearing] = useState(false)
 
   // Attachments
   const [attachMenuOpen, setAttachMenuOpen] = useState(false)
@@ -451,6 +454,29 @@ export default function WhatsAppPage() {
       addToast({ title: error instanceof Error ? error.message : 'Could not transfer chat', type: 'error', variant: 'compact' })
     } finally {
       setTransferring(false)
+    }
+  }
+
+  const clearChat = async () => {
+    if (!activeId || clearing) return
+    setClearing(true)
+    setSendError(null)
+    try {
+      const res = await fetch(`/api/whatsapp/conversations/${activeId}`, { method: 'DELETE' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Failed to clear chat')
+      setMessages([])
+      setConversations((prev) =>
+        prev.map((c) => (c.id === activeId ? { ...c, last_message: null, last_message_at: null, unread_count: 0 } : c))
+      )
+      setClearConfirmOpen(false)
+      addToast({ title: 'Chat cleared', type: 'success', variant: 'compact' })
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Failed to clear chat'
+      setSendError(msg)
+      addToast({ title: msg, type: 'error', variant: 'compact' })
+    } finally {
+      setClearing(false)
     }
   }
 
@@ -832,6 +858,15 @@ export default function WhatsAppPage() {
                     </span>
                     <Switch size="sm" checked={active.bot_status === 'active'} onChange={() => toggleBot(active)} />
                   </div> : null}
+                  {canEdit ? (
+                    <IconButton
+                      title="Clear chat"
+                      onClick={() => setClearConfirmOpen(true)}
+                      theme={theme}
+                    >
+                      <Trash2 className="w-5 h-5" />
+                    </IconButton>
+                  ) : null}
                   <IconButton
                     title={sidebarOpen ? 'Hide contact info' : 'Contact info'}
                     onClick={() => setSidebarOpen(!sidebarOpen)}
@@ -1048,7 +1083,7 @@ export default function WhatsAppPage() {
         {/* ------------------------------------------------ Contact panel */}
         {active && sidebarOpen && (
           <aside
-            className="hidden lg:block w-[380px] shrink-0 overflow-y-auto"
+            className="hidden lg:flex w-[320px] shrink-0 flex-col overflow-hidden"
             style={{ background: theme.panelBg, borderLeft: `1px solid ${theme.border}` }}
           >
             <ContactSidebar
@@ -1073,6 +1108,57 @@ export default function WhatsAppPage() {
           if (file) uploadFile(file)
         }}
       />
+
+      {/* Clear chat confirmation */}
+      {clearConfirmOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+          onClick={() => !clearing && setClearConfirmOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-lg overflow-hidden shadow-2xl"
+            style={{ background: theme.panelBg, color: theme.text }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 flex items-center justify-between" style={{ background: theme.headerBg }}>
+              <h3 className="text-[16px] font-medium flex items-center gap-2">
+                <Trash2 className="w-4 h-4 text-red-500" />
+                Clear chat?
+              </h3>
+              <button onClick={() => !clearing && setClearConfirmOpen(false)} disabled={clearing}>
+                <X className="w-5 h-5" style={{ color: theme.textSecondary }} />
+              </button>
+            </div>
+            <div className="p-6 space-y-3">
+              <p className="text-[14px] leading-relaxed" style={{ color: theme.text }}>
+                This will permanently delete all messages in this chat from the database.
+              </p>
+              <p className="text-[13px] leading-relaxed" style={{ color: theme.textSecondary }}>
+                Contact details, tags, notes and assignment will be kept. This action cannot be undone.
+              </p>
+            </div>
+            <div className="px-6 py-4 flex justify-end gap-3" style={{ background: theme.headerBg }}>
+              <button
+                onClick={() => setClearConfirmOpen(false)}
+                disabled={clearing}
+                className="px-4 py-2 rounded-lg text-[14px] disabled:opacity-60"
+                style={{ color: theme.textSecondary, background: theme.inputBg, border: `1px solid ${theme.border}` }}
+              >
+                No, keep it
+              </button>
+              <button
+                onClick={clearChat}
+                disabled={clearing}
+                className="px-5 py-2 rounded-lg text-[14px] font-medium text-white flex items-center gap-2 disabled:opacity-60"
+                style={{ background: '#ef4444' }}
+              >
+                {clearing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                Yes, clear chat
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* New conversation */}
       {composeOpen && (

@@ -3,7 +3,7 @@
  * the local transcript with an accurate delivery status in one step.
  */
 
-import { sendMediaMessage, sendTemplateMessage, sendTextMessage, splitForWhatsApp, type OutboundMediaType } from './graph'
+import { sendInteractiveButtons, sendMediaMessage, sendTemplateMessage, sendTextMessage, splitForWhatsApp, type OutboundMediaType } from './graph'
 import { recordConnectionState } from './config'
 import { recordMessage } from './store'
 import type { MessageSender, StoredMessage, WhatsAppConfig } from './types'
@@ -220,6 +220,80 @@ export async function sendAndRecordMedia(
   result.errorCode = response.errorCode
 
   if (!response.ok) console.error('[whatsapp] media send failed:', response.status, response.error)
+
+  await recordConnectionState(config.id || null, {
+    connection_status: response.ok ? 'connected' : 'error',
+    last_error: response.ok ? null : response.error,
+    ...(response.ok ? { last_verified_at: new Date().toISOString() } : {}),
+  })
+
+  return result
+}
+
+export async function sendAndRecordButtons(
+  config: WhatsAppConfig,
+  params: {
+    contactId: string
+    to: string
+    bodyText: string
+    buttons: { id: string; title: string }[]
+    headerText?: string
+    footerText?: string
+    sender?: MessageSender
+    senderUserId?: string | null
+  }
+): Promise<SendResult> {
+  const result: SendResult = { ok: false, messages: [], waMessageIds: [], error: null, errorCode: null }
+
+  if (!config.phone_number_id || !config.access_token) {
+    result.error = 'WhatsApp is not connected.'
+    const stored = await recordMessage({
+      contactId: params.contactId,
+      businessId: config.business_id,
+      sender: params.sender || 'bot',
+      senderUserId: params.senderUserId,
+      content: params.bodyText,
+      messageType: 'interactive',
+      status: 'failed',
+      errorMessage: result.error,
+    })
+    if (stored) result.messages.push(stored)
+    return result
+  }
+
+  const response = await sendInteractiveButtons(
+    { phoneNumberId: config.phone_number_id, accessToken: config.access_token },
+    params.to,
+    {
+      bodyText: params.bodyText,
+      buttons: params.buttons,
+      headerText: params.headerText,
+      footerText: params.footerText,
+    }
+  )
+
+  const waId = response.data?.messages?.[0]?.id || null
+
+  const stored = await recordMessage({
+    contactId: params.contactId,
+    businessId: config.business_id,
+    sender: params.sender || 'bot',
+    senderUserId: params.senderUserId,
+    content: params.bodyText,
+    messageType: 'interactive',
+    waMessageId: waId,
+    status: response.ok ? 'sent' : 'failed',
+    errorMessage: response.ok ? null : response.error,
+  })
+
+  if (stored) result.messages.push(stored)
+  if (waId) result.waMessageIds.push(waId)
+
+  result.ok = response.ok
+  result.error = response.error
+  result.errorCode = response.errorCode
+
+  if (!response.ok) console.error('[whatsapp] buttons send failed:', response.status, response.error)
 
   await recordConnectionState(config.id || null, {
     connection_status: response.ok ? 'connected' : 'error',

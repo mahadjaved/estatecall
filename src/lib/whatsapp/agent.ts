@@ -27,6 +27,15 @@ import { getConversationHistory } from './store'
 import { normalizePhone } from './graph'
 import type { MessageSender } from './types'
 
+export interface BookingDraft {
+  lead_name: string
+  lead_email?: string | null
+  lead_phone?: string | null
+  preferred_time: string
+  notes?: string | null
+  timezone?: string
+}
+
 export interface AgentReply {
   text: string
   handedOff: boolean
@@ -34,6 +43,32 @@ export interface AgentReply {
   agentId: string | null
   listingId: string | null
   error: string | null
+  bookingData?: BookingDraft | null
+}
+
+function parseBookingData(text: string): { cleanText: string; bookingData: BookingDraft | null } {
+  const bookingRegex = /\[BOOKING_DATA\]\s*(\{[\s\S]*?\})\s*\[\/BOOKING_DATA\]/
+  const match = text.match(bookingRegex)
+  if (match) {
+    try {
+      const data = JSON.parse(match[1]) as BookingDraft
+      const cleanText = text.replace(bookingRegex, '').trim()
+      return { cleanText, bookingData: data }
+    } catch {
+      return { cleanText: text, bookingData: null }
+    }
+  }
+  return { cleanText: text, bookingData: null }
+}
+
+// Ensure time is top of hour - if not, round or keep but log
+function isTopOfHour(isoString: string): boolean {
+  try {
+    const d = new Date(isoString)
+    return d.getMinutes() === 0 && d.getSeconds() === 0
+  } catch {
+    return false
+  }
 }
 
 interface ListingRow {
@@ -268,8 +303,19 @@ export async function generateWhatsAppReply(params: {
         success: true,
       })
 
-      reply.text = result.text || FALLBACK_REPLY
+      const rawText = result.text || FALLBACK_REPLY
+      const parsed = parseBookingData(rawText)
+      reply.text = parsed.cleanText || FALLBACK_REPLY
+      reply.bookingData = parsed.bookingData
+      if (parsed.bookingData && !isTopOfHour(parsed.bookingData.preferred_time)) {
+        console.warn('[whatsapp] booking time not top of hour:', parsed.bookingData.preferred_time)
+      }
       reply.handedOff = result.handoff
+      // Check sentinel in cleaned text too
+      if (reply.text.includes(HANDOFF_SENTINEL)) {
+        reply.handedOff = true
+        reply.text = reply.text.split(HANDOFF_SENTINEL).join('').trim() || FALLBACK_REPLY
+      }
       return reply
     } catch (err) {
       const message = err instanceof Error ? err.message : 'AI generation failed'
@@ -404,11 +450,21 @@ export async function generateWhatsAppReply(params: {
             functionResponse: { name: call.name, response: { success: true, message: 'Lead saved.' } },
           })
         } else if (call.name === 'schedule_appointment') {
-          await createAppointment(params.businessId, params.customerPhone, resolved.agentId, args)
+          // For new flow, don't book immediately - treat as draft for YES/NO confirmation
+          // But still support legacy: if model calls this tool, convert to bookingData
+          const draftData: BookingDraft = {
+            lead_name: args.lead_name || 'WhatsApp Lead',
+            lead_email: args.lead_email || null,
+            lead_phone: args.lead_phone || params.customerPhone,
+            preferred_time: args.preferred_time || new Date().toISOString(),
+            notes: args.notes || null,
+          }
+          // Store temporarily in reply so inbound can handle draft + buttons
+          reply.bookingData = draftData
           responses.push({
             functionResponse: {
               name: call.name,
-              response: { success: true, message: 'Appointment requested; the team will confirm.' },
+              response: { success: true, message: 'Appointment draft prepared, awaiting confirmation.' },
             },
           })
         } else if (call.name === 'transfer_to_agent') {
@@ -433,6 +489,17 @@ export async function generateWhatsAppReply(params: {
     if (reply.text.includes(HANDOFF_SENTINEL)) {
       reply.handedOff = true
       reply.text = reply.text.split(HANDOFF_SENTINEL).join('').trim() || FALLBACK_REPLY
+    }
+
+    // Parse BOOKING_DATA if present - for WhatsApp we want draft + YES/NO buttons, not immediate booking
+    const parsed = parseBookingData(reply.text)
+    if (parsed.bookingData) {
+      reply.bookingData = parsed.bookingData
+      // Keep the summary text (Appointment Drafted) but strip JSON
+      reply.text = parsed.cleanText || reply.text
+      if (!isTopOfHour(parsed.bookingData.preferred_time)) {
+        console.warn('[whatsapp] booking time not top of hour:', parsed.bookingData.preferred_time)
+      }
     }
 
     const meta = result.response.usageMetadata

@@ -148,10 +148,9 @@ export default function ContactSidebar({ conversation, readOnly = false, onClose
   return (
     <div
       style={{
-        width: '320px',
-        minWidth: '280px',
+        width: '100%',
+        height: '100%',
         background: WA.panel,
-        borderLeft: `1px solid ${WA.border}`,
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
