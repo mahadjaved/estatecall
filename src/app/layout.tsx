@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import '../styles/globals.css'
 import { ThemeProvider } from '@/components/theme-provider'
 import { AccentBootScript } from '@/components/accent-boot-script'
+import { Toaster } from '@/components/ui/sonner'
 
 export const metadata: Metadata = {
   title: 'Real Estate Dashboard',
@@ -12,10 +13,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        {/* Google Fonts — the Tailwind `font-sans` stack starts with Inter, but
-            the face was never actually loaded, so every surface silently fell
-            back to system-ui. Preconnect first so the stylesheet + font files
-            are fetched on an already-warm connection. */}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
@@ -25,13 +22,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <AccentBootScript />
       </head>
       <body className="font-sans antialiased bg-background text-foreground">
-        <ThemeProvider
-          attribute="class"
-          defaultTheme="system"
-          enableSystem
-          disableTransitionOnChange
-        >
+        <ThemeProvider>
           {children}
+          <Toaster />
         </ThemeProvider>
       </body>
     </html>

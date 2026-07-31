@@ -2,6 +2,7 @@
  * No-flash accent-color boot script — applies --primary / --ring on <html>
  * before first paint from whatever the admin last picked (Teal preset or a
  * custom hex). Mirrors what next-themes does for light/dark mode.
+ * Respects monochrome theme by skipping accent application when monochrome is active.
  */
 
 import { ACCENT_STORAGE_KEY, DEFAULT_ACCENT_HEX } from '@/lib/themes'
@@ -16,6 +17,14 @@ const BOOT_SCRIPT = `
     var DEFAULT_HEX = ${JSON.stringify(DEFAULT_ACCENT_HEX)};
     var raw = localStorage.getItem(KEY) || '';
     var legacy = { teal: DEFAULT_HEX, violet: '#7c3aed', emerald: '#059669', amber: '#d97706', rose: '#e11d48' };
+
+    // Respect monochrome — do not overwrite grayscale primary
+    var rootEarly = document.documentElement;
+    var themeRaw = localStorage.getItem('estatecall-theme') || localStorage.getItem('theme') || '';
+    // next-themes stores theme under 'theme' or we store custom key; also check class
+    if (rootEarly.classList.contains('monochrome') || rootEarly.classList.contains('monochrome-dark') || themeRaw.indexOf('monochrome') !== -1) {
+      return;
+    }
 
     function norm(h) {
       if (!h) return null;
@@ -87,6 +96,8 @@ const BOOT_SCRIPT = `
     var darkFg = lum(darkApprox) > 0.45 ? '0 0% 10%' : '0 0% 100%';
 
     var root = document.documentElement;
+    // Double-check monochrome again at apply time (class may have been added by theme boot)
+    if (root.classList.contains('monochrome') || root.classList.contains('monochrome-dark')) return;
     root.style.setProperty('--primary', lightPrimary);
     root.style.setProperty('--primary-foreground', lightFg);
     root.style.setProperty('--ring', lightPrimary);
@@ -99,7 +110,9 @@ const BOOT_SCRIPT = `
       tag.id = 'estatecall-accent-style';
       document.head.appendChild(tag);
     }
-    tag.textContent = '.dark{--primary:' + darkPrimary + ';--primary-foreground:' + darkFg + ';--ring:' + darkPrimary + ';}';
+    tag.textContent = '.dark{--primary:' + darkPrimary + ';--primary-foreground:' + darkFg + ';--ring:' + darkPrimary + ';}' +
+                      '.monochrome-dark, .dark.monochrome, .monochrome.dark { --primary: 0 0% 96%; --primary-foreground: 0 0% 9%; --ring: 0 0% 96%; }' +
+                      '.monochrome { --primary: 0 0% 9%; --primary-foreground: 0 0% 98%; --ring: 0 0% 9%; }';
   } catch (e) {}
 })();
 `

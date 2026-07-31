@@ -14,6 +14,12 @@ import {
   Building2,
   MessageCircle,
   ArrowUpRight,
+  Globe,
+  Search,
+  Share2,
+  Mail,
+  Link2,
+  MousePointer,
 } from 'lucide-react'
 import {
   XAxis,
@@ -21,11 +27,12 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  BarChart,
-  Bar,
   PieChart,
   Pie,
   Cell,
+  AreaChart,
+  Area,
+  Legend,
 } from 'recharts'
 import { useId } from 'react'
 import { createClient } from '@/lib/supabase/client'
@@ -35,6 +42,12 @@ import Link from 'next/link'
 import { cn, formatPrice } from '@/lib/utils'
 import { useBusinessCurrency } from '@/hooks/use-business-currency'
 import { getAccessibleBusiness } from '@/lib/business/access'
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Separator } from '@/components/ui/separator'
+import { Skeleton } from '@/components/ui/skeleton'
 
 interface Stats {
   totalAgents: number
@@ -43,10 +56,6 @@ interface Stats {
   activeLeads: number
 }
 
-/**
- * Period-over-period change for a stat card. `null` means "no comparable
- * history yet", which renders as neutral copy instead of a fake +0.
- */
 interface Deltas {
   agents: number | null
   appointments: number | null
@@ -65,11 +74,13 @@ interface Appointment {
 interface WeekAppointment {
   name: string
   appointments: number
+  fullDate: string
 }
 
 interface LeadSource {
   name: string
   count: number
+  percentage?: number
 }
 
 interface ChatLog {
@@ -79,21 +90,22 @@ interface ChatLog {
   created_at: string
 }
 
-const statusColors: Record<string, string> = {
-  scheduled: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
-  confirmed: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
-  completed: 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400',
-  cancelled: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-  pending: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
+const statusVariant: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
+  scheduled: "secondary",
+  confirmed: "default",
+  completed: "outline",
+  cancelled: "destructive",
+  pending: "secondary",
 }
 
-/**
- * Signed period-over-period delta for a stat widget.
- *
- * Colour encodes direction, not magnitude: any positive movement is green,
- * any negative movement is red, and a flat/unknown period stays muted so we
- * never paint a meaningless "+0" in a success colour.
- */
+const statusClass: Record<string, string> = {
+  scheduled: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 border-blue-200',
+  confirmed: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400 border-emerald-200',
+  completed: 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400',
+  cancelled: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 border-red-200',
+  pending: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 border-amber-200',
+}
+
 function StatDelta({
   delta,
   unit,
@@ -106,7 +118,7 @@ function StatDelta({
   loading: boolean
 }) {
   if (loading) {
-    return <div className="h-4 w-24 bg-muted animate-pulse rounded mt-1" />
+    return <Skeleton className="h-4 w-24 mt-1" />
   }
 
   if (delta === null || delta === 0) {
@@ -130,6 +142,27 @@ function StatDelta({
       {Math.abs(delta)} {unit}
     </p>
   )
+}
+
+const sourceIcons: Record<string, any> = {
+  website: Globe,
+  referral: Share2,
+  social: MousePointer,
+  google: Search,
+  direct: Link2,
+  email: Mail,
+  unknown: Users,
+}
+
+function getSourceIcon(name: string) {
+  const key = name.toLowerCase()
+  if (key.includes('web')) return Globe
+  if (key.includes('refer')) return Share2
+  if (key.includes('social') || key.includes('instagram') || key.includes('facebook')) return MousePointer
+  if (key.includes('google') || key.includes('search')) return Search
+  if (key.includes('direct')) return Link2
+  if (key.includes('email')) return Mail
+  return Users
 }
 
 export default function DashboardPage() {
@@ -181,9 +214,6 @@ export default function DashboardPage() {
       activeLeads: activeLeadsRes.count ?? 0,
     })
 
-    // Period-over-period deltas: "created in the last 30 days" minus "created
-    // in the 30 days before that". A positive result is growth (green), a
-    // negative one is contraction (red).
     const now30 = new Date()
     const windowStart = new Date(now30.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString()
     const priorStart = new Date(now30.getTime() - 60 * 24 * 60 * 60 * 1000).toISOString()
@@ -256,6 +286,7 @@ export default function DashboardPage() {
     })
     setWeekData(weekDays.map((day) => ({
       name: format(day, 'EEE'),
+      fullDate: format(day, 'MMM d'),
       appointments: appointmentCounts[format(day, 'EEE')],
     })))
 
@@ -269,8 +300,9 @@ export default function DashboardPage() {
       const src = lead.source || 'Unknown'
       sourceCounts[src] = (sourceCounts[src] || 0) + 1
     })
+    const totalLeads = Object.values(sourceCounts).reduce((a, b) => a + b, 0)
     const sorted = Object.entries(sourceCounts)
-      .map(([name, count]) => ({ name, count }))
+      .map(([name, count]) => ({ name, count, percentage: totalLeads ? Math.round((count / totalLeads) * 100) : 0 }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 6)
     setSourceData(sorted)
@@ -329,11 +361,20 @@ export default function DashboardPage() {
     return format(new Date(date), 'MMM d')
   }
 
+  const trafficColors = [
+    'hsl(var(--chart-1))',
+    'hsl(var(--chart-2))',
+    'hsl(var(--chart-3))',
+    'hsl(var(--chart-4))',
+    'hsl(var(--chart-5))',
+    'hsl(var(--muted-foreground))',
+  ]
+
   return (
     <div className="space-y-8 animate-in fade-in duration-700">
       <div className="flex flex-col gap-1">
         <h1 className="text-3xl font-bold tracking-tight">Dashboard Overview</h1>
-        <p className="text-muted-foreground text-sm">Welcome back. Here is what's happening today.</p>
+        <p className="text-muted-foreground text-sm">Welcome back. Here is what&apos;s happening today.</p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -345,145 +386,218 @@ export default function DashboardPage() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: i * 0.1 }}
-              className="bg-card border rounded-xl p-6 shadow-sm hover:shadow-md transition-shadow"
             >
-              <div className="flex items-center justify-between space-y-0 pb-2">
-                <p className="text-sm font-medium text-muted-foreground">{card.label}</p>
-                <Icon className="h-4 w-4 text-muted-foreground" />
-              </div>
-              <div className="flex flex-col">
-                <h2 className="text-2xl font-bold">
-                  {loading ? (
-                    <div className="h-8 w-16 bg-muted animate-pulse rounded" />
-                  ) : (
-                    card.value
-                  )}
-                </h2>
-                <StatDelta delta={card.delta} unit={card.unit} fallback={card.fallback} loading={loading} />
-              </div>
+              <Card className="hover:shadow-md transition-shadow">
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                  <CardTitle className="text-sm font-medium text-muted-foreground">
+                    {card.label}
+                  </CardTitle>
+                  <Icon className="h-4 w-4 text-muted-foreground" />
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold">
+                    {loading ? <Skeleton className="h-8 w-16" /> : card.value}
+                  </div>
+                  <StatDelta delta={card.delta} unit={card.unit} fallback={card.fallback} loading={loading} />
+                </CardContent>
+              </Card>
             </motion.div>
           )
         })}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-7 gap-6">
-        {/* Main Chart */}
-        <div className="lg:col-span-4 bg-card border rounded-xl shadow-sm overflow-hidden">
-          <div className="p-6 border-b bg-muted/20">
-            <div className="flex items-center gap-2">
-               <TrendingUp className="w-4 h-4 text-primary" />
-               <h2 className="font-semibold">Weekly Activity</h2>
+        {/* Weekly Activity — Area Chart Gradient */}
+        <Card className="lg:col-span-4 overflow-hidden">
+          <CardHeader className="border-b bg-muted/20">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-primary" />
+                <CardTitle className="text-base">Weekly Activity</CardTitle>
+              </div>
+              <Badge variant="outline" className="text-[10px]">Area • Gradient</Badge>
             </div>
-          </div>
-          <div className="p-6">
+            <CardDescription>Appointments scheduled per day this week</CardDescription>
+          </CardHeader>
+          <CardContent className="p-6">
             <div className="h-[300px]">
               {loading ? (
-                <div className="w-full h-full bg-muted animate-pulse rounded" />
+                <Skeleton className="w-full h-full" />
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={weekData}>
+                  <AreaChart data={weekData} margin={{ left: -10, right: 10, top: 10, bottom: 0 }}>
                     <defs>
-                      <linearGradient id={`barGrad-${chartGradId}`} x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.95} />
-                        <stop offset="55%" stopColor="hsl(var(--primary))" stopOpacity={0.55} />
-                        <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0.12} />
-                      </linearGradient>
-                      <linearGradient id={`barGlow-${chartGradId}`} x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.35} />
+                      <linearGradient id={`areaGrad-${chartGradId}`} x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.4} />
+                        <stop offset="40%" stopColor="hsl(var(--primary))" stopOpacity={0.15} />
                         <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0} />
                       </linearGradient>
+                      <linearGradient id={`lineGrad-${chartGradId}`} x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.8} />
+                        <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={1} />
+                      </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="currentColor" className="text-muted/20" />
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} className="stroke-muted/30" />
                     <XAxis
                       dataKey="name"
-                      tick={{ fontSize: 12 }}
+                      tick={{ fontSize: 12, fill: 'hsl(var(--muted-foreground))' }}
                       axisLine={false}
                       tickLine={false}
                     />
                     <YAxis
                       allowDecimals={false}
-                      tick={{ fontSize: 12 }}
+                      tick={{ fontSize: 12, fill: 'hsl(var(--muted-foreground))' }}
                       axisLine={false}
                       tickLine={false}
                     />
                     <Tooltip
-                      cursor={{ fill: `url(#barGlow-${chartGradId})` }}
                       contentStyle={{
                         backgroundColor: 'hsl(var(--card))',
-                        border: '1px solid hsl(var(--divider))',
-                        borderRadius: '8px',
+                        border: '1px solid hsl(var(--border))',
+                        borderRadius: '12px',
+                        boxShadow: '0 8px 30px -10px rgba(0,0,0,0.2)',
                       }}
+                      labelStyle={{ fontWeight: 600 }}
+                      formatter={(value: any) => [`${value} appointments`, 'Count']}
                     />
-                    <Bar
+                    <Area
+                      type="monotone"
                       dataKey="appointments"
-                      fill={`url(#barGrad-${chartGradId})`}
-                      radius={[6, 6, 2, 2]}
+                      stroke={`url(#lineGrad-${chartGradId})`}
+                      strokeWidth={2.5}
+                      fill={`url(#areaGrad-${chartGradId})`}
+                      dot={{ stroke: 'hsl(var(--primary))', strokeWidth: 2, r: 4, fill: 'hsl(var(--background))' }}
+                      activeDot={{ r: 6, stroke: 'hsl(var(--primary))', strokeWidth: 2, fill: 'hsl(var(--primary))' }}
                     />
-                  </BarChart>
+                  </AreaChart>
                 </ResponsiveContainer>
               )}
             </div>
-          </div>
-        </div>
+          </CardContent>
+        </Card>
 
-        {/* Lead Sources */}
-        <div className="lg:col-span-3 bg-card border rounded-xl shadow-sm flex flex-col">
-          <div className="p-6 border-b bg-muted/20">
-             <div className="flex items-center gap-2">
-                <Clock className="w-4 h-4 text-primary" />
-                <h2 className="font-semibold">Traffic Sources</h2>
-             </div>
-          </div>
-          <div className="p-6 flex-1 flex flex-col justify-center">
+        {/* Traffic Sources — More Intuitive Widget */}
+        <Card className="lg:col-span-3 flex flex-col">
+          <CardHeader className="border-b bg-muted/20">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Globe className="w-4 h-4 text-primary" />
+                <CardTitle className="text-base">Traffic Sources</CardTitle>
+              </div>
+              <Badge variant="secondary" className="gap-1">
+                <Clock className="w-3 h-3" /> Live
+              </Badge>
+            </div>
+            <CardDescription>Where your leads are coming from</CardDescription>
+          </CardHeader>
+          <CardContent className="p-6 flex-1 flex flex-col">
             {loading ? (
-              <div className="h-[200px] w-full bg-muted animate-pulse rounded" />
+              <Skeleton className="h-[260px] w-full" />
             ) : sourceData.length === 0 ? (
               <div className="flex flex-col items-center justify-center text-center py-12">
-                 <Users className="w-12 h-12 text-muted/30 mb-4" />
-                 <p className="text-sm text-muted-foreground">No traffic data recorded</p>
+                <Users className="w-12 h-12 text-muted/30 mb-4" />
+                <p className="text-sm text-muted-foreground">No traffic data recorded</p>
               </div>
             ) : (
-              <div className="space-y-4">
-                {sourceData.map((source, idx) => (
-                  <div key={source.name} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs">
-                       <span className="font-medium">{source.name}</span>
-                       <span className="text-muted-foreground">{source.count} leads</span>
-                    </div>
-                    <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
-                       <div
-                         className="h-full rounded-full"
-                         style={{
-                           width: `${(source.count / Math.max(...sourceData.map(s => s.count))) * 100}%`,
-                           background: 'linear-gradient(90deg, hsl(var(--primary) / 0.35), hsl(var(--primary)))',
-                         }}
-                       />
-                    </div>
-                  </div>
-                ))}
+              <div className="space-y-6">
+                <div className="h-[180px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={sourceData}
+                        innerRadius={55}
+                        outerRadius={85}
+                        paddingAngle={3}
+                        dataKey="count"
+                        nameKey="name"
+                        stroke="none"
+                      >
+                        {sourceData.map((_, idx) => (
+                          <Cell key={idx} fill={trafficColors[idx % trafficColors.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: 'hsl(var(--card))',
+                          border: '1px solid hsl(var(--border))',
+                          borderRadius: '8px',
+                        }}
+                        formatter={(value: any, name: any, props: any) => [`${value} leads (${props.payload.percentage}%)`, props.payload.name]}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+
+                <div className="space-y-2.5">
+                  {sourceData.map((source, idx) => {
+                    const Icon = getSourceIcon(source.name)
+                    return (
+                      <div key={source.name} className="group flex items-center gap-3 p-2 rounded-lg hover:bg-muted/50 transition-colors">
+                        <div
+                          className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+                          style={{ backgroundColor: `${trafficColors[idx % trafficColors.length]}15`, color: trafficColors[idx % trafficColors.length] }}
+                        >
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-medium truncate">{source.name}</p>
+                            <span className="text-xs text-muted-foreground">{source.percentage}%</span>
+                          </div>
+                          <div className="mt-1.5 flex items-center gap-2">
+                            <div className="h-1.5 flex-1 bg-muted rounded-full overflow-hidden">
+                              <div
+                                className="h-full rounded-full transition-all duration-500"
+                                style={{
+                                  width: `${source.percentage}%`,
+                                  background: trafficColors[idx % trafficColors.length],
+                                }}
+                              />
+                            </div>
+                            <span className="text-[11px] text-muted-foreground font-medium min-w-[3ch] text-right">
+                              {source.count}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+
+                <Separator />
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground flex items-center gap-1">
+                    <TrendingUp className="w-3 h-3" /> Top performer
+                  </span>
+                  <span className="font-medium">
+                    {sourceData[0]?.name} — {sourceData[0]?.percentage}% of traffic
+                  </span>
+                </div>
               </div>
             )}
-          </div>
-        </div>
+          </CardContent>
+        </Card>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Recent Appointments */}
-        <div className="bg-card border rounded-xl shadow-sm overflow-hidden">
-           <div className="p-6 border-b bg-muted/20 flex items-center justify-between">
-              <h2 className="font-semibold">Recent Appointments</h2>
-              <Link href="/admin/calendar" className="text-xs text-primary hover:underline flex items-center gap-1">
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b bg-muted/20 flex flex-row items-center justify-between space-y-0">
+            <CardTitle className="text-base">Recent Appointments</CardTitle>
+            <Button variant="ghost" size="sm" asChild className="h-7 text-xs gap-1">
+              <Link href="/admin/calendar">
                 View Calendar <ArrowUpRight className="w-3 h-3" />
               </Link>
-           </div>
-           <div className="divide-y">
+            </Button>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="divide-y">
               {loading ? (
                 Array.from({ length: 4 }).map((_, i) => (
                   <div key={i} className="p-4 flex items-center gap-4">
-                    <div className="w-10 h-10 rounded bg-muted animate-pulse" />
+                    <Skeleton className="w-10 h-10 rounded-full" />
                     <div className="flex-1 space-y-2">
-                       <div className="h-4 w-32 bg-muted animate-pulse rounded" />
-                       <div className="h-3 w-48 bg-muted animate-pulse rounded" />
+                      <Skeleton className="h-4 w-32" />
+                      <Skeleton className="h-3 w-48" />
                     </div>
                   </div>
                 ))
@@ -493,41 +607,46 @@ export default function DashboardPage() {
                 appointments.map((apt) => (
                   <div key={apt.id} className="p-4 flex items-center justify-between hover:bg-muted/30 transition-colors">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-xs">
-                         {apt.lead_name[0]}
-                      </div>
+                      <Avatar className="w-10 h-10">
+                        <AvatarFallback className="bg-primary/10 text-primary font-bold text-xs">
+                          {apt.lead_name[0]}
+                        </AvatarFallback>
+                      </Avatar>
                       <div>
                         <p className="text-sm font-medium leading-none">{apt.lead_name}</p>
                         <p className="text-xs text-muted-foreground mt-1">
-                           {format(new Date(apt.scheduled_at), 'MMMM d, h:mm a')}
+                          {format(new Date(apt.scheduled_at), 'MMMM d, h:mm a')}
                         </p>
                       </div>
                     </div>
-                    <span className={cn("text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-full border", statusColors[apt.status])}>
+                    <Badge variant={statusVariant[apt.status] || "secondary"} className={cn("text-[10px] uppercase tracking-wider", statusClass[apt.status])}>
                       {apt.status}
-                    </span>
+                    </Badge>
                   </div>
                 ))
               )}
-           </div>
-        </div>
+            </div>
+          </CardContent>
+        </Card>
 
-        {/* Recent Chat Activity */}
-        <div className="bg-card border rounded-xl shadow-sm overflow-hidden">
-           <div className="p-6 border-b bg-muted/20 flex items-center justify-between">
-              <h2 className="font-semibold">Chat Logs</h2>
-              <Link href="/admin/logs" className="text-xs text-primary hover:underline flex items-center gap-1">
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b bg-muted/20 flex flex-row items-center justify-between space-y-0">
+            <CardTitle className="text-base">Chat Logs</CardTitle>
+            <Button variant="ghost" size="sm" asChild className="h-7 text-xs gap-1">
+              <Link href="/admin/logs">
                 Full History <ArrowUpRight className="w-3 h-3" />
               </Link>
-           </div>
-           <div className="divide-y">
+            </Button>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="divide-y">
               {loading ? (
                 Array.from({ length: 4 }).map((_, i) => (
                   <div key={i} className="p-4 flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-full bg-muted animate-pulse" />
+                    <Skeleton className="w-10 h-10 rounded-full" />
                     <div className="flex-1 space-y-2">
-                       <div className="h-4 w-32 bg-muted animate-pulse rounded" />
-                       <div className="h-3 w-48 bg-muted animate-pulse rounded" />
+                      <Skeleton className="h-4 w-32" />
+                      <Skeleton className="h-3 w-48" />
                     </div>
                   </div>
                 ))
@@ -539,115 +658,127 @@ export default function DashboardPage() {
                   return (
                     <div key={log.id} className="p-4 flex items-center justify-between hover:bg-muted/30 transition-colors">
                       <div className="flex items-center gap-3">
-                         <div className="w-9 h-9 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center">
-                            <MessageCircle className="w-4 h-4 text-muted-foreground" />
-                         </div>
-                         <div>
-                            <p className="text-sm font-medium leading-none">{log.visitor_name || 'Anonymous Visitor'}</p>
-                            <p className="text-xs text-muted-foreground mt-1">{timeAgo(log.created_at)}</p>
-                         </div>
+                        <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center">
+                          <MessageCircle className="w-4 h-4 text-muted-foreground" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-medium leading-none">{log.visitor_name || 'Anonymous Visitor'}</p>
+                          <p className="text-xs text-muted-foreground mt-1">{timeAgo(log.created_at)}</p>
+                        </div>
                       </div>
-                      <div className="text-xs font-medium text-muted-foreground">
-                         {msgCount} messages
-                      </div>
+                      <Badge variant="outline" className="text-xs font-medium">
+                        {msgCount} messages
+                      </Badge>
                     </div>
                   )
                 })
               )}
-           </div>
-        </div>
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-         {/* Listings Summary Card */}
-         <div className="bg-card border rounded-xl shadow-sm p-6">
-            <div className="flex items-center justify-between mb-6">
-               <h3 className="font-semibold flex items-center gap-2"><Building2 className="w-4 h-4" /> Listings</h3>
-               <Link href="/admin/listings" className="text-xs text-primary hover:underline">Manage</Link>
-            </div>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0">
+            <CardTitle className="text-base flex items-center gap-2"><Building2 className="w-4 h-4" /> Listings</CardTitle>
+            <Button variant="link" size="sm" asChild className="h-7 text-xs p-0">
+              <Link href="/admin/listings">Manage</Link>
+            </Button>
+          </CardHeader>
+          <CardContent>
             <div className="space-y-4">
-               {listings.slice(0, 3).map(listing => (
-                 <div key={listing.id} className="flex items-center gap-3 group">
-                   <div className="w-12 h-12 rounded-lg bg-muted overflow-hidden flex-shrink-0">
-                      {listing.photos?.[0] ? (
-                        <img src={listing.photos[0]} alt="" className="w-full h-full object-cover group-hover:scale-110 transition-transform" />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center"><Home className="w-5 h-5 text-muted/30" /></div>
-                      )}
-                   </div>
-                   <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium truncate">{listing.title}</p>
-                      <p className="text-xs text-primary font-bold">{formatPrice(listing.price, currency)}</p>
-                   </div>
-                 </div>
-               ))}
-               {listings.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No listings active</p>}
+              {listings.slice(0, 3).map(listing => (
+                <div key={listing.id} className="flex items-center gap-3 group">
+                  <div className="w-12 h-12 rounded-lg bg-muted overflow-hidden flex-shrink-0">
+                    {listing.photos?.[0] ? (
+                      <img src={listing.photos[0]} alt="" className="w-full h-full object-cover group-hover:scale-110 transition-transform" />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center"><Home className="w-5 h-5 text-muted/30" /></div>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium truncate">{listing.title}</p>
+                    <p className="text-xs text-primary font-bold">{formatPrice(listing.price, currency)}</p>
+                  </div>
+                </div>
+              ))}
+              {listings.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No listings active</p>}
             </div>
-         </div>
+          </CardContent>
+        </Card>
 
-         {/* Stats and Mini-Pie */}
-         <div className="lg:col-span-2 bg-card border rounded-xl shadow-sm p-6">
-            <div className="flex items-center justify-between mb-6">
-               <h3 className="font-semibold flex items-center gap-2"><ArrowUpRight className="w-4 h-4" /> Market Share</h3>
-               <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-widest">Real-time</span>
-            </div>
+        <Card className="lg:col-span-2">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0">
+            <CardTitle className="text-base flex items-center gap-2"><ArrowUpRight className="w-4 h-4" /> Market Share</CardTitle>
+            <Badge variant="outline" className="text-[10px] uppercase tracking-widest">Real-time</Badge>
+          </CardHeader>
+          <CardContent>
             <div className="flex flex-col md:flex-row items-center gap-8">
-               <div className="w-40 h-40">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <defs>
-                        <linearGradient id={`pieAvail-${chartGradId}`} x1="0" y1="0" x2="1" y2="1">
-                          <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={1} />
-                          <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0.45} />
-                        </linearGradient>
-                        <linearGradient id={`pieSold-${chartGradId}`} x1="0" y1="0" x2="1" y2="1">
-                          <stop offset="0%" stopColor="#10b981" stopOpacity={1} />
-                          <stop offset="100%" stopColor="#10b981" stopOpacity={0.4} />
-                        </linearGradient>
-                        <linearGradient id={`piePend-${chartGradId}`} x1="0" y1="0" x2="1" y2="1">
-                          <stop offset="0%" stopColor="#f59e0b" stopOpacity={1} />
-                          <stop offset="100%" stopColor="#f59e0b" stopOpacity={0.4} />
-                        </linearGradient>
-                      </defs>
-                      <Pie
-                        data={[
-                          { name: 'Available', value: listings.filter(l => l.status === 'available').length || 1 },
-                          { name: 'Sold/Rented', value: listings.filter(l => ['sold', 'rented'].includes(l.status)).length || 0 },
-                          { name: 'Pending', value: listings.filter(l => l.status === 'pending').length || 0 },
-                        ]}
-                        innerRadius={50}
-                        outerRadius={80}
-                        paddingAngle={5}
-                        dataKey="value"
-                        stroke="none"
-                      >
-                         <Cell fill={`url(#pieAvail-${chartGradId})`} />
-                         <Cell fill={`url(#pieSold-${chartGradId})`} />
-                         <Cell fill={`url(#piePend-${chartGradId})`} />
-                      </Pie>
-                    </PieChart>
-                  </ResponsiveContainer>
-               </div>
-               <div className="flex-1 grid grid-cols-2 gap-4 w-full">
-                  <div className="p-3 rounded-lg bg-muted/30 border">
-                     <p className="text-xs text-muted-foreground">Available</p>
-                     <p className="text-xl font-bold">{listings.filter(l => l.status === 'available').length}</p>
-                  </div>
-                  <div className="p-3 rounded-lg bg-muted/30 border">
-                     <p className="text-xs text-muted-foreground">Contracted</p>
-                     <p className="text-xl font-bold">{listings.filter(l => ['sold', 'rented', 'pending'].includes(l.status)).length}</p>
-                  </div>
-                  <div className="p-3 rounded-lg bg-muted/30 border">
-                     <p className="text-xs text-muted-foreground">Leads Converted</p>
-                     <p className="text-xl font-bold">{clients.filter(c => c.status === 'converted').length}</p>
-                  </div>
-                  <div className="p-3 rounded-lg bg-muted/30 border">
-                     <p className="text-xs text-muted-foreground">Active Agents</p>
-                     <p className="text-xl font-bold">{stats.totalAgents}</p>
-                  </div>
-               </div>
+              <div className="w-40 h-40">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <defs>
+                      <linearGradient id={`pieAvail-${chartGradId}`} x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={1} />
+                        <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0.45} />
+                      </linearGradient>
+                      <linearGradient id={`pieSold-${chartGradId}`} x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stopColor="hsl(var(--success))" stopOpacity={1} />
+                        <stop offset="100%" stopColor="hsl(var(--success))" stopOpacity={0.4} />
+                      </linearGradient>
+                      <linearGradient id={`piePend-${chartGradId}`} x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stopColor="hsl(var(--warning))" stopOpacity={1} />
+                        <stop offset="100%" stopColor="hsl(var(--warning))" stopOpacity={0.4} />
+                      </linearGradient>
+                    </defs>
+                    <Pie
+                      data={[
+                        { name: 'Available', value: listings.filter(l => l.status === 'available').length || 1 },
+                        { name: 'Sold/Rented', value: listings.filter(l => ['sold', 'rented'].includes(l.status)).length || 0 },
+                        { name: 'Pending', value: listings.filter(l => l.status === 'pending').length || 0 },
+                      ]}
+                      innerRadius={50}
+                      outerRadius={80}
+                      paddingAngle={5}
+                      dataKey="value"
+                      stroke="none"
+                    >
+                      <Cell fill={`url(#pieAvail-${chartGradId})`} />
+                      <Cell fill={`url(#pieSold-${chartGradId})`} />
+                      <Cell fill={`url(#piePend-${chartGradId})`} />
+                    </Pie>
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: 'hsl(var(--card))',
+                        border: '1px solid hsl(var(--border))',
+                        borderRadius: '8px',
+                      }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="flex-1 grid grid-cols-2 gap-4 w-full">
+                <div className="p-3 rounded-lg bg-muted/30 border">
+                  <p className="text-xs text-muted-foreground">Available</p>
+                  <p className="text-xl font-bold">{listings.filter(l => l.status === 'available').length}</p>
+                </div>
+                <div className="p-3 rounded-lg bg-muted/30 border">
+                  <p className="text-xs text-muted-foreground">Contracted</p>
+                  <p className="text-xl font-bold">{listings.filter(l => ['sold', 'rented', 'pending'].includes(l.status)).length}</p>
+                </div>
+                <div className="p-3 rounded-lg bg-muted/30 border">
+                  <p className="text-xs text-muted-foreground">Leads Converted</p>
+                  <p className="text-xl font-bold">{clients.filter(c => c.status === 'converted').length}</p>
+                </div>
+                <div className="p-3 rounded-lg bg-muted/30 border">
+                  <p className="text-xs text-muted-foreground">Active Agents</p>
+                  <p className="text-xl font-bold">{stats.totalAgents}</p>
+                </div>
+              </div>
             </div>
-         </div>
+          </CardContent>
+        </Card>
       </div>
     </div>
   )

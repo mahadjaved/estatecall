@@ -26,9 +26,6 @@ const config: Config = {
           900: "#0a3d40",
           950: "#072b2e",
         },
-        // shadcn/ui semantic tokens — mapped to the HSL CSS variables defined
-        // in src/styles/globals.css. These are referenced throughout the app
-        // and via `@apply` in globals.css, so they must exist in the config.
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
@@ -62,6 +59,25 @@ const config: Config = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        success: {
+          DEFAULT: "hsl(var(--success))",
+          foreground: "hsl(var(--success-foreground))",
+        },
+        warning: {
+          DEFAULT: "hsl(var(--warning))",
+          foreground: "hsl(var(--warning-foreground))",
+        },
+        info: {
+          DEFAULT: "hsl(var(--info))",
+          foreground: "hsl(var(--info-foreground))",
+        },
+        chart: {
+          1: "hsl(var(--chart-1))",
+          2: "hsl(var(--chart-2))",
+          3: "hsl(var(--chart-3))",
+          4: "hsl(var(--chart-4))",
+          5: "hsl(var(--chart-5))",
+        },
         surface: {
           50:  "#f8fcfd",
           100: "#f2f8f9",
@@ -79,8 +95,6 @@ const config: Config = {
         DEFAULT: "hsl(var(--border))",
         hairline: "hsl(var(--divider))",
       },
-      // List dividers must be softer than structural borders, otherwise every
-      // stacked row reads as a hard rule across the card.
       divideColor: {
         DEFAULT: "hsl(var(--divider))",
         hairline: "hsl(var(--divider))",
@@ -131,7 +145,7 @@ const config: Config = {
       spacing: { "62": "15.5rem", "72": "18rem" },
     },
   },
-  plugins: [],
+  plugins: [require("tailwindcss-animate")],
 };
 
 export default config;

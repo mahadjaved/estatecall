@@ -200,11 +200,19 @@ function hslToApproxHex(h: number, s: number, l: number): string {
   return `#${to(rp)}${to(gp)}${to(bp)}`
 }
 
-/** Apply accent CSS variables on <html>. Safe to call on the server (no-op). */
+/** Apply accent CSS variables on <html>. Safe to call on the server (no-op). 
+ * Respects monochrome — when monochrome class is present, accent changes are ignored to keep grayscale.
+ */
 export function applyAccentToDocument(value: AccentValue) {
   if (typeof document === 'undefined') return
-  const tokens = deriveAccentTokens(value.hex)
   const root = document.documentElement
+  // If monochrome is active, preserve grayscale palette — do not overwrite --primary/--ring
+  if (root.classList.contains('monochrome') || root.classList.contains('monochrome-dark')) {
+    root.setAttribute('data-accent', value.kind === 'preset' ? value.id : 'custom')
+    root.setAttribute('data-accent-hex', value.hex)
+    return
+  }
+  const tokens = deriveAccentTokens(value.hex)
   root.style.setProperty('--primary', tokens.light.primary)
   root.style.setProperty('--primary-foreground', tokens.light.foreground)
   root.style.setProperty('--ring', tokens.light.ring)
@@ -222,6 +230,8 @@ export function applyAccentToDocument(value: AccentValue) {
       --primary-foreground: ${tokens.dark.foreground};
       --ring: ${tokens.dark.ring};
     }
+    .monochrome { --primary: 0 0% 9%; --primary-foreground: 0 0% 98%; --ring: 0 0% 9%; }
+    .monochrome-dark, .dark.monochrome, .monochrome.dark { --primary: 0 0% 96%; --primary-foreground: 0 0% 9%; --ring: 0 0% 96%; }
   `
   root.setAttribute('data-accent', value.kind === 'preset' ? value.id : 'custom')
   root.setAttribute('data-accent-hex', value.hex)
