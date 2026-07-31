@@ -61,6 +61,7 @@ import { autoLayout, shouldAutoLayout } from '@/lib/flows/layout'
 import { NODE_META, summarizeNode } from '@/lib/flows/node-meta'
 import type { FlowNodeType } from '@/lib/flows/types'
 import { cn } from '@/lib/utils'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 interface TagOption {
   id: string
@@ -359,36 +360,48 @@ function CanvasInner({ tags }: { tags: TagOption[] }) {
             </div>
             <div className="flex shrink-0 items-center gap-1">
               {canEdit && state.entry_node_key !== selectedNode.node_key && (
-                <button
-                  type="button"
-                  onClick={() => setEntryNodeKey(selectedNode.node_key)}
-                  className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-primary"
-                  title="Make this the entry node"
-                >
-                  <Star className="h-4 w-4" />
-                </button>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={() => setEntryNodeKey(selectedNode.node_key)}
+                      className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-primary"
+                    >
+                      <Star className="h-4 w-4" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent>Make this the entry node</TooltipContent>
+                </Tooltip>
               )}
               {canEdit && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    removeNode(selectedNode.node_key)
-                    setSelectedKey(null)
-                  }}
-                  className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
-                  title="Delete node"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        removeNode(selectedNode.node_key)
+                        setSelectedKey(null)
+                      }}
+                      className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent>Delete node</TooltipContent>
+                </Tooltip>
               )}
-              <button
-                type="button"
-                onClick={() => setSelectedKey(null)}
-                className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted"
-                title="Close"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedKey(null)}
+                    className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>Close</TooltipContent>
+              </Tooltip>
             </div>
           </div>
           <div className="flex-1 overflow-y-auto p-4">

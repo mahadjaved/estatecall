@@ -28,6 +28,7 @@ import { useDeepLinkAction } from '@/hooks/use-deep-link-action'
 import { TRIGGER_META, triggerMeta } from '@/lib/flows/node-meta'
 import type { FlowRow } from '@/lib/flows/types'
 import { cn } from '@/lib/utils'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 interface FlowListItem extends FlowRow {
   active_runs: number
@@ -261,13 +262,17 @@ export default function FlowsPage() {
                 </Link>
 
                 <div className="flex shrink-0 items-center gap-1">
-                  <Link
-                    href={`/admin/flows/${flow.id}/runs`}
-                    className="rounded p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                    title="Run history"
-                  >
-                    <History className="h-4 w-4" />
-                  </Link>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Link
+                        href={`/admin/flows/${flow.id}/runs`}
+                        className="rounded p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      >
+                        <History className="h-4 w-4" />
+                      </Link>
+                    </TooltipTrigger>
+                    <TooltipContent>Run history</TooltipContent>
+                  </Tooltip>
                   {canEdit ? <>
                     <button
                       type="button"

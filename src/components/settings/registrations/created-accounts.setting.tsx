@@ -26,6 +26,7 @@ import { addToast } from '@/lib/toast-store'
 import { cn } from '@/lib/utils'
 import { CATEGORY } from '@/lib/settings-registry'
 import type { SettingRegistration } from '@/lib/settings-registry'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 export const setting: SettingRegistration = {
   category: CATEGORY.accounts,
@@ -169,14 +170,18 @@ export default function CreatedAccountsSetting() {
             View all accounts created in this application (both verified and unverified email addresses) and delete accounts when needed.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="rounded-md p-2 text-muted-foreground hover:bg-muted"
-          title="Refresh account list"
-        >
-          <RefreshCw className={cn('size-4', loading && 'animate-spin')} />
-        </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={() => void load()}
+              className="rounded-md p-2 text-muted-foreground hover:bg-muted"
+            >
+              <RefreshCw className={cn('size-4', loading && 'animate-spin')} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>Refresh account list</TooltipContent>
+        </Tooltip>
       </div>
 
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">

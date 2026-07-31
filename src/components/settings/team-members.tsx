@@ -27,6 +27,7 @@ import {
 } from '@/lib/permissions'
 import { addToast } from '@/lib/toast-store'
 import { cn } from '@/lib/utils'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 interface TeamMember {
   user_id: string
@@ -214,9 +215,14 @@ export default function TeamMembersSection({ openInvite = false }: { openInvite?
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={() => void load()} className="rounded-md p-2 text-muted-foreground hover:bg-muted" title="Refresh">
-            <RefreshCw className="h-4 w-4" />
-          </button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button onClick={() => void load()} className="rounded-md p-2 text-muted-foreground hover:bg-muted">
+                <RefreshCw className="h-4 w-4" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>Refresh</TooltipContent>
+          </Tooltip>
           <button onClick={() => setInviteOpen(true)} className="btn-primary">
             <Plus className="mr-2 h-4 w-4" /> Invite Sales Agent
           </button>
@@ -264,14 +270,24 @@ export default function TeamMembersSection({ openInvite = false }: { openInvite?
                         </button>
                       )}
                       {!owner ? (
-                        <button onClick={() => setTransferTarget(member)} disabled={busy} className="rounded-md p-2 text-muted-foreground hover:bg-amber-500/10 hover:text-amber-600" title="Transfer ownership">
-                          <Crown className="h-4 w-4" />
-                        </button>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <button onClick={() => setTransferTarget(member)} disabled={busy} className="rounded-md p-2 text-muted-foreground hover:bg-amber-500/10 hover:text-amber-600">
+                              <Crown className="h-4 w-4" />
+                            </button>
+                          </TooltipTrigger>
+                          <TooltipContent>Transfer ownership</TooltipContent>
+                        </Tooltip>
                       ) : null}
                       {!owner ? (
-                        <button onClick={() => setRemoveTarget(member)} disabled={busy} className="rounded-md p-2 text-destructive hover:bg-destructive/10" title="Remove">
-                          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                        </button>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <button onClick={() => setRemoveTarget(member)} disabled={busy} className="rounded-md p-2 text-destructive hover:bg-destructive/10">
+                              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                            </button>
+                          </TooltipTrigger>
+                          <TooltipContent>Remove</TooltipContent>
+                        </Tooltip>
                       ) : null}
                     </div>
                   </div>
@@ -289,9 +305,14 @@ export default function TeamMembersSection({ openInvite = false }: { openInvite?
                     <p className="truncate text-sm font-medium">{invite.label || 'Sales Agent invite'}</p>
                     <p className="text-xs text-muted-foreground">{permissionSummary(invite.permissions)} · {formatExpiry(invite.expires_at)}</p>
                   </div>
-                  <button onClick={() => void revokeInvite(invite)} className="rounded-md p-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive" title="Revoke invitation">
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button onClick={() => void revokeInvite(invite)} className="rounded-md p-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive">
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent>Revoke invitation</TooltipContent>
+                  </Tooltip>
                 </div>
               ))}
             </div>

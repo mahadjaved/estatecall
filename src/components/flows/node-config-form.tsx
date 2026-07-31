@@ -17,6 +17,7 @@
 
 import { useMemo } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 import { useFlowEditor } from './flow-editor-state'
 import {
@@ -151,14 +152,18 @@ export function NodeConfigForm({ node, tags }: { node: BuilderNode; tags: TagOpt
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold">Button {i + 1}</span>
                   {canEdit && (
-                    <button
-                      type="button"
-                      onClick={() => set({ buttons: buttons.filter((_, bi) => bi !== i) })}
-                      className="text-muted-foreground transition-colors hover:text-destructive"
-                      title="Remove button"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          onClick={() => set({ buttons: buttons.filter((_, bi) => bi !== i) })}
+                          className="text-muted-foreground transition-colors hover:text-destructive"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent>Remove button</TooltipContent>
+                    </Tooltip>
                   )}
                 </div>
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -262,14 +267,18 @@ export function NodeConfigForm({ node, tags }: { node: BuilderNode; tags: TagOpt
                     />
                   </div>
                   {canEdit && (
-                    <button
-                      type="button"
-                      onClick={() => set({ sections: sections.filter((_, i) => i !== si) })}
-                      className="mb-2 text-muted-foreground transition-colors hover:text-destructive"
-                      title="Remove section"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          onClick={() => set({ sections: sections.filter((_, i) => i !== si) })}
+                          className="mb-2 text-muted-foreground transition-colors hover:text-destructive"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent>Remove section</TooltipContent>
+                    </Tooltip>
                   )}
                 </div>
 
@@ -278,16 +287,20 @@ export function NodeConfigForm({ node, tags }: { node: BuilderNode; tags: TagOpt
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold">Row {ri + 1}</span>
                       {canEdit && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            patchSection(si, { rows: rows.filter((_: any, i: number) => i !== ri) })
-                          }
-                          className="text-muted-foreground transition-colors hover:text-destructive"
-                          title="Remove row"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                patchSection(si, { rows: rows.filter((_: any, i: number) => i !== ri) })
+                              }
+                              className="text-muted-foreground transition-colors hover:text-destructive"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </TooltipTrigger>
+                          <TooltipContent>Remove row</TooltipContent>
+                        </Tooltip>
                       )}
                     </div>
                     <div className="grid gap-2 sm:grid-cols-2">
@@ -735,18 +748,22 @@ function TemplateVariablesEditor({
               disabled={disabled}
             />
             {!disabled && (
-              <button
-                type="button"
-                onClick={() => {
-                  const next = { ...variables }
-                  delete next[k]
-                  onChange(next)
-                }}
-                className="text-muted-foreground transition-colors hover:text-destructive"
-                title="Remove variable"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = { ...variables }
+                      delete next[k]
+                      onChange(next)
+                    }}
+                    className="text-muted-foreground transition-colors hover:text-destructive"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>Remove variable</TooltipContent>
+              </Tooltip>
             )}
           </div>
         ))}

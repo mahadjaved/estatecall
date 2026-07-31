@@ -50,7 +50,6 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu'
-import { NotificationsBell } from '@/components/notifications-bell'
 
 interface NavLink {
   href: string
@@ -130,6 +129,9 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
 
   useEffect(() => {
     localStorage.setItem('estatecall_sidebar_collapsed', String(collapsed))
+    // Broadcast so sibling layout pieces (main content column, header) that opt
+    // into useSidebarCollapsed() can adjust their spacing live on toggle.
+    window.dispatchEvent(new CustomEvent('estatecall:sidebar-preference', { detail: collapsed }))
   }, [collapsed])
 
   // Track whether the nav is scrolled away from its top/bottom edge so the scroll
@@ -414,7 +416,6 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
               <span className="truncate text-xs text-muted-foreground">{email}</span>
             </div>
             <div className="flex items-center gap-1">
-              <NotificationsBell className="rounded-full h-9 w-9 border-0 bg-transparent shadow-none hover:bg-accent" />
               {UserMenuTrigger}
             </div>
           </div>
