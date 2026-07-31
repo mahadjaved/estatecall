@@ -12,7 +12,6 @@ import {
   Settings,
   LogOut,
   Menu,
-  X,
   Building2,
   Globe,
   Bell,
@@ -35,6 +34,12 @@ import { useBusinessAccess } from '@/hooks/use-business-access'
 import { useWebsiteEnabled } from '@/hooks/use-website-enabled'
 import type { PermissionKey } from '@/lib/permissions'
 import { saveDashboardPreference } from '@/components/dashboard-preferences-sync'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet'
+import { Separator } from '@/components/ui/separator'
+import { ScrollArea } from '@/components/ui/scroll-area'
 
 interface NavLink {
   href: string
@@ -142,7 +147,6 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
     return () => clearInterval(interval)
   }, [fetchBusinessData, pathname])
 
-  // Refresh the badge when the user focuses the window (e.g. after a WhatsApp ping).
   useEffect(() => {
     const onFocus = () => { void fetchBusinessData() }
     window.addEventListener('focus', onFocus)
@@ -172,9 +176,6 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
       ...section,
       links: section.links
         .filter((link) => can(link.permission))
-        // The listing manager is fused with the built-in website: when the
-        // builder is off, listings live on the realtor's own site and the
-        // module disappears from the dashboard.
         .filter((link) => websiteEnabled || link.href !== '/admin/listings'),
     }))
     .filter((section) => section.links.length > 0)
@@ -182,130 +183,153 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-background rounded-2xl border border-border shadow-soft overflow-hidden">
-      {/* Branding */}
       <div className={cn("p-3.5 px-4 flex items-center justify-between border-b border-border/40", collapsed && "justify-center px-2 py-3.5")}>
-        {!collapsed && (
+        {!collapsed ? (
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center shrink-0 shadow-soft">
               <Bot className="w-5 h-5 text-primary-foreground" />
             </div>
             <span className="font-bold text-base tracking-tight truncate text-foreground">{displayName}</span>
           </div>
-        )}
-        {collapsed && (
-          <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center shrink-0 shadow-soft mx-auto" title={displayName}>
-             <Bot className="w-5 h-5 text-primary-foreground" />
-          </div>
+        ) : (
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center shrink-0 shadow-soft mx-auto">
+                  <Bot className="w-5 h-5 text-primary-foreground" />
+                </div>
+              </TooltipTrigger>
+              <TooltipContent side="right">{displayName}</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
         )}
       </div>
 
-      {/* Navigation */}
-      <nav className={cn("flex-1 space-y-4 overflow-y-auto py-3 no-scrollbar", collapsed ? "px-2" : "px-3")}>
-        {sections.map((section) => (
-          <div key={section.label} className="space-y-1">
-            {!collapsed && (
-              <button
-                onClick={() => toggleSection(section.label)}
-                className="w-full flex items-center justify-between px-3 py-1.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
-              >
-                {section.label}
-                <ChevronDown className={cn("w-3 h-3 transition-transform duration-200", !expandedSections[section.label] && "-rotate-90")} />
-              </button>
-            )}
-            
-            <AnimatePresence initial={false}>
-              {(expandedSections[section.label] || collapsed) && (
-                <motion.div
-                  initial={collapsed ? false : { height: 0, opacity: 0 }}
-                  animate={{ height: "auto", opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  className="space-y-1 overflow-hidden"
+      <ScrollArea className="flex-1">
+        <nav className={cn("space-y-4 py-3 no-scrollbar", collapsed ? "px-2" : "px-3")}>
+          {sections.map((section) => (
+            <div key={section.label} className="space-y-1">
+              {!collapsed && (
+                <Button
+                  variant="ghost"
+                  onClick={() => toggleSection(section.label)}
+                  className="w-full flex items-center justify-between px-3 py-1.5 h-auto text-[11px] font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground"
                 >
-                  {section.links.map((link) => {
-                    const Icon = link.icon
-                    const active = isActive(link.href)
-                    return (
-                      <Link
-                        key={link.href}
-                        href={link.href}
-                        onClick={() => setMobileOpen(false)}
-                        aria-current={active ? 'page' : undefined}
-                        className={cn(
-                          "relative flex items-center rounded-xl transition-all text-sm font-medium",
-                          collapsed
-                            ? "w-10 h-10 mx-auto justify-center p-0 shrink-0"
-                            : "gap-3 px-3 py-2",
-                          active
-                            ? "bg-primary/10 text-primary font-medium shadow-xs"
-                            : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                        )}
-                        title={collapsed ? link.label : undefined}
-                      >
-                        <Icon className={cn("shrink-0 transition-transform duration-150", collapsed ? "w-5 h-5" : "w-4 h-4")} />
-                        {collapsed && link.badge !== undefined && link.badge > 0 && (
-                          <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-destructive ring-2 ring-background" />
-                        )}
-                        {!collapsed && (
-                          <span className="flex-1 truncate">{link.label}</span>
-                        )}
-                        {!collapsed && link.badge !== undefined && link.badge > 0 && (
-                          <span className="ml-auto bg-primary text-primary-foreground text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[1.25rem] text-center">
-                            {link.badge > 99 ? '99+' : link.badge}
-                          </span>
-                        )}
-                      </Link>
-                    )
-                  })}
-                </motion.div>
+                  {section.label}
+                  <ChevronDown className={cn("w-3 h-3 transition-transform duration-200", !expandedSections[section.label] && "-rotate-90")} />
+                </Button>
               )}
-            </AnimatePresence>
-          </div>
-        ))}
-      </nav>
 
-      {/* Footer / Collapse Toggle / Logout */}
+              <AnimatePresence initial={false}>
+                {(expandedSections[section.label] || collapsed) && (
+                  <motion.div
+                    initial={collapsed ? false : { height: 0, opacity: 0 }}
+                    animate={{ height: "auto", opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    className="space-y-1 overflow-hidden"
+                  >
+                    {section.links.map((link) => {
+                      const Icon = link.icon
+                      const active = isActive(link.href)
+                      const content = (
+                        <Link
+                          key={link.href}
+                          href={link.href}
+                          onClick={() => setMobileOpen(false)}
+                          aria-current={active ? 'page' : undefined}
+                          className={cn(
+                            "relative flex items-center rounded-xl transition-all text-sm font-medium",
+                            collapsed
+                              ? "w-10 h-10 mx-auto justify-center p-0 shrink-0"
+                              : "gap-3 px-3 py-2",
+                            active
+                              ? "bg-primary/10 text-primary font-medium shadow-xs"
+                              : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                          )}
+                        >
+                          <Icon className={cn("shrink-0", collapsed ? "w-5 h-5" : "w-4 h-4")} />
+                          {collapsed && link.badge !== undefined && link.badge > 0 && (
+                            <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-destructive ring-2 ring-background" />
+                          )}
+                          {!collapsed && <span className="flex-1 truncate">{link.label}</span>}
+                          {!collapsed && link.badge !== undefined && link.badge > 0 && (
+                            <Badge className="ml-auto text-[10px] px-1.5 py-0.5 min-w-[1.25rem] text-center">
+                              {link.badge > 99 ? '99+' : link.badge}
+                            </Badge>
+                          )}
+                        </Link>
+                      )
+
+                      if (collapsed) {
+                        return (
+                          <TooltipProvider key={link.href}>
+                            <Tooltip>
+                              <TooltipTrigger asChild>{content}</TooltipTrigger>
+                              <TooltipContent side="right">{link.label}</TooltipContent>
+                            </Tooltip>
+                          </TooltipProvider>
+                        )
+                      }
+                      return content
+                    })}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          ))}
+        </nav>
+      </ScrollArea>
+
       <div className={cn("py-3 border-t border-border/40 space-y-1", collapsed ? "px-2" : "px-3")}>
-        {!collapsed && (
-          <button
-            onClick={() => setSidebarCollapsed(true)}
-            className="w-full flex items-center gap-3 px-3 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl transition-all"
-          >
+        {!collapsed ? (
+          <Button variant="ghost" onClick={() => setSidebarCollapsed(true)} className="w-full justify-start gap-3 px-3 text-sm text-muted-foreground hover:text-foreground">
             <ChevronLeft className="w-4 h-4 shrink-0" />
             <span className="truncate">Collapse Sidebar</span>
-          </button>
+          </Button>
+        ) : (
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="ghost" size="icon" onClick={() => setSidebarCollapsed(false)} className="w-10 h-10 mx-auto flex">
+                  <ChevronRight className="w-5 h-5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="right">Expand sidebar</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
         )}
-        {collapsed && (
-           <button
-             onClick={() => setSidebarCollapsed(false)}
-             className="w-10 h-10 mx-auto flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl transition-all"
-             title="Expand sidebar"
-           >
-             <ChevronRight className="w-5 h-5 shrink-0" />
-           </button>
-        )}
-        <button
+        <Separator className="my-1" />
+        <Button
+          variant="ghost"
           onClick={handleSignOut}
           className={cn(
-            "flex items-center text-sm text-destructive hover:bg-destructive/10 rounded-xl transition-all",
-            collapsed ? "w-10 h-10 mx-auto justify-center p-0" : "w-full gap-3 px-3 py-2"
+            "text-destructive hover:bg-destructive/10 hover:text-destructive rounded-xl",
+            collapsed ? "w-10 h-10 mx-auto p-0" : "w-full justify-start gap-3 px-3"
           )}
-          title={collapsed ? 'Sign Out' : undefined}
         >
           <LogOut className={cn("shrink-0", collapsed ? "w-5 h-5" : "w-4 h-4")} />
           {!collapsed && <span className="truncate">Sign Out</span>}
-        </button>
+        </Button>
       </div>
     </div>
   )
 
   return (
     <>
-      <button
-        onClick={() => setMobileOpen(true)}
-        className="lg:hidden fixed bottom-6 right-6 z-50 w-12 h-12 rounded-full bg-primary text-primary-foreground shadow-lg flex items-center justify-center"
-      >
-        <Menu className="w-6 h-6" />
-      </button>
+      {/* Mobile trigger — floating button using shadcn Button */}
+      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+        <SheetTrigger asChild>
+          <Button
+            size="icon"
+            className="lg:hidden fixed bottom-6 right-6 z-50 w-12 h-12 rounded-full shadow-lg"
+          >
+            <Menu className="w-6 h-6" />
+          </Button>
+        </SheetTrigger>
+        <SheetContent side="left" className="p-3 w-72 bg-background [&>button]:hidden">
+          {sidebarContent}
+        </SheetContent>
+      </Sheet>
 
       <aside className={cn(
         "hidden lg:flex flex-col my-3 ml-3 shrink-0 h-[calc(100vh-1.5rem)] z-20 transition-all duration-300 ease-in-out",
@@ -313,29 +337,6 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
       )}>
         {sidebarContent}
       </aside>
-
-      <AnimatePresence>
-        {mobileOpen && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 bg-background/80 backdrop-blur-sm z-40 lg:hidden"
-              onClick={() => setMobileOpen(false)}
-            />
-            <motion.aside
-              initial={{ x: "-100%" }}
-              animate={{ x: 0 }}
-              exit={{ x: "-100%" }}
-              transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-              className="fixed left-0 top-0 bottom-0 w-72 z-50 lg:hidden p-3"
-            >
-              {sidebarContent}
-            </motion.aside>
-          </>
-        )}
-      </AnimatePresence>
     </>
   )
 }

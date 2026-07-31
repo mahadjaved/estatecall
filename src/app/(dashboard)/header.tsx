@@ -24,6 +24,9 @@ import {
 import { ModeToggle } from '@/components/mode-toggle'
 import { GlobalSearch } from '@/components/global-search'
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 
 interface PageInfo {
   label: string
@@ -31,11 +34,6 @@ interface PageInfo {
   icon: LucideIcon
 }
 
-/**
- * Per-route identity for the floating page pill. Labels mirror what the old
- * top bar showed (via NAV_LINKS); descriptions mirror each page's own
- * subtitle so the hover "About" never promises more than the page delivers.
- */
 const PAGE_INFO: Record<string, PageInfo> = {
   '/admin': {
     label: 'Dashboard',
@@ -109,10 +107,6 @@ const PAGE_INFO: Record<string, PageInfo> = {
   },
 }
 
-/**
- * The WhatsApp inbox is a full-app surface with its own chrome — the floating
- * header is not implemented there at all (by design).
- */
 const EXCLUDED_PREFIXES = ['/admin/whatsapp']
 
 function getPageInfo(pathname: string): PageInfo {
@@ -121,7 +115,6 @@ function getPageInfo(pathname: string): PageInfo {
     .filter((href) => href !== '/admin')
     .sort((a, b) => b.length - a.length)
     .find((href) => pathname === href || pathname.startsWith(`${href}/`))
-  // Preserve the old top bar's fallback for unmapped routes.
   return match ? PAGE_INFO[match] : PAGE_INFO['/admin']
 }
 
@@ -129,8 +122,6 @@ export default function DashboardHeader() {
   const pathname = usePathname()
   const [scrolled, setScrolled] = useState(false)
 
-  // The page scrolls inside <main> (or inner panes on full-bleed pages), so
-  // listen in the capture phase for scroll events from any element in <main>.
   useEffect(() => {
     function onScroll(event: Event) {
       const target = event.target
@@ -151,11 +142,7 @@ export default function DashboardHeader() {
 
   return (
     <header className="pointer-events-none absolute inset-x-0 top-0 z-10">
-      {/* Scroll backdrop: a progressive wash starting at the very top edge and
-          fading out across the whole top bar (fixed inset-x-0 top-0 h-24).
-          Renders at z-10 behind both the floating sidebar (z-20) and top elements (z-20).
-          The colour comes from `.scroll-fade-top` so it tracks the admin's
-          accent in light mode and fades from pure black in dark mode. */}
+      {/* Theme-aware scroll fade using --scroll-fade */}
       <div
         aria-hidden
         className={cn(
@@ -165,10 +152,9 @@ export default function DashboardHeader() {
       />
 
       <div className="relative z-20 flex items-start gap-3 px-4 pt-3 lg:px-8">
-        {/* Page pill — expands on hover/focus to reveal the page's About
-            blurb. Fixed width so the search field never shifts around it. */}
+        {/* Floating page pill — kept as floating element but built with shadcn Card */}
         <div className="group pointer-events-auto relative z-10 hidden w-44 shrink-0 md:block" tabIndex={0}>
-          <div className="overflow-hidden rounded-xl border bg-background shadow-soft transition-shadow duration-200 group-hover:shadow-card">
+          <Card className="overflow-hidden shadow-soft transition-shadow duration-200 group-hover:shadow-card rounded-xl">
             <div className="flex h-9 items-center gap-2 px-3">
               <PageIcon className="h-4 w-4 shrink-0 text-primary" />
               <span className="truncate text-sm font-semibold text-foreground">{page.label}</span>
@@ -180,24 +166,34 @@ export default function DashboardHeader() {
                 </p>
               </div>
             </div>
-          </div>
+          </Card>
         </div>
 
         <div className="pointer-events-auto flex min-w-0 flex-1 justify-center px-2">
-          {/* GlobalSearch reads search params, so it needs a Suspense boundary. */}
           <Suspense fallback={<div className="h-9 w-full max-w-md rounded-xl border bg-background shadow-soft" />}>
             <GlobalSearch />
           </Suspense>
         </div>
 
         <div className="pointer-events-auto relative z-10 flex shrink-0 items-start gap-2">
-          <Link
-            href="/"
-            className="hidden h-9 items-center gap-1.5 rounded-xl border bg-background px-3 text-xs font-medium text-muted-foreground shadow-soft transition-colors hover:bg-accent hover:text-accent-foreground sm:flex"
-          >
-            <Home size={14} />
-            Back to site
-          </Link>
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  asChild
+                  className="hidden h-9 rounded-xl gap-1.5 text-xs shadow-soft sm:flex"
+                >
+                  <Link href="/">
+                    <Home size={14} />
+                    Back to site
+                  </Link>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Return to public site</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
           <ModeToggle />
         </div>
       </div>

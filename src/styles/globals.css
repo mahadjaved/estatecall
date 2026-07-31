@@ -25,11 +25,8 @@
     --ring: 183 70% 34%;
     --radius: 0.5rem;
 
-    /* Hairline used by list dividers. Deliberately lighter than --border so
-       stacked rows read as separated rather than boxed-in. */
     --divider: 220 14% 94%;
 
-    /* Surfaces */
     --bg-page: #f8fafc;
     --bg-surface: #ffffff;
     --bg-raised: #f1f5f9;
@@ -37,13 +34,6 @@
     --bg-code: #0f172a;
     --text-code: #e2e8f0;
 
-    /* Text ramp */
-    --text-1: #0f172a;
-    --text-2: #334155;
-    --text-3: #64748b;
-    --text-4: #94a3b8;
-
-    /* Brand ramp (referenced directly by several dashboard pages) */
     --teal-50:  #eafafb;
     --teal-100: #d3f3f5;
     --teal-200: #a9e6ea;
@@ -57,8 +47,24 @@
 
     --shadow-dropdown: 0 10px 30px -10px rgb(15 23 42 / 0.20), 0 2px 8px -2px rgb(15 23 42 / 0.10);
 
-    /* WhatsApp inbox tokens. Kept outside the dashboard palette on purpose:
-       that surface mirrors WhatsApp Web's own branding. */
+    /* Status / semantic extras mapped to theme variables so they can be overridden in monochrome */
+    --success: 142 76% 36%;
+    --success-foreground: 0 0% 100%;
+    --warning: 38 92% 50%;
+    --warning-foreground: 0 0% 100%;
+    --info: 199 89% 48%;
+    --info-foreground: 0 0% 100%;
+
+    /* Chart palette — preserves original teal accent but theme-aware */
+    --chart-1: var(--primary);
+    --chart-2: 183 55% 65%;
+    --chart-3: 199 89% 48%;
+    --chart-4: 142 70% 45%;
+    --chart-5: 38 92% 50%;
+
+    /* Scroll fade base color — theme-aware via CSS variable */
+    --scroll-fade: var(--primary);
+
     --wa-panel: #ffffff;
     --wa-border: #e9edef;
     --wa-text: #111b21;
@@ -69,7 +75,6 @@
     --wa-avatar-bg: #dfe5e7;
     --wa-avatar-fg: #ffffff;
 
-    /* Mirrors the dashboard <main> padding so full-bleed pages can cancel it. */
     --wa-page-pad: 1rem;
   }
 
@@ -80,7 +85,6 @@
   }
 
   .dark {
-    /* Neutral (achromatic) dark palette — no blue cast. */
     --background: 0 0% 7%;
     --foreground: 0 0% 96%;
     --card: 0 0% 10%;
@@ -128,6 +132,21 @@
 
     --shadow-dropdown: 0 10px 30px -10px rgb(0 0 0 / 0.60), 0 2px 8px -2px rgb(0 0 0 / 0.45);
 
+    --success: 142 60% 42%;
+    --success-foreground: 0 0% 100%;
+    --warning: 38 85% 55%;
+    --warning-foreground: 0 0% 10%;
+    --info: 199 80% 55%;
+    --info-foreground: 0 0% 10%;
+
+    --chart-1: var(--primary);
+    --chart-2: 183 50% 60%;
+    --chart-3: 199 75% 60%;
+    --chart-4: 142 65% 50%;
+    --chart-5: 38 85% 60%;
+
+    --scroll-fade: 0 0% 0%;
+
     --wa-panel: #111b21;
     --wa-border: #222d34;
     --wa-text: #e9edef;
@@ -139,10 +158,139 @@
     --wa-avatar-fg: #cfd5d9;
   }
 
-  /* Accent colors are applied dynamically by AccentBootScript +
-     useAccentTheme (any hex the admin picks). Hard-coded preset blocks
-     were removed — only the default teal values above remain as the
-     CSS fallback before the boot script runs. */
+  /* --- Monochrome theme: grayscale only, no accent anywhere --- */
+  .monochrome {
+    --background: 0 0% 100%;
+    --foreground: 0 0% 9%;
+    --card: 0 0% 100%;
+    --card-foreground: 0 0% 9%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 0 0% 9%;
+    --primary: 0 0% 9%;
+    --primary-foreground: 0 0% 98%;
+    --secondary: 0 0% 96%;
+    --secondary-foreground: 0 0% 9%;
+    --muted: 0 0% 96%;
+    --muted-foreground: 0 0% 45%;
+    --accent: 0 0% 96%;
+    --accent-foreground: 0 0% 9%;
+    --destructive: 0 0% 35%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 0 0% 90%;
+    --input: 0 0% 90%;
+    --ring: 0 0% 9%;
+    --radius: 0.5rem;
+
+    --divider: 0 0% 92%;
+
+    --bg-page: #fafafa;
+    --bg-surface: #ffffff;
+    --bg-raised: #f5f5f5;
+    --bg-subtle: #fafafa;
+    --bg-code: #0a0a0a;
+    --text-code: #e5e5e5;
+
+    --text-1: #0a0a0a;
+    --text-2: #262626;
+    --text-3: #737373;
+    --text-4: #a3a3a3;
+
+    /* Brand ramp mapped to grayscale in monochrome */
+    --teal-50:  #fafafa;
+    --teal-100: #f5f5f5;
+    --teal-200: #e5e5e5;
+    --teal-300: #d4d4d4;
+    --teal-400: #a3a3a3;
+    --teal-500: #737373;
+    --teal-600: #404040;
+    --teal-700: #262626;
+    --teal-800: #171717;
+    --teal-900: #0a0a0a;
+
+    --shadow-dropdown: 0 10px 30px -10px rgb(0 0 0 / 0.15), 0 2px 8px -2px rgb(0 0 0 / 0.08);
+
+    --success: 0 0% 25%;
+    --success-foreground: 0 0% 98%;
+    --warning: 0 0% 40%;
+    --warning-foreground: 0 0% 98%;
+    --info: 0 0% 55%;
+    --info-foreground: 0 0% 9%;
+
+    --chart-1: 0 0% 15%;
+    --chart-2: 0 0% 35%;
+    --chart-3: 0 0% 55%;
+    --chart-4: 0 0% 75%;
+    --chart-5: 0 0% 85%;
+
+    --scroll-fade: 0 0% 82%;
+  }
+
+  /* Monochrome dark-base variant — applied as .monochrome-dark or .dark.monochrome */
+  .monochrome-dark,
+  .dark.monochrome,
+  .monochrome.dark {
+    --background: 0 0% 7%;
+    --foreground: 0 0% 96%;
+    --card: 0 0% 10%;
+    --card-foreground: 0 0% 96%;
+    --popover: 0 0% 12%;
+    --popover-foreground: 0 0% 96%;
+    --primary: 0 0% 96%;
+    --primary-foreground: 0 0% 9%;
+    --secondary: 0 0% 16%;
+    --secondary-foreground: 0 0% 96%;
+    --muted: 0 0% 15%;
+    --muted-foreground: 0 0% 64%;
+    --accent: 0 0% 17%;
+    --accent-foreground: 0 0% 96%;
+    --destructive: 0 0% 70%;
+    --destructive-foreground: 0 0% 9%;
+    --border: 0 0% 20%;
+    --input: 0 0% 22%;
+    --ring: 0 0% 96%;
+
+    --divider: 0 0% 17%;
+
+    --bg-page: #0a0a0a;
+    --bg-surface: #171717;
+    --bg-raised: #262626;
+    --bg-subtle: #171717;
+    --bg-code: #000000;
+    --text-code: #e5e5e5;
+
+    --text-1: #fafafa;
+    --text-2: #e5e5e5;
+    --text-3: #a3a3a3;
+    --text-4: #737373;
+
+    --teal-50:  #171717;
+    --teal-100: #262626;
+    --teal-200: #404040;
+    --teal-300: #525252;
+    --teal-400: #737373;
+    --teal-500: #a3a3a3;
+    --teal-600: #d4d4d4;
+    --teal-700: #e5e5e5;
+    --teal-800: #f5f5f5;
+    --teal-900: #fafafa;
+
+    --shadow-dropdown: 0 10px 30px -10px rgb(0 0 0 / 0.70), 0 2px 8px -2px rgb(0 0 0 / 0.55);
+
+    --success: 0 0% 80%;
+    --success-foreground: 0 0% 9%;
+    --warning: 0 0% 65%;
+    --warning-foreground: 0 0% 9%;
+    --info: 0 0% 50%;
+    --info-foreground: 0 0% 96%;
+
+    --chart-1: 0 0% 96%;
+    --chart-2: 0 0% 75%;
+    --chart-3: 0 0% 55%;
+    --chart-4: 0 0% 35%;
+    --chart-5: 0 0% 20%;
+
+    --scroll-fade: 0 0% 0%;
+  }
 }
 
 @layer base {
@@ -153,10 +301,6 @@
     @apply bg-background text-foreground;
   }
 
-  /* Row separators inside stacked lists/tables should be a hairline, not the
-     same weight as the card outline. Tailwind's `divide-*` utilities only set
-     border-width, so the colour fell through to the heavier `--border` and
-     every list looked like it was drawn with dark rules. */
   .divide-y > :not([hidden]) ~ :not([hidden]),
   .divide-x > :not([hidden]) ~ :not([hidden]) {
     border-color: hsl(var(--divider));
@@ -200,10 +344,6 @@
     @apply rounded-xl border bg-card text-card-foreground shadow-sm p-6;
   }
 
-  /* Elevated modal/dialog surface.
-     Several dialogs (agents, appointments, listings) already used this
-     class but it was never defined, so they rendered with no background at
-     all and the page showed straight through them. */
   .card-raised {
     @apply rounded-2xl border bg-card text-card-foreground;
     background-color: hsl(var(--card));
@@ -215,9 +355,6 @@
     background-color: hsl(var(--card));
   }
 
-  /* Opaque floating surface for dropdowns / context menus / command palette.
-     Popovers previously inherited a transparent background because they only
-     set a border, so whatever sat underneath bled through. */
   .popover-surface {
     @apply rounded-xl border bg-popover text-popover-foreground;
     box-shadow: var(--shadow-dropdown);
@@ -230,14 +367,20 @@
     text-wrap: balance;
   }
 
-  /* Auth / invite screens reference these; previously undefined, which left
-     those pages with a flat, unstyled background. */
   .gradient-mesh {
     background-color: hsl(var(--background));
     background-image:
       radial-gradient(at 15% 10%, hsl(var(--primary) / 0.10) 0px, transparent 55%),
       radial-gradient(at 85% 5%, hsl(var(--primary) / 0.07) 0px, transparent 50%),
       radial-gradient(at 75% 90%, hsl(var(--primary) / 0.08) 0px, transparent 55%);
+  }
+
+  .monochrome .gradient-mesh,
+  .monochrome-dark .gradient-mesh {
+    background-image:
+      radial-gradient(at 15% 10%, hsl(var(--foreground) / 0.06) 0px, transparent 55%),
+      radial-gradient(at 85% 5%, hsl(var(--foreground) / 0.04) 0px, transparent 50%),
+      radial-gradient(at 75% 90%, hsl(var(--foreground) / 0.05) 0px, transparent 55%);
   }
 
   .text-gradient-teal {
@@ -247,29 +390,51 @@
     color: transparent;
   }
 
+  .monochrome .text-gradient-teal,
+  .monochrome-dark .text-gradient-teal {
+    background-image: linear-gradient(90deg, hsl(var(--foreground)), hsl(var(--muted-foreground)));
+  }
+
   .animate-fade-in {
     animation: fadeUp 0.35s ease-out both;
   }
 
-  /* Progressive scroll wash behind the floating dashboard header.
-     Light mode tints with the admin's accent (`--primary`, which the accent
-     picker rewrites live) instead of a hard-coded teal-cast slate.
-     Dark mode fades from pure black — no gray cast. */
+  /* Theme-aware scroll fade using --scroll-fade variable */
   .scroll-fade-top {
     background-image: linear-gradient(
       to bottom,
-      hsl(var(--primary) / 0.28) 0%,
-      hsl(var(--primary) / 0.12) 45%,
-      hsl(var(--primary) / 0) 100%
+      hsl(var(--scroll-fade) / 0.28) 0%,
+      hsl(var(--scroll-fade) / 0.12) 45%,
+      hsl(var(--scroll-fade) / 0) 100%
     );
   }
 
   .dark .scroll-fade-top {
     background-image: linear-gradient(
       to bottom,
-      rgb(0 0 0 / 0.95) 0%,
-      rgb(0 0 0 / 0.6) 45%,
-      rgb(0 0 0 / 0) 100%
+      hsl(var(--scroll-fade) / 0.95) 0%,
+      hsl(var(--scroll-fade) / 0.6) 45%,
+      hsl(var(--scroll-fade) / 0) 100%
+    );
+  }
+
+  .monochrome .scroll-fade-top {
+    background-image: linear-gradient(
+      to bottom,
+      hsl(var(--scroll-fade) / 0.35) 0%,
+      hsl(var(--scroll-fade) / 0.15) 45%,
+      hsl(var(--scroll-fade) / 0) 100%
+    );
+  }
+
+  .monochrome-dark .scroll-fade-top,
+  .dark.monochrome .scroll-fade-top,
+  .monochrome.dark .scroll-fade-top {
+    background-image: linear-gradient(
+      to bottom,
+      hsl(var(--scroll-fade) / 0.95) 0%,
+      hsl(var(--scroll-fade) / 0.6) 45%,
+      hsl(var(--scroll-fade) / 0) 100%
     );
   }
 
@@ -281,7 +446,6 @@
     scrollbar-width: none;
   }
 
-  /* Soft hairline dividers for stacked lists. */
   .divide-hairline > :not([hidden]) ~ :not([hidden]) {
     border-top-width: 1px;
     border-color: hsl(var(--divider));
