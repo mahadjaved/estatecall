@@ -43,11 +43,11 @@ export default function DashboardMain({ children }: { children: React.ReactNode 
   return (
     <main className="flex-1 overflow-y-auto">
       {collapsed ? (
-        <div className="w-full max-w-[1400px] pl-3 pr-4 pb-4 pt-16 lg:pr-8 lg:pb-8">
+        <div className="w-full max-w-[1400px] pl-3 pr-4 pb-4 pt-20 lg:pr-8 lg:pb-8">
           {children}
         </div>
       ) : (
-        <div className="container mx-auto px-4 pb-4 pt-16 lg:px-8 lg:pb-8">{children}</div>
+        <div className="container mx-auto px-4 pb-4 pt-20 lg:px-8 lg:pb-8">{children}</div>
       )}
     </main>
   )

@@ -89,34 +89,32 @@ export default function LogsPage() {
         <p className="text-muted-foreground font-medium">History of all AI-driven customer conversations.</p>
       </div>
 
-      <div className="bg-card border rounded-2xl p-4 shadow-sm space-y-4">
-         <div className="flex flex-col lg:flex-row gap-4">
-            <div className="relative flex-1">
-               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-               <input 
-                 className="input-field pl-10 h-11" 
-                 placeholder="Search by name, email or content..." 
-                 value={search}
-                 onChange={e => setSearch(e.target.value)}
-               />
-            </div>
-            <div className="flex gap-2">
-               <div className="relative flex-1 lg:w-44">
-                  <CalendarDays className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                  <input type="date" className="input-field pl-10 h-11 text-xs" value={dateFrom} onChange={e => setDateFrom(e.target.value)} />
-               </div>
-               <div className="relative flex-1 lg:w-44">
-                  <CalendarDays className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                  <input type="date" className="input-field pl-10 h-11 text-xs" value={dateTo} onChange={e => setDateTo(e.target.value)} />
-               </div>
-            </div>
-            <button 
-              onClick={() => setSortOrder(o => o === 'desc' ? 'asc' : 'desc')}
-              className="btn-secondary h-11 px-4 flex gap-2 text-xs font-bold uppercase tracking-wider shrink-0"
-            >
-               <ArrowUpDown className="w-4 h-4" /> {sortOrder === 'desc' ? 'Newest' : 'Oldest'}
-            </button>
+      <div className="flex flex-col lg:flex-row gap-3">
+         <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <input
+              className="input-field pl-10 h-11 bg-muted/40 border-transparent"
+              placeholder="Search by name, email or content..."
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+            />
          </div>
+         <div className="flex gap-2">
+            <div className="relative flex-1 lg:w-44">
+               <CalendarDays className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+               <input type="date" className="input-field pl-10 h-11 text-xs bg-muted/40 border-transparent" value={dateFrom} onChange={e => setDateFrom(e.target.value)} />
+            </div>
+            <div className="relative flex-1 lg:w-44">
+               <CalendarDays className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+               <input type="date" className="input-field pl-10 h-11 text-xs bg-muted/40 border-transparent" value={dateTo} onChange={e => setDateTo(e.target.value)} />
+            </div>
+         </div>
+         <button
+           onClick={() => setSortOrder(o => o === 'desc' ? 'asc' : 'desc')}
+           className="btn-secondary h-11 px-4 flex gap-2 text-xs font-bold uppercase tracking-wider shrink-0"
+         >
+            <ArrowUpDown className="w-4 h-4" /> {sortOrder === 'desc' ? 'Newest' : 'Oldest'}
+         </button>
       </div>
 
       <div className="bg-card border rounded-2xl shadow-sm overflow-hidden">
