@@ -1,6 +1,7 @@
 /**
- * GET   /api/whatsapp/conversations/:id  → transcript for one contact
- * PATCH /api/whatsapp/conversations/:id  → toggle the AI bot / clear unread
+ * GET    /api/whatsapp/conversations/:id  → transcript for one contact
+ * PATCH  /api/whatsapp/conversations/:id  → toggle the AI bot / clear unread
+ * DELETE /api/whatsapp/conversations/:id  → clear all messages for a contact
  */
 
 import { NextRequest, NextResponse } from 'next/server'
@@ -130,4 +131,47 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   }
 
   return NextResponse.json({ contact: updated as StoredContact })
+}
+
+export async function DELETE(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const auth = await requirePermission('whatsapp', 'full')
+  if (isDenied(auth)) return auth.response
+
+  const { id } = await params
+  const supabase = createServiceClient()
+  if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
+
+  const contact = await loadContact(auth.businessId, id)
+  if (!contact || (!auth.isOwner && contact.assigned_to !== auth.userId)) {
+    return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
+  }
+
+  const { error: deleteError } = await supabase
+    .from('messages')
+    .delete()
+    .eq('contact_id', id)
+    .eq('business_id', auth.businessId)
+
+  if (deleteError) {
+    console.error('[whatsapp] failed to clear messages:', deleteError.message)
+    return NextResponse.json({ error: 'Failed to clear messages' }, { status: 500 })
+  }
+
+  const { error: updateError } = await supabase
+    .from('contacts')
+    .update({
+      last_message_at: null,
+      // last_inbound_at is kept nullable in some schemas – reset if column exists.
+      last_inbound_at: null,
+      unread_count: 0,
+    } as never)
+    .eq('id', id)
+    .eq('business_id', auth.businessId)
+
+  if (updateError) {
+    // Non-fatal: messages are already cleared, but surface the warning.
+    console.warn('[whatsapp] cleared messages but failed to reset contact metadata:', updateError.message)
+  }
+
+  return NextResponse.json({ success: true })
 }
