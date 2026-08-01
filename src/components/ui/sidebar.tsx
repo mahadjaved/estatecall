@@ -137,12 +137,21 @@ SidebarProvider.displayName = 'SidebarProvider'
 
 export const Sidebar = React.forwardRef<
   HTMLDivElement,
-  React.ComponentProps<'div'> & { side?: 'left' | 'right' }
->(({ side = 'left', className, children, ...props }, ref) => {
+  React.ComponentProps<'div'> & {
+    side?: 'left' | 'right'
+    /**
+     * `floating` (default) renders the app's inset, rounded, shadowed card.
+     * `sidebar` renders a normal full-height sidebar stuck to the viewport
+     * edge — the "Sticky sidebar" experimental preference.
+     */
+    variant?: 'floating' | 'sidebar'
+  }
+>(({ side = 'left', variant = 'floating', className, children, ...props }, ref) => {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
+  const sticky = variant === 'sidebar'
 
   // Mobile renders in a Sheet, so the panel is an overlay rather than a
-  // permanently reserved column.
+  // permanently reserved column. The variant only affects the desktop panel.
   if (isMobile) {
     return (
       <Sheet open={openMobile} onOpenChange={setOpenMobile}>
@@ -162,23 +171,39 @@ export const Sidebar = React.forwardRef<
     <aside
       ref={ref}
       data-state={state}
+      data-variant={variant}
       data-slot="sidebar"
       className={cn(
         'group/sidebar hidden shrink-0 lg:flex',
         // z-20 keeps the panel above the header's fixed scroll-fade overlay,
         // which is z-10 and spans the full viewport width. Without it the fade
         // paints over the top of the sidebar as the page scrolls.
-        'relative z-20',
-        'my-3 h-[calc(100vh-1.5rem)] flex-col',
-        side === 'left' ? 'ml-3' : 'mr-3',
+        'z-20',
+        // Floating: an inset card with its own margins. Sticky: flush and
+        // full-height, stuck to the side of the viewport.
+        sticky
+          ? 'sticky top-0 h-screen flex-col'
+          : 'relative my-3 h-[calc(100vh-1.5rem)] flex-col',
+        sticky ? '' : side === 'left' ? 'ml-3' : 'mr-3',
         'transition-[width] duration-300 ease-in-out',
         state === 'collapsed' ? 'w-[--sidebar-width-icon]' : 'w-[--sidebar-width]',
         className
       )}
       {...props}
     >
-      {/* Inner surface: the floating card the app is built around. */}
-      <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-soft">
+      {/* Inner surface. Floating: the rounded card the app is built around.
+          Sticky: a flush surface edged with a hairline border on the viewport
+          side instead of margins + radius + shadow. */}
+      <div
+        className={cn(
+          'flex h-full flex-col overflow-hidden bg-background',
+          sticky
+            ? side === 'left'
+              ? 'w-full border-r'
+              : 'w-full border-l'
+            : 'rounded-2xl border border-border shadow-soft'
+        )}
+      >
         {children}
       </div>
     </aside>
