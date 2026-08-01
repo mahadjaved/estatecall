@@ -18,15 +18,24 @@ const DEFAULT_PREFERENCES = {
   accent: 'teal',
   font: DEFAULT_FONT_ID,
   sidebar_collapsed: false,
+  sidebar_sticky: false,
 }
 
 /**
- * `font` ships in add_dashboard_font_preference.sql. Deployments apply
- * migrations by hand, so a instance that has not run it yet would 500 on an
- * unknown column — select it separately and fall back when it is missing.
+ * Columns are added behind migrations that deployments apply by hand, so an
+ * instance that has not run one yet would 500 on an unknown column. Try the
+ * most complete projection first and fall back through progressively leaner
+ * sets until one succeeds.
+ *
+ *  - `font`           ships in add_dashboard_font_preference.sql
+ *  - `sidebar_sticky` ships in add_dashboard_sticky_sidebar_preference.sql
  */
-const SELECT_WITH_FONT = 'theme, accent, font, sidebar_collapsed'
-const SELECT_WITHOUT_FONT = 'theme, accent, sidebar_collapsed'
+const COLUMN_SETS = [
+  'theme, accent, font, sidebar_collapsed, sidebar_sticky',
+  'theme, accent, font, sidebar_collapsed',
+  'theme, accent, sidebar_collapsed, sidebar_sticky',
+  'theme, accent, sidebar_collapsed',
+]
 
 /** A dynamic `select(columns)` erases the row type, so narrow it back here. */
 type PreferencesRow = Partial<Record<string, unknown>>
@@ -48,8 +57,14 @@ export async function GET() {
       .eq('user_id', id)
       .maybeSingle()
 
-  let { data, error } = await read(SELECT_WITH_FONT)
-  if (error) ({ data } = await read(SELECT_WITHOUT_FONT))
+  let data: unknown = null
+  for (const columns of COLUMN_SETS) {
+    const { data: d, error } = await read(columns)
+    if (!error && d) {
+      data = d
+      break
+    }
+  }
 
   return NextResponse.json({ preferences: { ...DEFAULT_PREFERENCES, ...asRow(data) } })
 }
@@ -62,12 +77,14 @@ export async function PATCH(request: Request) {
     accent?: unknown
     font?: unknown
     sidebar_collapsed?: unknown
+    sidebar_sticky?: unknown
   } | null
   if (!body) return NextResponse.json({ error: 'Invalid body' }, { status: 400 })
-  const update: Record<string, unknown> = { user_id: id, updated_at: new Date().toISOString() }
+
+  const provided: Record<string, unknown> = {}
   if (body.theme !== undefined) {
     if (!['light', 'dark', 'system'].includes(String(body.theme))) return NextResponse.json({ error: 'Invalid theme' }, { status: 400 })
-    update.theme = body.theme
+    provided.theme = body.theme
   }
   if (body.accent !== undefined) {
     const raw = String(body.accent)
@@ -76,14 +93,18 @@ export async function PATCH(request: Request) {
       (raw.startsWith('custom:') && Boolean(normalizeHex(raw.slice('custom:'.length)))) ||
       Boolean(normalizeHex(raw))
     if (!valid) return NextResponse.json({ error: 'Invalid accent' }, { status: 400 })
-    update.accent = raw
+    provided.accent = raw
   }
   if (body.font !== undefined) {
     if (!isFontId(body.font)) return NextResponse.json({ error: 'Invalid font' }, { status: 400 })
-    update.font = body.font
+    provided.font = body.font
   }
-  if (typeof body.sidebar_collapsed === 'boolean') update.sidebar_collapsed = body.sidebar_collapsed
-  if (Object.keys(update).length === 2) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 })
+  if (typeof body.sidebar_collapsed === 'boolean') provided.sidebar_collapsed = body.sidebar_collapsed
+  if (typeof body.sidebar_sticky === 'boolean') provided.sidebar_sticky = body.sidebar_sticky
+
+  if (Object.keys(provided).length === 0) {
+    return NextResponse.json({ error: 'Nothing to update' }, { status: 400 })
+  }
 
   const supabase = createServiceClient()
   if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
@@ -95,25 +116,36 @@ export async function PATCH(request: Request) {
       .select(columns)
       .single()
 
-  let { data, error } = await write(update, SELECT_WITH_FONT)
-
-  // Same pre-migration tolerance as GET: drop `font` and retry so the rest of
-  // the preferences still save on an instance without the column.
-  //
-  // This must retry on *any* failure, not just when the caller sent a font.
-  // The first attempt names `font` in its `.select()`, so on an instance
-  // without the column even a theme-only PATCH fails — gating the retry on
-  // `update.font !== undefined` meant those writes 500'd and the theme was
-  // silently never persisted.
-  if (error) {
-    const { font: _font, ...withoutFont } = update
-    const fontOnly = Object.keys(withoutFont).length <= 2
-    if (fontOnly) {
-      return NextResponse.json({ error: 'Font preference is not available yet' }, { status: 503 })
+  let lastError: string | null = null
+  for (const columns of COLUMN_SETS) {
+    const available = columns.split(',').map((c) => c.trim())
+    // Only write fields the current projection can store — this both avoids
+    // referencing an un-migrated column and lets us descend to a leaner set.
+    const payload: Record<string, unknown> = { user_id: id, updated_at: new Date().toISOString() }
+    let hasField = false
+    for (const key of Object.keys(provided)) {
+      if (available.includes(key)) {
+        payload[key] = provided[key]
+        hasField = true
+      }
     }
-    ;({ data, error } = await write(withoutFont, SELECT_WITHOUT_FONT))
+    if (!hasField) continue
+
+    const { data, error } = await write(payload, columns)
+    if (!error) {
+      return NextResponse.json({ preferences: { ...DEFAULT_PREFERENCES, ...asRow(data) } })
+    }
+    lastError = error.message
   }
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ preferences: { ...DEFAULT_PREFERENCES, ...asRow(data) } })
+  // No projection could accept the requested fields — usually because the
+  // instance has not run the migration for the only field the caller sent.
+  const keys = Object.keys(provided)
+  if (keys.length === 1 && keys[0] === 'font') {
+    return NextResponse.json({ error: 'Font preference is not available yet' }, { status: 503 })
+  }
+  if (keys.length === 1 && keys[0] === 'sidebar_sticky') {
+    return NextResponse.json({ error: 'Sticky sidebar preference is not available yet' }, { status: 503 })
+  }
+  return NextResponse.json({ error: lastError || 'Unable to save preferences' }, { status: 500 })
 }

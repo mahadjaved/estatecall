@@ -3,14 +3,19 @@
 /**
  * Dashboard navigation.
  *
- * Built on the shadcn Sidebar primitives in `@/components/ui/sidebar`. Three
- * things are preserved deliberately from the previous hand-rolled version:
+ * Built on the shadcn Sidebar primitives in `@/components/ui/sidebar`. Things
+ * preserved deliberately from the previous hand-rolled version:
  *
- *  - the panel floats (inset margin, rounded, bordered, soft shadow),
+ *  - the panel floats by default (inset margin, rounded, bordered, soft
+ *    shadow), but Settings → Experimental's "Sticky sidebar" toggle switches
+ *    it to a normal full-height sidebar stuck to the viewport edge,
  *  - the scroll fades at the top and bottom of the link list,
- *  - the collapse control stays in the header next to the brand, and collapsed
- *    state still round-trips through `estatecall_sidebar_collapsed` +
+ *  - collapsed state round-trips through `estatecall_sidebar_collapsed` +
  *    `estatecall:sidebar-preference` so the header and content column follow.
+ *
+ * The collapse control now lives inside the sidebar as a shadcn menu button at
+ * the top of the nav (a `SidebarTrigger`), rather than next to the brand in the
+ * header.
  *
  * The group headings changed: they were uppercase, letter-spaced, and each one
  * was a button that collapsed its own section. Three collapsible groups inside
@@ -34,6 +39,7 @@ import {
   Globe,
   Eye,
   PanelLeftClose,
+  PanelLeftOpen,
   Code,
   MessageSquare,
   ScrollText,
@@ -52,10 +58,10 @@ import { cn } from '@/lib/utils'
 import { useBusinessAccess } from '@/hooks/use-business-access'
 import { useWebsiteEnabled } from '@/hooks/use-website-enabled'
 import { useUnreadNotifications } from '@/hooks/use-unread-notifications'
+import { useSidebarSticky } from '@/hooks/use-sidebar-sticky'
 import type { PermissionKey } from '@/lib/permissions'
 import { saveDashboardPreference } from '@/components/dashboard-preferences-sync'
 import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
   DropdownMenu,
@@ -77,6 +83,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
+  SidebarTrigger,
   useSidebar,
 } from '@/components/ui/sidebar'
 
@@ -183,8 +190,11 @@ function SidebarBody({ user }: DashboardSidebarProps) {
   const { resolvedTheme, setTheme } = useTheme()
   const unreadCount = useUnreadNotifications()
   const [brandName, setBrandName] = useState('')
-  const { state, isMobile, setOpen, setOpenMobile } = useSidebar()
+  const { state, isMobile, setOpenMobile } = useSidebar()
   const collapsed = state === 'collapsed'
+  // Experimental "Sticky sidebar" — see Settings → Experimental. When on, the
+  // panel renders flush and full-height instead of as a floating card.
+  const sticky = useSidebarSticky()
 
   const fetchBusinessData = useCallback(async () => {
     try {
@@ -307,49 +317,46 @@ function SidebarBody({ user }: DashboardSidebarProps) {
         <Menu className="size-6" />
       </Button>
 
-      <Sidebar>
+      <Sidebar variant={sticky ? 'sidebar' : 'floating'}>
         <SidebarHeader>
           {collapsed && !isMobile ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => setOpen(true)}
-                  className="size-10 cursor-col-resize rounded-xl bg-primary text-primary-foreground hover:bg-primary/90"
-                  aria-label="Expand sidebar"
-                >
-                  <Bot className="size-5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="right">Expand sidebar</TooltipContent>
-            </Tooltip>
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary shadow-soft">
+              <Bot className="size-5 text-primary-foreground" />
+            </div>
           ) : (
-            <div className="flex w-full items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary shadow-soft">
-                  <Bot className="size-5 text-primary-foreground" />
-                </div>
-                <span className="truncate text-base font-bold tracking-tight text-foreground">
-                  {displayName}
-                </span>
+            <div className="flex w-full items-center gap-2.5">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary shadow-soft">
+                <Bot className="size-5 text-primary-foreground" />
               </div>
-              {/* Collapse control stays here, beside the brand. */}
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => (isMobile ? setOpenMobile(false) : setOpen(false))}
-                className="size-9 shrink-0 rounded-xl"
-                aria-label={isMobile ? 'Close navigation' : 'Collapse sidebar'}
-              >
-                <PanelLeftClose className="size-4" />
-              </Button>
+              <span className="truncate text-base font-bold tracking-tight text-foreground">
+                {displayName}
+              </span>
             </div>
           )}
         </SidebarHeader>
 
         <SidebarContent className={collapsed ? 'px-2 py-3' : 'px-3 py-3'}>
           <div className="space-y-4">
+            {/* Collapse / expand control — a shadcn sidebar menu button at the
+                top of the nav (replacing the old header button next to the
+                brand). `SidebarTrigger` toggles the panel; it also closes the
+                mobile Sheet. */}
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  tooltip={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                  className="gap-2.5"
+                >
+                  <SidebarTrigger aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
+                    {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+                    <span className="flex-1 truncate text-left group-data-[state=collapsed]/sidebar:hidden">
+                      Collapse
+                    </span>
+                  </SidebarTrigger>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
             {sections.map((section) => (
               <SidebarGroup key={section.label}>
                 <SidebarGroupLabel>{section.label}</SidebarGroupLabel>

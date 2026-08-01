@@ -95,6 +95,17 @@ export function DashboardPreferencesSync() {
             })
           )
         }
+
+        if (typeof preferences.sidebar_sticky === 'boolean') {
+          try {
+            localStorage.setItem('estatecall_sidebar_sticky', String(preferences.sidebar_sticky))
+          } catch {}
+          window.dispatchEvent(
+            new CustomEvent('estatecall:sidebar-sticky-preference', {
+              detail: preferences.sidebar_sticky,
+            })
+          )
+        }
       })
       .catch(() => {})
     return () => {
