@@ -99,13 +99,19 @@ export async function PATCH(request: Request) {
 
   // Same pre-migration tolerance as GET: drop `font` and retry so the rest of
   // the preferences still save on an instance without the column.
-  if (error && update.font !== undefined) {
+  //
+  // This must retry on *any* failure, not just when the caller sent a font.
+  // The first attempt names `font` in its `.select()`, so on an instance
+  // without the column even a theme-only PATCH fails — gating the retry on
+  // `update.font !== undefined` meant those writes 500'd and the theme was
+  // silently never persisted.
+  if (error) {
     const { font: _font, ...withoutFont } = update
-    if (Object.keys(withoutFont).length > 2) {
-      ;({ data, error } = await write(withoutFont, SELECT_WITHOUT_FONT))
-    } else {
+    const fontOnly = Object.keys(withoutFont).length <= 2
+    if (fontOnly) {
       return NextResponse.json({ error: 'Font preference is not available yet' }, { status: 503 })
     }
+    ;({ data, error } = await write(withoutFont, SELECT_WITHOUT_FONT))
   }
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })

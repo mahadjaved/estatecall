@@ -18,9 +18,12 @@ import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Label } from '@/components/ui/label'
+import { Separator } from '@/components/ui/separator'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { DataTable, type BulkAction } from '@/components/ui/data-table'
 import { CustomFieldsDialog } from './custom-fields-dialog'
-import { createColumns, LEAD_STATUSES, type Lead } from './columns'
+import { EditableCell } from './editable-cell'
+import { createColumns, LEAD_STATUSES, type Lead, type CustomField } from './columns'
 
 const leadSchema = z.object({
   name: z.string().min(1, 'Name is required'),
@@ -70,6 +73,9 @@ export default function LeadsPage() {
   const [appointments, setAppointments] = useState<Record<string, Appointment[]>>({})
   const [chatLogs, setChatLogs] = useState<Record<string, ChatLog[]>>({})
   const [customFieldsOpen, setCustomFieldsOpen] = useState(false)
+  const [customFields, setCustomFields] = useState<CustomField[]>([])
+  // Keyed `${leadId}:${fieldId}` so a lookup is O(1) from a table cell.
+  const [customValues, setCustomValues] = useState<Record<string, string | null>>({})
   const [transcriptOpen, setTranscriptOpen] = useState(false)
   const [transcriptContent, setTranscriptContent] = useState<string>('')
 
@@ -116,6 +122,74 @@ export default function LeadsPage() {
   useEffect(() => {
     fetchLeads()
   }, [fetchLeads])
+
+  /** The field catalogue drives one editable table column each. */
+  const fetchCustomFields = useCallback(async () => {
+    try {
+      const response = await fetch('/api/crm/custom-fields', { cache: 'no-store' })
+      if (!response.ok) return
+      const json = await response.json()
+      setCustomFields((json.fields || []) as CustomField[])
+    } catch {
+      // Non-fatal: the table still renders its built-in columns.
+    }
+  }, [])
+
+  useEffect(() => {
+    void fetchCustomFields()
+  }, [fetchCustomFields])
+
+  // Values are fetched for the loaded page of leads in one request rather than
+  // per row.
+  useEffect(() => {
+    if (leads.length === 0 || customFields.length === 0) return
+    let active = true
+    const ids = leads.map((lead) => lead.id).join(',')
+    fetch(`/api/crm/lead-custom-values?lead_ids=${encodeURIComponent(ids)}`, { cache: 'no-store' })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((json) => {
+        if (!active || !json) return
+        const next: Record<string, string | null> = {}
+        for (const row of json.values || []) {
+          next[`${row.lead_id}:${row.field_id}`] = row.value
+        }
+        setCustomValues(next)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [leads, customFields.length])
+
+  const saveCustomValue = useCallback(
+    async (lead: Lead, field: CustomField, value: string | null) => {
+      const key = `${lead.id}:${field.id}`
+      const previous = customValues[key] ?? null
+      setCustomValues((current) => ({ ...current, [key]: value }))
+      try {
+        const response = await fetch('/api/crm/lead-custom-values', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ lead_id: lead.id, field_id: field.id, value }),
+        })
+        if (!response.ok) {
+          const json = await response.json().catch(() => ({}))
+          addToast({
+            title: json.error || 'Could not save that value',
+            type: 'error',
+            variant: 'compact',
+          })
+          setCustomValues((current) => ({ ...current, [key]: previous }))
+          return false
+        }
+        return true
+      } catch {
+        setCustomValues((current) => ({ ...current, [key]: previous }))
+        return false
+      }
+    },
+    [customValues]
+  )
 
   const fetchExpandedData = useCallback(async (lead: Lead) => {
     const supabase = createClient()
@@ -282,6 +356,27 @@ export default function LeadsPage() {
     ]
   }, [canEdit, bulkUpdateStatus, bulkDelete])
 
+  /** Persist the internal note. No-ops when nothing actually changed. */
+  const saveNotes = useCallback(
+    async (lead: Lead, raw: string) => {
+      if (!canEdit) return
+      const next = raw.trim() === '' ? null : raw
+      if ((lead.notes ?? null) === next) return
+
+      const supabase = createClient()
+      const { error } = await supabase.from('leads').update({ notes: next }).eq('id', lead.id)
+      if (error) {
+        addToast({ title: error.message, type: 'error', variant: 'compact' })
+        return
+      }
+      setLeads((current) =>
+        current.map((item) => (item.id === lead.id ? { ...item, notes: next } : item))
+      )
+      addToast({ title: 'Notes saved', type: 'success', variant: 'compact' })
+    },
+    [canEdit]
+  )
+
   const columns = useMemo(
     () =>
       createColumns({
@@ -289,89 +384,179 @@ export default function LeadsPage() {
         onStatusChange: updateStatus,
         onDelete: deleteClient,
         onViewDetails: toggleExpand,
+        customFields,
+        customValues,
+        onCustomValueChange: saveCustomValue,
       }),
-    [canEdit, updateStatus, deleteClient, toggleExpand]
+    [canEdit, updateStatus, deleteClient, toggleExpand, customFields, customValues, saveCustomValue]
   )
 
+  /**
+   * Expanded row.
+   *
+   * Rebuilt on shadcn Tabs so the three concerns (details, activity, chat) each
+   * get room instead of being crammed into one two-column slab. Notes were
+   * captured by the Add Client form but never displayed anywhere — they are
+   * now the first thing in Details, and editable in place.
+   */
   const renderSubRow = useCallback(
     (lead: Lead) => (
-      <div className="grid grid-cols-1 gap-6 p-6 md:grid-cols-2">
-        <div className="space-y-3">
-          <h4 className="flex items-center gap-2 text-sm font-medium">
-            <Calendar className="size-4 text-muted-foreground" /> Scheduled activity
-          </h4>
-          <div className="space-y-2">
+      <Tabs defaultValue="details" className="p-6">
+        <TabsList>
+          <TabsTrigger value="details">Details</TabsTrigger>
+          <TabsTrigger value="activity">
+            Viewings
             {appointments[lead.id]?.length ? (
-              appointments[lead.id].map((appointment) => (
-                <div
-                  key={appointment.id}
-                  className="flex items-center justify-between rounded-md border bg-background p-3"
-                >
-                  <div className="text-sm">
-                    <p className="font-medium">{appointment.date}</p>
-                    <p className="text-muted-foreground">{appointment.time}</p>
-                  </div>
-                  <Badge variant="outline">{appointment.status}</Badge>
-                </div>
-              ))
-            ) : (
-              <p className="text-sm text-muted-foreground">No upcoming viewings.</p>
-            )}
-          </div>
-        </div>
-
-        <div className="space-y-3">
-          <h4 className="flex items-center gap-2 text-sm font-medium">
-            <MessageCircle className="size-4 text-muted-foreground" /> Interaction history
-          </h4>
-          <div className="space-y-2">
+              <Badge variant="secondary" className="ml-2">{appointments[lead.id].length}</Badge>
+            ) : null}
+          </TabsTrigger>
+          <TabsTrigger value="chats">
+            Chats
             {chatLogs[lead.id]?.length ? (
-              chatLogs[lead.id].map((log) => (
-                <div
-                  key={log.id}
-                  className="flex items-center justify-between rounded-md border bg-background p-3"
-                >
-                  <div className="text-sm">
-                    <p className="font-medium">{log.message_count} messages</p>
-                    <p className="text-muted-foreground">
-                      {format(new Date(log.created_at), 'MMM d, yyyy')}
-                    </p>
-                  </div>
-                  <Button
-                    variant="link"
-                    size="sm"
-                    onClick={() => openTranscript(log.transcript || '')}
-                    className="h-auto p-0"
-                  >
-                    View transcript
-                  </Button>
-                </div>
-              ))
-            ) : (
-              <p className="text-sm text-muted-foreground">No recorded chat sessions.</p>
-            )}
-          </div>
+              <Badge variant="secondary" className="ml-2">{chatLogs[lead.id].length}</Badge>
+            ) : null}
+          </TabsTrigger>
+        </TabsList>
 
-          <div className="space-y-2 border-t pt-4">
-            <Label>Assignment</Label>
-            <OperationalAssignmentSelect
-              type="client"
-              permission="clients"
-              recordId={lead.id}
-              value={lead.assigned_to}
-              onAssigned={(assigned_to) =>
-                setLeads((current) =>
-                  current.map((item) =>
-                    item.id === lead.id ? { ...item, assigned_to } : item
-                  )
-                )
-              }
-            />
+        <TabsContent value="details" className="mt-4">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor={`notes-${lead.id}`}>Internal notes</Label>
+              <Textarea
+                id={`notes-${lead.id}`}
+                defaultValue={lead.notes ?? ''}
+                disabled={!canEdit}
+                placeholder={canEdit ? 'Add context about this client…' : 'No notes.'}
+                className="min-h-[120px] bg-background"
+                // Saved on blur rather than per keystroke: one write when the
+                // user is done, and no debounce timer to leak.
+                onBlur={(event) => void saveNotes(lead, event.target.value)}
+              />
+              <p className="text-sm text-muted-foreground">
+                {canEdit ? 'Saved automatically when you click away.' : 'Read only.'}
+              </p>
+            </div>
+
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label>Assignment</Label>
+                <OperationalAssignmentSelect
+                  type="client"
+                  permission="clients"
+                  recordId={lead.id}
+                  value={lead.assigned_to}
+                  onAssigned={(assigned_to) =>
+                    setLeads((current) =>
+                      current.map((item) =>
+                        item.id === lead.id ? { ...item, assigned_to } : item
+                      )
+                    )
+                  }
+                />
+              </div>
+
+              <Separator />
+
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+                <div>
+                  <dt className="text-muted-foreground">Source</dt>
+                  <dd className="mt-0.5 font-medium">
+                    {lead.source
+                      ? lead.source.charAt(0).toUpperCase() + lead.source.slice(1)
+                      : '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Added</dt>
+                  <dd className="mt-0.5 font-medium">
+                    {format(new Date(lead.created_at), 'MMM d, yyyy')}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Email</dt>
+                  <dd className="mt-0.5 truncate font-medium">{lead.email || '—'}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Phone</dt>
+                  <dd className="mt-0.5 font-medium">{lead.phone || '—'}</dd>
+                </div>
+              </dl>
+
+              {customFields.length > 0 && (
+                <>
+                  <Separator />
+                  <div className="space-y-2">
+                    <Label>Custom fields</Label>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {customFields.map((field) => (
+                        <div key={field.id} className="space-y-1">
+                          <span className="text-sm text-muted-foreground">{field.name}</span>
+                          <EditableCell
+                            value={customValues[`${lead.id}:${field.id}`] ?? null}
+                            type={field.field_type}
+                            options={field.options}
+                            disabled={!canEdit}
+                            onCommit={(next) => saveCustomValue(lead, field, next)}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
-        </div>
-      </div>
+        </TabsContent>
+
+        <TabsContent value="activity" className="mt-4 space-y-2">
+          {appointments[lead.id]?.length ? (
+            appointments[lead.id].map((appointment) => (
+              <div
+                key={appointment.id}
+                className="flex items-center justify-between rounded-md border bg-background p-3"
+              >
+                <div className="text-sm">
+                  <p className="font-medium">{appointment.date}</p>
+                  <p className="text-muted-foreground">{appointment.time}</p>
+                </div>
+                <Badge variant="outline">{appointment.status}</Badge>
+              </div>
+            ))
+          ) : (
+            <p className="text-sm text-muted-foreground">No upcoming viewings.</p>
+          )}
+        </TabsContent>
+
+        <TabsContent value="chats" className="mt-4 space-y-2">
+          {chatLogs[lead.id]?.length ? (
+            chatLogs[lead.id].map((log) => (
+              <div
+                key={log.id}
+                className="flex items-center justify-between rounded-md border bg-background p-3"
+              >
+                <div className="text-sm">
+                  <p className="font-medium">{log.message_count} messages</p>
+                  <p className="text-muted-foreground">
+                    {format(new Date(log.created_at), 'MMM d, yyyy')}
+                  </p>
+                </div>
+                <Button
+                  variant="link"
+                  size="sm"
+                  onClick={() => openTranscript(log.transcript || '')}
+                  className="h-auto p-0"
+                >
+                  View transcript
+                </Button>
+              </div>
+            ))
+          ) : (
+            <p className="text-sm text-muted-foreground">No recorded chat sessions.</p>
+          )}
+        </TabsContent>
+      </Tabs>
     ),
-    [appointments, chatLogs]
+    [appointments, chatLogs, canEdit, customFields, customValues, saveCustomValue, saveNotes]
   )
 
   return (
@@ -424,7 +609,11 @@ export default function LeadsPage() {
 
       <CustomFieldsDialog
         open={customFieldsOpen}
-        onOpenChange={setCustomFieldsOpen}
+        onOpenChange={(next) => {
+          setCustomFieldsOpen(next)
+          // Adding or removing a field changes the table's columns.
+          if (!next) void fetchCustomFields()
+        }}
         canEdit={canEdit}
       />
 

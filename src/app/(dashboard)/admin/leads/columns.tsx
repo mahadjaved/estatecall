@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { selectColumn, SortableHeader, titleCase } from '@/components/ui/data-table-columns'
+import { EditableCell, type EditableFieldType } from './editable-cell'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -42,6 +43,13 @@ export interface Lead {
   notes: string | null
   assigned_to?: string | null
   created_at: string
+}
+
+export interface CustomField {
+  id: string
+  name: string
+  field_type: EditableFieldType
+  options: string[]
 }
 
 /** Selectable lead statuses, excluding the "all" filter pseudo-status. */
@@ -75,6 +83,11 @@ export interface ColumnActions {
   onStatusChange: (lead: Lead, status: string) => void
   onDelete: (lead: Lead) => void
   onViewDetails: (lead: Lead) => void
+  /** Field catalogue — one editable column is appended per entry. */
+  customFields?: CustomField[]
+  /** `${leadId}:${fieldId}` → stored value. */
+  customValues?: Record<string, string | null>
+  onCustomValueChange?: (lead: Lead, field: CustomField, value: string | null) => Promise<boolean>
 }
 
 export function createColumns({
@@ -82,6 +95,9 @@ export function createColumns({
   onStatusChange,
   onDelete,
   onViewDetails,
+  customFields = [],
+  customValues = {},
+  onCustomValueChange,
 }: ColumnActions): ColumnDef<Lead>[] {
   return [
     selectColumn<Lead>((lead) => lead.name),
@@ -152,6 +168,25 @@ export function createColumns({
         </span>
       ),
     },
+    // One column per custom field. Ids are prefixed so a field named e.g.
+    // "status" cannot collide with a built-in column id.
+    ...customFields.map<ColumnDef<Lead>>((field) => ({
+      id: `cf_${field.id}`,
+      accessorFn: (row) => customValues[`${row.id}:${field.id}`] ?? '',
+      header: field.name,
+      enableSorting: true,
+      cell: ({ row }) => (
+        <EditableCell
+          value={customValues[`${row.original.id}:${field.id}`] ?? null}
+          type={field.field_type}
+          options={field.options}
+          disabled={!canEdit || !onCustomValueChange}
+          onCommit={async (next) =>
+            onCustomValueChange ? onCustomValueChange(row.original, field, next) : false
+          }
+        />
+      ),
+    })),
     {
       id: 'actions',
       enableHiding: false,
