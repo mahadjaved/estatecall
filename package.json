@@ -32,6 +32,7 @@
     "@radix-ui/react-tooltip": "^1.2.16",
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.49.4",
+    "@tanstack/react-table": "^8.21.3",
     "@xyflow/react": "^12.11.2",
     "cheerio": "^1.0.0",
     "class-variance-authority": "^0.7.1",
