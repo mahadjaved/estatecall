@@ -256,8 +256,16 @@ export default function WidgetPage() {
     fetchData()
   }, [fetchData])
 
+  // The embed snippets iframe this URL, so it stays the plain full-bleed
+  // page — the host page supplies the launcher and the panel frame.
   const widgetUrl = business
     ? `${widgetOrigin}/chat`
+    : ''
+
+  // The admin preview opens a real tab, so it asks for the floating variant
+  // to show the launcher-and-panel a visitor would actually get.
+  const previewUrl = business
+    ? `${widgetOrigin}/chat?mode=floating`
     : ''
 
   const currentCode = business
@@ -563,7 +571,7 @@ export default function WidgetPage() {
             </div>
           </div>
           <a
-            href={widgetUrl}
+            href={previewUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12px] font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"

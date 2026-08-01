@@ -5,38 +5,35 @@
  * switched off.
  *
  * With the builder on, the widget inherits the site template's design language
- * (Atelier serifs, Noir/Pulse dark chrome, the admin's brand colours) so it
- * feels native to that site. With the builder off there is no template to
- * inherit from, and the previous behaviour was to fall back to Atelier anyway
- * — dropping a serif, sand-coloured panel onto whatever site the realtor
- * actually runs.
+ * (Atelier serifs, Noir/Pulse dark chrome, the admin's brand colours). With it
+ * off there is no template to inherit from, so this variant uses the stock
+ * shadcn layout instead: a Card frame, plain title and subtitle, unstyled
+ * assistant text, and a bubble only on the visitor's own messages.
  *
- * This variant uses the app's own shadcn components instead: neutral surfaces,
- * standard radii, and the same Button / Input / Avatar / ScrollArea primitives
- * as the dashboard. All conversational logic (email gate, booking
- * confirmation, message send) is identical to the themed widget — only the
- * chrome differs.
+ * Deliberately close to shadcn's own chat example — no avatars per row, no
+ * gradient header, no coloured status line. Customisation belongs in the
+ * widget settings page, not baked in here.
+ *
+ * All conversational logic (email gate, booking confirmation, message send)
+ * is identical to the themed widget; only the chrome differs.
  */
 
 import { useState, useEffect, useRef } from 'react'
 import { useChat } from '@/hooks/useChat'
 import {
-  Send,
-  X,
+  ArrowUp,
   Calendar,
-  Loader2,
   CheckCircle2,
+  Loader2,
   MessageCircle,
-  Bot,
-  User,
+  RotateCcw,
+  X,
 } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Card, CardContent } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 
 /** Strips the markdown the model sometimes emits; plain text renders better. */
@@ -69,6 +66,7 @@ interface Props {
   businessName: string
   businessSlug: string
   defaultOpen?: boolean
+  /** Fills the viewport instead of floating in the corner. */
   fullPage?: boolean
   agentId?: string | null
   contextListingId?: string | null
@@ -99,17 +97,15 @@ function EmailGate({
   }
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
-      <span className="flex size-11 items-center justify-center rounded-full bg-primary/10">
-        <MessageCircle className="size-5 text-primary" />
-      </span>
+    <div className="flex flex-1 flex-col justify-center gap-4 p-6">
       <div className="space-y-1.5">
-        <h3 className="text-lg font-semibold">Start a conversation</h3>
-        <p className="mx-auto max-w-[260px] text-sm text-muted-foreground">
-          Leave your email and our assistant will help you right away.
+        <p className="text-sm font-medium">Before we start</p>
+        <p className="text-sm text-muted-foreground">
+          Leave your email and {businessName} will follow up on anything we
+          can&apos;t answer here.
         </p>
       </div>
-      <div className="w-full max-w-[280px] space-y-2">
+      <div className="space-y-2">
         <Input
           type="email"
           placeholder="you@example.com"
@@ -122,12 +118,11 @@ function EmailGate({
           aria-label="Email address"
           aria-invalid={Boolean(error)}
         />
-        {error && <p className="text-left text-sm text-destructive">{error}</p>}
+        {error && <p className="text-sm text-destructive">{error}</p>}
         <Button onClick={handleSubmit} className="w-full">
           Continue
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">{businessName} · available 24/7</p>
     </div>
   )
 }
@@ -158,37 +153,47 @@ function BookingForm({
     ['Name', data.lead_name],
     ['Email', data.lead_email],
     ['Phone', data.lead_phone],
-    ['Date', date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })],
+    [
+      'Date',
+      date.toLocaleDateString('en-US', {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+    ],
     ['Time', date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })],
   ]
 
   return (
-    <Card className="max-w-[90%]">
-      <CardContent className="space-y-3 p-3">
-        <div className="flex items-center gap-2">
-          <Calendar className="size-4 text-primary" />
-          <span className="text-sm font-medium">Confirm your booking</span>
-        </div>
-        <Separator />
-        <dl className="space-y-1.5">
-          {rows.map(([label, value]) => (
-            <div key={label} className="flex justify-between gap-3 text-sm">
-              <dt className="text-muted-foreground">{label}</dt>
-              <dd className="truncate font-medium">{value}</dd>
-            </div>
-          ))}
-        </dl>
-        <div className="flex gap-2">
-          <Button size="sm" onClick={onConfirm} disabled={isSubmitting} className="flex-1 gap-1.5">
-            {isSubmitting ? <Loader2 className="size-3.5 animate-spin" /> : <CheckCircle2 className="size-3.5" />}
-            Confirm
-          </Button>
-          <Button size="sm" variant="outline" onClick={onCancel} disabled={isSubmitting}>
-            Cancel
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+    <div className="rounded-lg border p-3">
+      <div className="flex items-center gap-2">
+        <Calendar className="size-4 text-muted-foreground" />
+        <span className="text-sm font-medium">Confirm your booking</span>
+      </div>
+      <Separator className="my-3" />
+      <dl className="space-y-1.5">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex justify-between gap-3 text-sm">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="truncate">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="mt-3 flex gap-2">
+        <Button size="sm" onClick={onConfirm} disabled={isSubmitting} className="flex-1 gap-1.5">
+          {isSubmitting ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <CheckCircle2 className="size-3.5" />
+          )}
+          Confirm
+        </Button>
+        <Button size="sm" variant="outline" onClick={onCancel} disabled={isSubmitting}>
+          Cancel
+        </Button>
+      </div>
+    </div>
   )
 }
 
@@ -205,14 +210,16 @@ export default function ChatWidgetNeutral({
   contextListingId = null,
 }: Props) {
   const [open, setOpen] = useState(fullPage || defaultOpen)
-  const [visitorEmail, setVisitorEmail] = useState<string | null>(() => getStoredEmail(businessSlug))
-  const [showEmailGate, setShowEmailGate] = useState(false)
-  const { messages, isLoading, error, sendMessage, bookingData, clearBookingData } = useChat(
-    businessName,
-    businessSlug,
-    visitorEmail || undefined,
-    { channel: fullPage ? 'widget' : 'website', agentId, contextListingId }
+  const [visitorEmail, setVisitorEmail] = useState<string | null>(() =>
+    getStoredEmail(businessSlug)
   )
+  const [showEmailGate, setShowEmailGate] = useState(false)
+  const { messages, isLoading, error, sendMessage, bookingData, clearBookingData, clearMessages } =
+    useChat(businessName, businessSlug, visitorEmail || undefined, {
+      channel: fullPage ? 'widget' : 'website',
+      agentId,
+      contextListingId,
+    })
   const [input, setInput] = useState('')
   const [bookingSuccess, setBookingSuccess] = useState(false)
   const [bookingSubmitting, setBookingSubmitting] = useState(false)
@@ -226,19 +233,19 @@ export default function ChatWidgetNeutral({
   useEffect(() => setBookingError(''), [messages])
 
   useEffect(() => {
-    if (open && !visitorEmail && !fullPage) setShowEmailGate(true)
-  }, [open, visitorEmail, fullPage])
+    if (open && !visitorEmail) setShowEmailGate(true)
+  }, [open, visitorEmail])
 
   // Any page can open the concierge programmatically, e.g. a
   // "Schedule a viewing" button on a property page.
   useEffect(() => {
     const onOpen = () => {
-      if (!visitorEmail && !fullPage) setShowEmailGate(true)
+      if (!visitorEmail) setShowEmailGate(true)
       setOpen(true)
     }
     window.addEventListener('estatecall:open-chat', onOpen)
     return () => window.removeEventListener('estatecall:open-chat', onOpen)
-  }, [visitorEmail, fullPage])
+  }, [visitorEmail])
 
   function handleEmailSubmit(email: string) {
     storeEmail(businessSlug, email)
@@ -277,33 +284,42 @@ export default function ChatWidgetNeutral({
     setBookingSubmitting(false)
   }
 
-  const showChat = Boolean(visitorEmail) || fullPage
+  const showChat = Boolean(visitorEmail)
 
   const panel = (
     <div className="flex h-full flex-col overflow-hidden bg-background">
-      {/* Header */}
-      <div className="flex items-center gap-3 border-b px-4 py-3">
-        <Avatar className="size-8">
-          <AvatarFallback className="bg-primary/10 text-primary">
-            <Bot className="size-4" />
-          </AvatarFallback>
-        </Avatar>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold">{businessName}</p>
-          <p className="text-xs text-muted-foreground">AI assistant · replies instantly</p>
+      {/* Header — plain title and subtitle, matching the stock example. */}
+      <div className="flex items-start justify-between gap-3 px-4 py-3">
+        <div className="min-w-0">
+          <p className="truncate font-semibold">{businessName}</p>
+          <p className="text-sm text-muted-foreground">How can I help you today?</p>
         </div>
-        {!fullPage && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-8 shrink-0"
-            onClick={() => setOpen(false)}
-            aria-label="Close chat"
-          >
-            <X className="size-4" />
-          </Button>
-        )}
+        <div className="flex shrink-0 items-center gap-1">
+          {showChat && messages.length > 0 && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8"
+              onClick={clearMessages}
+              aria-label="Start a new chat"
+            >
+              <RotateCcw className="size-4" />
+            </Button>
+          )}
+          {!fullPage && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8"
+              onClick={() => setOpen(false)}
+              aria-label="Close chat"
+            >
+              <X className="size-4" />
+            </Button>
+          )}
+        </div>
       </div>
+      <Separator />
 
       {showEmailGate && !showChat ? (
         <EmailGate onEmailSubmit={handleEmailSubmit} businessName={businessName} />
@@ -312,55 +328,36 @@ export default function ChatWidgetNeutral({
           <ScrollArea className="min-h-0 flex-1">
             <div className="space-y-4 p-4">
               {messages.length === 0 && (
-                <div className="flex flex-col items-center gap-2 py-10 text-center">
-                  <MessageCircle className="size-8 text-muted-foreground/50" />
-                  <p className="text-sm text-muted-foreground">
-                    Ask about listings, pricing, or book a viewing.
-                  </p>
-                </div>
+                <p className="py-8 text-center text-sm text-muted-foreground">
+                  Ask about listings, pricing, or book a viewing.
+                </p>
               )}
 
               {messages.map((message, index) => {
                 const isUser = message.role === 'user'
-                return (
-                  <div
-                    key={index}
-                    className={cn('flex items-start gap-2', isUser && 'flex-row-reverse')}
-                  >
-                    <Avatar className="size-7 shrink-0">
-                      <AvatarFallback
-                        className={cn(
-                          'text-xs',
-                          isUser ? 'bg-muted' : 'bg-primary/10 text-primary'
-                        )}
-                      >
-                        {isUser ? <User className="size-3.5" /> : <Bot className="size-3.5" />}
-                      </AvatarFallback>
-                    </Avatar>
-                    <div
-                      className={cn(
-                        'max-w-[78%] whitespace-pre-wrap break-words rounded-lg px-3 py-2 text-sm leading-relaxed',
-                        isUser
-                          ? 'rounded-br-sm bg-primary text-primary-foreground'
-                          : 'rounded-bl-sm border bg-muted'
-                      )}
-                    >
+                // Assistant replies render as plain text and the visitor's own
+                // messages get a bubble — the stock treatment. A bubble on both
+                // sides makes a long AI answer read as a wall of colour.
+                return isUser ? (
+                  <div key={index} className="flex justify-end">
+                    <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg bg-muted px-3 py-2 text-sm leading-relaxed">
                       {formatMessage(message.parts)}
                     </div>
                   </div>
+                ) : (
+                  <p
+                    key={index}
+                    className="whitespace-pre-wrap break-words text-sm leading-relaxed"
+                  >
+                    {formatMessage(message.parts)}
+                  </p>
                 )
               })}
 
               {isLoading && (
-                <div className="flex items-center gap-2">
-                  <Avatar className="size-7 shrink-0">
-                    <AvatarFallback className="bg-primary/10 text-primary">
-                      <Bot className="size-3.5" />
-                    </AvatarFallback>
-                  </Avatar>
-                  <div className="rounded-lg rounded-bl-sm border bg-muted px-3 py-2.5">
-                    <Loader2 className="size-4 animate-spin text-muted-foreground" />
-                  </div>
+                <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Loader2 className="size-4 animate-spin" />
+                  Thinking…
                 </div>
               )}
 
@@ -374,16 +371,14 @@ export default function ChatWidgetNeutral({
               )}
 
               {bookingSuccess && (
-                <div className="flex items-center gap-2 rounded-lg border bg-muted px-3 py-2 text-sm">
+                <p className="flex items-center gap-2 text-sm text-muted-foreground">
                   <CheckCircle2 className="size-4 text-[hsl(var(--success))]" />
                   Your viewing is confirmed. Check your email for details.
-                </div>
+                </p>
               )}
 
               {(bookingError || error) && (
-                <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                  {bookingError || error}
-                </p>
+                <p className="text-sm text-destructive">{bookingError || error}</p>
               )}
 
               <div ref={messagesEndRef} />
@@ -391,29 +386,32 @@ export default function ChatWidgetNeutral({
           </ScrollArea>
 
           {/* Composer */}
-          <div className="flex items-center gap-2 border-t p-3">
-            <Input
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault()
-                  handleSend()
-                }
-              }}
-              placeholder="Type a message…"
-              aria-label="Message"
-              disabled={isLoading}
-            />
-            <Button
-              size="icon"
-              onClick={handleSend}
-              disabled={!input.trim() || isLoading}
-              aria-label="Send message"
-              className="shrink-0"
-            >
-              <Send className="size-4" />
-            </Button>
+          <div className="p-3">
+            <div className="flex items-center gap-2 rounded-lg border p-1.5">
+              <Input
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault()
+                    handleSend()
+                  }
+                }}
+                placeholder="Type a message…"
+                aria-label="Message"
+                disabled={isLoading}
+                className="h-8 border-0 bg-transparent px-2 shadow-none focus-visible:ring-0"
+              />
+              <Button
+                size="icon"
+                onClick={handleSend}
+                disabled={!input.trim() || isLoading}
+                aria-label="Send message"
+                className="size-8 shrink-0 rounded-full"
+              >
+                <ArrowUp className="size-4" />
+              </Button>
+            </div>
           </div>
         </>
       )}
@@ -427,7 +425,7 @@ export default function ChatWidgetNeutral({
   return (
     <div className="fixed bottom-6 right-6 z-[2147483647]">
       {open ? (
-        <div className="h-[560px] w-[380px] max-w-[calc(100vw-3rem)] overflow-hidden rounded-xl border bg-background shadow-2xl">
+        <div className="h-[560px] w-[380px] max-w-[calc(100vw-3rem)] overflow-hidden rounded-xl border bg-background shadow-lg">
           {panel}
         </div>
       ) : (
