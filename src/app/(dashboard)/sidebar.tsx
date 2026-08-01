@@ -454,44 +454,50 @@ function SidebarBody({ user }: DashboardSidebarProps) {
                       const hasSub = !!link.subLinks && link.subLinks.length > 0
                       const expandedState = isExpanded(link.href, hasSub, link.subLinks)
 
-                      return (
-                        <SidebarMenuItem key={link.href}>
-                          <div className={cn('flex items-center gap-0.5', sticky && 'gap-0')}>
-                            <SidebarMenuButton
-                              asChild
-                              isActive={active}
-                              tooltip={link.label}
-                              className={cn('flex-1', hasSub ? 'pr-1' : '', sticky && 'h-8')}
+                      if (hasSub && !collapsed) {
+                        return (
+                          <SidebarMenuItem key={link.href}>
+                            <div
+                              className={cn(
+                                'group flex w-full items-center rounded-xl text-sm font-medium transition-colors',
+                                'overflow-hidden',
+                                active
+                                  ? 'bg-primary/10 text-primary'
+                                  : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                                sticky
+                                  ? active
+                                    ? 'bg-primary/10 text-primary'
+                                    : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
+                                  : '',
+                                sticky ? 'px-2.5 py-1.5 gap-1 text-[13px] rounded-lg' : 'px-3 py-2 gap-2',
+                                'focus-visible:ring-2 focus-visible:ring-ring'
+                              )}
                             >
                               <Link
                                 href={link.href}
                                 onClick={() => setOpenMobile(false)}
                                 aria-current={active ? 'page' : undefined}
+                                className="flex flex-1 items-center gap-3 min-w-0"
                               >
-                                <Icon />
-                                <span className="flex-1 truncate group-data-[state=collapsed]/sidebar:hidden">
-                                  {link.label}
-                                </span>
+                                <Icon className={cn(sticky ? 'size-3.5' : 'size-4', 'shrink-0')} />
+                                <span className="flex-1 truncate">{link.label}</span>
                                 {link.badge !== undefined && link.badge > 0 && (
-                                  <SidebarMenuBadge>
-                                    {link.badge > 99 ? '99+' : link.badge}
-                                  </SidebarMenuBadge>
+                                  <SidebarMenuBadge>{link.badge > 99 ? '99+' : link.badge}</SidebarMenuBadge>
                                 )}
                               </Link>
-                            </SidebarMenuButton>
-                            {hasSub && !collapsed ? (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className={cn(
-                                  'size-6 shrink-0 rounded-md group-data-[state=collapsed]/sidebar:hidden',
-                                  sticky && 'size-5'
-                                )}
+                              <button
+                                type="button"
                                 onClick={(e) => {
                                   e.preventDefault()
                                   toggleExpanded(link.href)
                                 }}
                                 aria-label={`Toggle ${link.label} sub menu`}
+                                className={cn(
+                                  'flex size-6 shrink-0 items-center justify-center rounded-md transition-colors',
+                                  'hover:bg-transparent focus-visible:outline-none',
+                                  'text-muted-foreground/60 hover:text-foreground',
+                                  sticky && 'size-5'
+                                )}
                               >
                                 <ChevronRight
                                   className={cn(
@@ -500,33 +506,58 @@ function SidebarBody({ user }: DashboardSidebarProps) {
                                     sticky && 'size-3'
                                   )}
                                 />
-                              </Button>
-                            ) : null}
-                          </div>
-                          {hasSub && expandedState && !collapsed ? (
-                            <div className={cn('mt-1 space-y-1 border-l pl-2', sticky ? 'ml-3.5 border-sidebar-border' : 'ml-3.5 border-border')}>
-                              {link.subLinks!.map((sub) => {
-                                const SubIcon = sub.icon
-                                const subActive = isSubActive(sub.href)
-                                return (
-                                  <SidebarMenuButton
-                                    key={sub.href}
-                                    asChild
-                                    isActive={subActive}
-                                    className={cn(
-                                      'h-7 px-2 text-[13px] gap-2 rounded-md',
-                                      sticky && 'h-6 text-[12px] px-2'
-                                    )}
-                                  >
-                                    <Link href={sub.href} onClick={() => setOpenMobile(false)}>
-                                      {SubIcon ? <SubIcon className="size-3.5" /> : <span className="size-3.5" />}
-                                      <span className="truncate">{sub.label}</span>
-                                    </Link>
-                                  </SidebarMenuButton>
-                                )
-                              })}
+                              </button>
                             </div>
-                          ) : null}
+                            {expandedState ? (
+                              <div className={cn('mt-1 space-y-1 border-l pl-2', sticky ? 'ml-3.5 border-sidebar-border' : 'ml-3.5 border-border')}>
+                                {link.subLinks!.map((sub) => {
+                                  const SubIcon = sub.icon
+                                  const subActive = isSubActive(sub.href)
+                                  return (
+                                    <SidebarMenuButton
+                                      key={sub.href}
+                                      asChild
+                                      isActive={subActive}
+                                      className={cn(
+                                        'h-7 px-2 text-[13px] gap-2 rounded-md',
+                                        sticky && 'h-6 text-[12px] px-2'
+                                      )}
+                                    >
+                                      <Link href={sub.href} onClick={() => setOpenMobile(false)}>
+                                        {SubIcon ? <SubIcon className="size-3.5" /> : <span className="size-3.5" />}
+                                        <span className="truncate">{sub.label}</span>
+                                      </Link>
+                                    </SidebarMenuButton>
+                                  )
+                                })}
+                              </div>
+                            ) : null}
+                          </SidebarMenuItem>
+                        )
+                      }
+
+                      return (
+                        <SidebarMenuItem key={link.href}>
+                          <SidebarMenuButton
+                            asChild
+                            isActive={active}
+                            tooltip={link.label}
+                            className={cn(sticky && 'h-8')}
+                          >
+                            <Link
+                              href={link.href}
+                              onClick={() => setOpenMobile(false)}
+                              aria-current={active ? 'page' : undefined}
+                            >
+                              <Icon />
+                              <span className="flex-1 truncate group-data-[state=collapsed]/sidebar:hidden">
+                                {link.label}
+                              </span>
+                              {link.badge !== undefined && link.badge > 0 && (
+                                <SidebarMenuBadge>{link.badge > 99 ? '99+' : link.badge}</SidebarMenuBadge>
+                              )}
+                            </Link>
+                          </SidebarMenuButton>
                         </SidebarMenuItem>
                       )
                     })}
