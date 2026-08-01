@@ -52,6 +52,7 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { Star, Trash2, X } from 'lucide-react'
+import { useTheme } from 'next-themes'
 
 import { useFlowEditor } from './flow-editor-state'
 import { NodeConfigForm } from './node-config-form'
@@ -90,7 +91,12 @@ function FlowTile({ data, selected }: NodeProps) {
   return (
     <div
       className={cn(
-        'rounded-xl border-2 bg-card px-3 py-2.5 shadow-sm transition-all',
+        // `meta.tint` carries both the border hue and a 10% background wash.
+        // A `bg-card` on the same element loses to it, so the tile was
+        // effectively transparent and the canvas grid showed through. The
+        // opaque base is painted by a child layer below instead; this element
+        // keeps only the tint + border.
+        'relative isolate rounded-xl border-2 px-3 py-2.5 shadow-sm transition-all',
         meta.tint,
         selected && 'ring-2 ring-primary ring-offset-2 ring-offset-background',
         d.hasError && 'border-destructive',
@@ -98,6 +104,14 @@ function FlowTile({ data, selected }: NodeProps) {
       )}
       style={{ width: NODE_WIDTH }}
     >
+      {/* Opaque underlay. Sits behind the tint so the node reads as a solid
+          card — white in light mode, near-black in dark — instead of letting
+          the dotted canvas background bleed through. */}
+      <span
+        aria-hidden
+        className="absolute inset-0 -z-10 rounded-[calc(0.75rem-2px)] bg-background"
+      />
+
       {/* Terminal nodes are never a source; the start of the graph is
           still a valid target so a loop back to it can be drawn. */}
       <Handle type="target" position={Position.Top} className="!h-2 !w-2 !bg-muted-foreground" />
@@ -153,6 +167,8 @@ function FlowTile({ data, selected }: NodeProps) {
 const nodeTypes = { flowTile: FlowTile }
 
 function CanvasInner({ tags }: { tags: TagOption[] }) {
+  const { resolvedTheme } = useTheme()
+  const isDark = resolvedTheme === 'dark'
   const {
     state,
     issues,
@@ -327,11 +343,35 @@ function CanvasInner({ tags }: { tags: TagOption[] }) {
         nodesConnectable={canEdit}
         fitView
         proOptions={{ hideAttribution: true }}
+        // React Flow ships its dark tokens under its own `.react-flow.dark`
+        // class, which the app's `.dark` on <html> does not satisfy — so the
+        // zoom controls kept their light defaults (white buttons, white
+        // glyphs) on a dark canvas. `colorMode` is what applies that class.
+        colorMode={isDark ? 'dark' : 'light'}
         className="bg-muted/20"
       >
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} />
-        <Controls showInteractive={false} />
-        <MiniMap pannable zoomable className="!bg-card" />
+        <Controls
+          showInteractive={false}
+          className={cn(
+            'overflow-hidden rounded-lg border shadow-sm',
+            '[&>button]:border-border [&>button]:bg-background [&>button]:text-foreground',
+            '[&>button:hover]:bg-muted'
+          )}
+        />
+        {/* Without `nodeColor` every tile paints in React Flow's default
+            fill, which on a card-coloured minimap is the same value as the
+            surface — so the preview looked empty. */}
+        <MiniMap
+          pannable
+          zoomable
+          className="!bg-card !border !border-border !rounded-lg overflow-hidden"
+          nodeColor={() => (isDark ? 'hsl(0 0% 45%)' : 'hsl(0 0% 72%)')}
+          nodeStrokeColor={() => (isDark ? 'hsl(0 0% 62%)' : 'hsl(0 0% 45%)')}
+          nodeStrokeWidth={2}
+          nodeBorderRadius={3}
+          maskColor={isDark ? 'hsl(0 0% 0% / 0.6)' : 'hsl(0 0% 0% / 0.12)'}
+        />
         {canEdit && (
           <Panel position="top-right">
             <AddNodeMenu onSelect={handleAdd} />

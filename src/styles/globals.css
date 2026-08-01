@@ -484,6 +484,15 @@
     );
   }
 
+  /* Sonner hardcodes a `font-family` on [data-sonner-toaster] (its own
+     ui-sans-serif stack), which wins over anything inherited and left toasts
+     rendering in the system font regardless of the typeface chosen in
+     Settings → Appearance. Point it back at --font-sans so it follows Inter /
+     Geist / System like the rest of the app. */
+  [data-sonner-toaster] {
+    font-family: var(--font-sans);
+  }
+
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }
