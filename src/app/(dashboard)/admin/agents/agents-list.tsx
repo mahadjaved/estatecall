@@ -23,6 +23,12 @@ import { addToast } from '@/lib/toast-store'
 import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
 import { getAccessibleBusiness } from '@/lib/business/access'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 
 const agentSchema = z.object({
   name: z.string().min(1, 'Agent name is required'),
@@ -381,168 +387,145 @@ export default function AgentsList() {
         </table>
       </div>
 
-      <AnimatePresence>
-        {dialogOpen && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 bg-black/50 z-40"
-              onClick={() => setDialogOpen(false)}
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{editingAgent ? 'Edit Agent' : 'Create Agent'}</DialogTitle>
+          </DialogHeader>
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+          {error && (
+            <div className="p-3 rounded-lg text-[12px] bg-red-50 text-red-700 border border-red-200">
+              {error}
+            </div>
+          )}
+          <div>
+            <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
+              Agent Name
+            </label>
+            <input {...register('name')} placeholder="e.g. Sarah - Luxury Specialist" className="input-field" />
+            {errors.name && <p className="text-[12px] text-red-500 mt-1">{errors.name.message}</p>}
+          </div>
+          <div>
+            <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
+              Description (optional)
+            </label>
+            <input {...register('description')} placeholder="Short tagline shown in selectors" className="input-field" />
+          </div>
+          <div>
+            <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
+              System Prompt
+            </label>
+            <textarea
+              {...register('system_prompt')}
+              placeholder="Instructions, tone, and speciality for this AI agent..."
+              rows={5}
+              className="input-field resize-none"
             />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="fixed inset-0 z-50 flex items-center justify-center p-4"
-            >
-              <div className="card-raised w-full max-w-lg p-6 max-h-[85vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-                <div className="flex items-center justify-between mb-5">
-                  <h2 className="text-[15px] font-semibold" style={{ color: 'var(--text-1)' }}>
-                    {editingAgent ? 'Edit Agent' : 'Create Agent'}
-                  </h2>
-                  <button onClick={() => setDialogOpen(false)} className="p-1 rounded-lg hover:bg-[var(--bg-raised)]">
-                    <X className="w-4 h-4" style={{ color: 'var(--text-3)' }} />
+          </div>
+
+          {/* Bot-specific Knowledge Section */}
+          <div>
+            <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
+              Bot-Specific Knowledge
+            </label>
+            <p className="text-[11px] mb-3" style={{ color: 'var(--text-3)' }}>
+              These documents are exclusive to this agent. All agents also have access to the Universal Knowledge from the Knowledge tab.
+            </p>
+
+            {/* Show existing agent-specific documents */}
+            {editingAgent && (editingAgent.knowledge_documents?.length ?? 0) > 0 && (
+              <div className="space-y-2 mb-4">
+                {editingAgent.knowledge_documents!.map((doc) => (
+                  <div 
+                    key={doc.id} 
+                    className="flex items-start gap-3 p-3 rounded-lg border"
+                    style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-raised)' }}
+                  >
+                    <FileText className="w-4 h-4 mt-0.5 shrink-0" style={{ color: 'var(--text-3)' }} />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[12px] font-medium truncate" style={{ color: 'var(--text-1)' }}>{doc.title}</p>
+                      <p className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-3)' }}>{doc.content}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => deleteAgentDocument(doc.id)}
+                      disabled={deletingDocId === doc.id}
+                      className="p-1.5 rounded-md hover:bg-red-50 text-red-500 transition-colors disabled:opacity-50"
+                    >
+                      {deletingDocId === doc.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Trash className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Add new document section */}
+            {!showAddDocForAgent ? (
+              <button
+                type="button"
+                onClick={() => setShowAddDocForAgent(true)}
+                className="flex items-center gap-2 px-4 py-2 rounded-lg text-[12.5px] font-semibold text-white disabled:opacity-60 disabled:cursor-not-allowed"
+                style={{ background: 'var(--teal-600)', border: 'none', cursor: editingAgent ? 'pointer' : 'not-allowed' }}
+              >
+                <Plus className="w-4 h-4" /> Add Bot-Specific Document
+              </button>
+            ) : (
+              <div className="border rounded-lg p-4 space-y-3" style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-raised)' }}>
+                <input
+                  className="input-field"
+                  placeholder="Document title"
+                  value={newDocTitle}
+                  onChange={(e) => setNewDocTitle(e.target.value)}
+                />
+                <textarea
+                  className="input-field"
+                  rows={6}
+                  placeholder="Paste document content..."
+                  value={newDocContent}
+                  onChange={(e) => setNewDocContent(e.target.value)}
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={addAgentDocument}
+                    disabled={addingDoc || !newDocTitle.trim() || !newDocContent.trim()}
+                    className="btn-primary"
+                  >
+                    {addingDoc ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Save Document'}
+                  </button>
+                  <button 
+                    type="button" 
+                    onClick={() => { setShowAddDocForAgent(false); setNewDocTitle(''); setNewDocContent('') }} 
+                    className="btn-secondary"
+                  >
+                    Cancel
                   </button>
                 </div>
-                <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-                  {error && (
-                    <div className="p-3 rounded-lg text-[12px] bg-red-50 text-red-700 border border-red-200">
-                      {error}
-                    </div>
-                  )}
-                  <div>
-                    <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
-                      Agent Name
-                    </label>
-                    <input {...register('name')} placeholder="e.g. Sarah - Luxury Specialist" className="input-field" />
-                    {errors.name && <p className="text-[12px] text-red-500 mt-1">{errors.name.message}</p>}
-                  </div>
-                  <div>
-                    <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
-                      Description (optional)
-                    </label>
-                    <input {...register('description')} placeholder="Short tagline shown in selectors" className="input-field" />
-                  </div>
-                  <div>
-                    <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
-                      System Prompt
-                    </label>
-                    <textarea
-                      {...register('system_prompt')}
-                      placeholder="Instructions, tone, and speciality for this AI agent..."
-                      rows={5}
-                      className="input-field resize-none"
-                    />
-                  </div>
-
-                  {/* Bot-specific Knowledge Section */}
-                  <div>
-                    <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
-                      Bot-Specific Knowledge
-                    </label>
-                    <p className="text-[11px] mb-3" style={{ color: 'var(--text-3)' }}>
-                      These documents are exclusive to this agent. All agents also have access to the Universal Knowledge from the Knowledge tab.
-                    </p>
-
-                    {/* Show existing agent-specific documents */}
-                    {editingAgent && (editingAgent.knowledge_documents?.length ?? 0) > 0 && (
-                      <div className="space-y-2 mb-4">
-                        {editingAgent.knowledge_documents!.map((doc) => (
-                          <div 
-                            key={doc.id} 
-                            className="flex items-start gap-3 p-3 rounded-lg border"
-                            style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-raised)' }}
-                          >
-                            <FileText className="w-4 h-4 mt-0.5 shrink-0" style={{ color: 'var(--text-3)' }} />
-                            <div className="flex-1 min-w-0">
-                              <p className="text-[12px] font-medium truncate" style={{ color: 'var(--text-1)' }}>{doc.title}</p>
-                              <p className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-3)' }}>{doc.content}</p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => deleteAgentDocument(doc.id)}
-                              disabled={deletingDocId === doc.id}
-                              className="p-1.5 rounded-md hover:bg-red-50 text-red-500 transition-colors disabled:opacity-50"
-                            >
-                              {deletingDocId === doc.id ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Trash className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Add new document section */}
-                    {!showAddDocForAgent ? (
-                      <button
-                        type="button"
-                        onClick={() => setShowAddDocForAgent(true)}
-                        className="flex items-center gap-2 px-4 py-2 rounded-lg text-[12.5px] font-semibold text-white disabled:opacity-60 disabled:cursor-not-allowed"
-                        style={{ background: 'var(--teal-600)', border: 'none', cursor: editingAgent ? 'pointer' : 'not-allowed' }}
-                      >
-                        <Plus className="w-4 h-4" /> Add Bot-Specific Document
-                      </button>
-                    ) : (
-                      <div className="border rounded-lg p-4 space-y-3" style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-raised)' }}>
-                        <input
-                          className="input-field"
-                          placeholder="Document title"
-                          value={newDocTitle}
-                          onChange={(e) => setNewDocTitle(e.target.value)}
-                        />
-                        <textarea
-                          className="input-field"
-                          rows={6}
-                          placeholder="Paste document content..."
-                          value={newDocContent}
-                          onChange={(e) => setNewDocContent(e.target.value)}
-                        />
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            onClick={addAgentDocument}
-                            disabled={addingDoc || !newDocTitle.trim() || !newDocContent.trim()}
-                            className="btn-primary"
-                          >
-                            {addingDoc ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Save Document'}
-                          </button>
-                          <button 
-                            type="button" 
-                            onClick={() => { setShowAddDocForAgent(false); setNewDocTitle(''); setNewDocContent('') }} 
-                            className="btn-secondary"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {!editingAgent && (
-                      <p className="text-[11px] mt-3" style={{ color: 'var(--text-4)' }}>
-                        Save the agent first to add bot-specific knowledge documents.
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex justify-end gap-2 pt-2">
-                    <button type="button" onClick={() => setDialogOpen(false)} className="btn-secondary">
-                      Cancel
-                    </button>
-                    <button type="submit" disabled={submitting} className="btn-primary">
-                      {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : editingAgent ? 'Save Changes' : 'Create Agent'}
-                    </button>
-                  </div>
-                </form>
               </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+            )}
+
+            {!editingAgent && (
+              <p className="text-[11px] mt-3" style={{ color: 'var(--text-4)' }}>
+                Save the agent first to add bot-specific knowledge documents.
+              </p>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setDialogOpen(false)} className="btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" disabled={submitting} className="btn-primary">
+              {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : editingAgent ? 'Save Changes' : 'Create Agent'}
+            </button>
+          </div>
+        </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

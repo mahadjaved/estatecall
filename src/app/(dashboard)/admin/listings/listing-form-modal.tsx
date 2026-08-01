@@ -15,6 +15,12 @@ import {
   type Listing,
 } from '@/types'
 import { getAccessibleBusiness } from '@/lib/business/access'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 
 interface Props {
   listing: Listing | null
@@ -201,40 +207,11 @@ export default function ListingFormModal({ listing, agents, onClose, onSaved }: 
   }
 
   return (
-    <>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 bg-black/50 z-40"
-        onClick={onClose}
-      />
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.95 }}
-        className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      >
-        <div
-          className="card-raised w-full max-w-2xl max-h-[90vh] overflow-y-auto"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="p-6">
-            <div className="flex items-center justify-between mb-5">
-              <h2 className="text-[16px] font-semibold" style={{ color: 'var(--text-1)' }}>
-                {listing ? 'Edit Listing' : 'New Listing'}
-              </h2>
-              <button onClick={onClose} className="p-1 rounded-lg hover:bg-[var(--bg-raised)]">
-                <X className="w-4 h-4" style={{ color: 'var(--text-3)' }} />
-              </button>
-            </div>
-
-            {error && (
-              <div className="p-3 rounded-lg text-[12px] bg-red-50 text-red-700 border border-red-200 mb-4">
-                {error}
-              </div>
-            )}
-
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{listing ? 'Edit Listing' : 'New Listing'}</DialogTitle>
+        </DialogHeader>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
               <div>
                 <label className="block text-[12px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
@@ -506,9 +483,7 @@ export default function ListingFormModal({ listing, agents, onClose, onSaved }: 
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      </motion.div>
-    </>
+      </DialogContent>
+    </Dialog>
   )
 }

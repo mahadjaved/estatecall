@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Plus, Loader2, Calendar, MessageCircle, Trash2, Tag } from 'lucide-react'
+import { Plus, Loader2, Calendar, MessageCircle, Trash2, Tag, SlidersHorizontal } from 'lucide-react'
 import { addToast } from '@/lib/toast-store'
 import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
@@ -19,6 +19,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Label } from '@/components/ui/label'
 import { DataTable, type BulkAction } from '@/components/ui/data-table'
+import { CustomFieldsDialog } from './custom-fields-dialog'
 import { createColumns, LEAD_STATUSES, type Lead } from './columns'
 
 const leadSchema = z.object({
@@ -68,6 +69,7 @@ export default function LeadsPage() {
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [appointments, setAppointments] = useState<Record<string, Appointment[]>>({})
   const [chatLogs, setChatLogs] = useState<Record<string, ChatLog[]>>({})
+  const [customFieldsOpen, setCustomFieldsOpen] = useState(false)
   const [transcriptOpen, setTranscriptOpen] = useState(false)
   const [transcriptContent, setTranscriptContent] = useState<string>('')
 
@@ -381,12 +383,18 @@ export default function LeadsPage() {
             Monitor and organize your database of potential clients.
           </p>
         </div>
-        {canEdit ? (
-          <Button onClick={() => { reset(); setDialogOpen(true) }} className="gap-2">
-            <Plus className="size-4" />
-            Add Client
+        <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={() => setCustomFieldsOpen(true)} className="gap-2">
+            <SlidersHorizontal className="size-4" />
+            Custom fields
           </Button>
-        ) : null}
+          {canEdit ? (
+            <Button onClick={() => { reset(); setDialogOpen(true) }} className="gap-2">
+              <Plus className="size-4" />
+              Add Client
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       <DataTable
@@ -412,6 +420,12 @@ export default function LeadsPage() {
         expandedId={expandedId}
         getRowId={(lead) => lead.id}
         emptyMessage="No clients found."
+      />
+
+      <CustomFieldsDialog
+        open={customFieldsOpen}
+        onOpenChange={setCustomFieldsOpen}
+        canEdit={canEdit}
       />
 
       <Dialog open={dialogOpen && canEdit} onOpenChange={(open) => !submitting && setDialogOpen(open)}>

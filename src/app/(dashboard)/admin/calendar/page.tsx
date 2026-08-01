@@ -6,6 +6,17 @@ import { createClient } from '@/lib/supabase/client'
 import { ChevronLeft, ChevronRight, Clock, CalendarDays, CalendarClock, Loader2, Plus, ArrowRight, X, User, Phone, Mail } from 'lucide-react'
 import Link from 'next/link'
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { addToast } from '@/lib/toast-store'
 import { useDeepLinkAction } from '@/hooks/use-deep-link-action'
 import { getAccessibleBusiness } from '@/lib/business/access'
@@ -510,78 +521,70 @@ function BookViewingDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={onClose}>
-      <form
-        onSubmit={submit}
-        className="popover-surface w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="p-6 border-b flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <CalendarDays className="w-5 h-5 text-primary" />
-            <h3 className="font-semibold text-lg">Book a viewing</h3>
-          </div>
-          <button type="button" onClick={onClose} className="p-1 hover:bg-muted rounded-full">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <CalendarDays className="size-5 text-primary" /> Book a viewing
+          </DialogTitle>
+        </DialogHeader>
 
-        <div className="p-6 space-y-4">
+        <form onSubmit={submit} className="space-y-4">
           <div className="space-y-2">
-            <label className="text-sm font-medium flex items-center gap-1.5">
-              <User className="w-3.5 h-3.5 text-muted-foreground" /> Client name
-            </label>
-            <input className="input-field" value={name} onChange={(e) => setName(e.target.value)} placeholder="Jane Cooper" autoFocus />
+            <Label className="flex items-center gap-1.5">
+              <User className="size-3.5 text-muted-foreground" /> Client name
+            </Label>
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Jane Cooper" autoFocus />
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <label className="text-sm font-medium flex items-center gap-1.5">
-                <Mail className="w-3.5 h-3.5 text-muted-foreground" /> Email
-              </label>
-              <input className="input-field" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="jane@example.com" />
+              <Label className="flex items-center gap-1.5">
+                <Mail className="size-3.5 text-muted-foreground" /> Email
+              </Label>
+              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="jane@example.com" />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium flex items-center gap-1.5">
-                <Phone className="w-3.5 h-3.5 text-muted-foreground" /> Phone
-              </label>
-              <input className="input-field" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+1 555 000 0000" />
+              <Label className="flex items-center gap-1.5">
+                <Phone className="size-3.5 text-muted-foreground" /> Phone
+              </Label>
+              <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+1 555 000 0000" />
             </div>
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-muted-foreground" /> Date &amp; time
-            </label>
-            <input className="input-field" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
+            <Label className="flex items-center gap-1.5">
+              <Clock className="size-3.5 text-muted-foreground" /> Date &amp; time
+            </Label>
+            <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium">Notes</label>
-            <textarea
-              className="input-field h-auto resize-none"
+            <Label>Notes</Label>
+            <Textarea
               rows={3}
+              className="resize-none"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Property address, access instructions, preferences..."
+              placeholder="Property address, access instructions, preferences…"
             />
           </div>
 
           {error && (
-            <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {error}
             </p>
           )}
-        </div>
 
-        <div className="p-6 border-t flex justify-end gap-3 bg-muted/30">
-          <button type="button" onClick={onClose} className="btn-secondary">Cancel</button>
-          <button type="submit" disabled={saving} className="btn-primary min-w-[140px]">
-            {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Plus className="w-4 h-4 mr-2" />}
-            Book viewing
-          </button>
-        </div>
-      </form>
-    </div>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={saving} className="min-w-[140px] gap-2">
+              {saving ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+              Book viewing
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }

@@ -74,6 +74,12 @@ import { cn } from '@/lib/utils'
 import { useDeepLinkAction } from '@/hooks/use-deep-link-action'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { addToast } from '@/lib/toast-store'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 
 export default function WhatsAppPage() {
   const { canEdit, isOwner } = useModuleAccess('whatsapp')
@@ -1109,122 +1115,111 @@ export default function WhatsAppPage() {
         }}
       />
 
-      {/* Clear chat confirmation */}
-      {clearConfirmOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
-          onClick={() => !clearing && setClearConfirmOpen(false)}
+      {/* Clear chat confirmation.
+          Uses the shadcn Dialog primitives for focus trapping, Escape-to-close
+          and scroll lock, but keeps the WhatsApp palette inline — this screen
+          is a deliberate WhatsApp Web clone, so a default-styled dialog would
+          look out of place inside it. */}
+      <Dialog
+        open={clearConfirmOpen}
+        onOpenChange={(next) => !clearing && setClearConfirmOpen(next)}
+      >
+        <DialogContent
+          className="gap-0 overflow-hidden p-0 sm:max-w-sm"
+          style={{ background: theme.panelBg, color: theme.text, borderColor: theme.border }}
         >
-          <div
-            className="w-full max-w-sm rounded-lg overflow-hidden shadow-2xl"
-            style={{ background: theme.panelBg, color: theme.text }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-6 py-4 flex items-center justify-between" style={{ background: theme.headerBg }}>
-              <h3 className="text-[16px] font-medium flex items-center gap-2">
-                <Trash2 className="w-4 h-4 text-red-500" />
-                Clear chat?
-              </h3>
-              <button onClick={() => !clearing && setClearConfirmOpen(false)} disabled={clearing}>
-                <X className="w-5 h-5" style={{ color: theme.textSecondary }} />
-              </button>
-            </div>
-            <div className="p-6 space-y-3">
-              <p className="text-[14px] leading-relaxed" style={{ color: theme.text }}>
-                This will permanently delete all messages in this chat from the database.
-              </p>
-              <p className="text-[13px] leading-relaxed" style={{ color: theme.textSecondary }}>
-                Contact details, tags, notes and assignment will be kept. This action cannot be undone.
-              </p>
-            </div>
-            <div className="px-6 py-4 flex justify-end gap-3" style={{ background: theme.headerBg }}>
-              <button
-                onClick={() => setClearConfirmOpen(false)}
-                disabled={clearing}
-                className="px-4 py-2 rounded-lg text-[14px] disabled:opacity-60"
-                style={{ color: theme.textSecondary, background: theme.inputBg, border: `1px solid ${theme.border}` }}
-              >
-                No, keep it
-              </button>
-              <button
-                onClick={clearChat}
-                disabled={clearing}
-                className="px-5 py-2 rounded-lg text-[14px] font-medium text-white flex items-center gap-2 disabled:opacity-60"
-                style={{ background: '#ef4444' }}
-              >
-                {clearing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-                Yes, clear chat
-              </button>
-            </div>
+          <DialogHeader className="px-6 py-4" style={{ background: theme.headerBg }}>
+            <DialogTitle className="flex items-center gap-2 text-[16px] font-medium">
+              <Trash2 className="w-4 h-4 text-red-500" />
+              Clear chat?
+            </DialogTitle>
+          </DialogHeader>
+          <div className="p-6 space-y-3">
+            <p className="text-[14px] leading-relaxed" style={{ color: theme.text }}>
+              This will permanently delete all messages in this chat from the database.
+            </p>
+            <p className="text-[13px] leading-relaxed" style={{ color: theme.textSecondary }}>
+              Contact details, tags, notes and assignment will be kept. This action cannot be undone.
+            </p>
           </div>
-        </div>
-      )}
+          <div className="px-6 py-4 flex justify-end gap-3" style={{ background: theme.headerBg }}>
+            <button
+              onClick={() => setClearConfirmOpen(false)}
+              disabled={clearing}
+              className="px-4 py-2 rounded-lg text-[14px] disabled:opacity-60"
+              style={{ color: theme.textSecondary, background: theme.inputBg, border: `1px solid ${theme.border}` }}
+            >
+              No, keep it
+            </button>
+            <button
+              onClick={clearChat}
+              disabled={clearing}
+              className="px-5 py-2 rounded-lg text-[14px] font-medium text-white flex items-center gap-2 disabled:opacity-60"
+              style={{ background: '#ef4444' }}
+            >
+              {clearing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+              Yes, clear chat
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
-      {/* New conversation */}
-      {composeOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
-          onClick={() => !composeBusy && setComposeOpen(false)}
+      {/* New conversation — same reasoning as above: Dialog behaviour, WhatsApp skin. */}
+      <Dialog open={composeOpen} onOpenChange={(next) => !composeBusy && setComposeOpen(next)}>
+        <DialogContent
+          className="gap-0 overflow-hidden p-0 sm:max-w-md"
+          style={{ background: theme.panelBg, color: theme.text, borderColor: theme.border }}
         >
-          <div
-            className="w-full max-w-md rounded-lg overflow-hidden shadow-2xl"
-            style={{ background: theme.panelBg, color: theme.text }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-6 py-4 flex items-center justify-between" style={{ background: theme.headerBg }}>
-              <h3 className="text-[16px] font-medium">New chat</h3>
-              <button onClick={() => setComposeOpen(false)}>
-                <X className="w-5 h-5" style={{ color: theme.textSecondary }} />
-              </button>
+          <DialogHeader className="px-6 py-4" style={{ background: theme.headerBg }}>
+            <DialogTitle className="text-[16px] font-medium">New chat</DialogTitle>
+          </DialogHeader>
+          <div className="p-6 space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-[13px]" style={{ color: theme.textSecondary }}>
+                Phone number (with country code)
+              </label>
+              <input
+                className="w-full rounded-lg px-3 h-10 text-[14px] outline-none"
+                style={{ background: theme.inputBg, color: theme.text, border: `1px solid ${theme.border}` }}
+                placeholder="15550000000"
+                value={composePhone}
+                onChange={(e) => setComposePhone(e.target.value)}
+              />
             </div>
-            <div className="p-6 space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-[13px]" style={{ color: theme.textSecondary }}>
-                  Phone number (with country code)
-                </label>
-                <input
-                  className="w-full rounded-lg px-3 h-10 text-[14px] outline-none"
-                  style={{ background: theme.inputBg, color: theme.text, border: `1px solid ${theme.border}` }}
-                  placeholder="15550000000"
-                  value={composePhone}
-                  onChange={(e) => setComposePhone(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-[13px]" style={{ color: theme.textSecondary }}>
-                  Message
-                </label>
-                <textarea
-                  className="w-full rounded-lg px-3 py-2 text-[14px] outline-none resize-none min-h-[100px]"
-                  style={{ background: theme.inputBg, color: theme.text, border: `1px solid ${theme.border}` }}
-                  placeholder="Type your first message..."
-                  value={composeText}
-                  onChange={(e) => setComposeText(e.target.value)}
-                />
-              </div>
-              {composeError && <p className="text-[12.5px] text-red-500">{composeError}</p>}
+            <div className="space-y-1.5">
+              <label className="text-[13px]" style={{ color: theme.textSecondary }}>
+                Message
+              </label>
+              <textarea
+                className="w-full rounded-lg px-3 py-2 text-[14px] outline-none resize-none min-h-[100px]"
+                style={{ background: theme.inputBg, color: theme.text, border: `1px solid ${theme.border}` }}
+                placeholder="Type your first message..."
+                value={composeText}
+                onChange={(e) => setComposeText(e.target.value)}
+              />
             </div>
-            <div className="px-6 py-4 flex justify-end gap-3" style={{ background: theme.headerBg }}>
-              <button
-                onClick={() => setComposeOpen(false)}
-                className="px-4 py-2 rounded-lg text-[14px]"
-                style={{ color: theme.textSecondary }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={startConversation}
-                disabled={composeBusy}
-                className="px-5 py-2 rounded-lg text-[14px] font-medium text-white flex items-center gap-2 disabled:opacity-60"
-                style={{ background: WA.green }}
-              >
-                {composeBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                Send
-              </button>
-            </div>
+            {composeError && <p className="text-[12.5px] text-red-500">{composeError}</p>}
           </div>
-        </div>
-      )}
+          <div className="px-6 py-4 flex justify-end gap-3" style={{ background: theme.headerBg }}>
+            <button
+              onClick={() => setComposeOpen(false)}
+              className="px-4 py-2 rounded-lg text-[14px]"
+              style={{ color: theme.textSecondary }}
+            >
+              Cancel
+            </button>
+            <button
+              onClick={startConversation}
+              disabled={composeBusy}
+              className="px-5 py-2 rounded-lg text-[14px] font-medium text-white flex items-center gap-2 disabled:opacity-60"
+              style={{ background: WA.green }}
+            >
+              {composeBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+              Send
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

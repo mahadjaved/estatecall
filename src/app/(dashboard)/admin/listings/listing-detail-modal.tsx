@@ -20,6 +20,12 @@ import {
 import { type Listing, PROPERTY_TYPES, LISTING_TYPES, LISTING_STATUSES } from '@/types'
 import { useBusinessCurrency } from '@/hooks/use-business-currency'
 import { formatPrice as formatCurrencyPrice } from '@/lib/utils'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 
 interface ListingDetailModalProps {
   listing: Listing
@@ -40,23 +46,11 @@ export default function ListingDetailModal({ listing, onClose, onToggleActive }:
   const statusLabel = LISTING_STATUSES.find(s => s.value === listing.status)?.label || listing.status
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ background: 'rgba(0,0,0,0.5)' }}
-      onClick={onClose}
-    >
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 10 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 10 }}
-        transition={{ duration: 0.2 }}
-        className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl"
-        style={{ background: 'var(--bg-surface)', border: '1px solid hsl(var(--divider))' }}
-        onClick={(e) => e.stopPropagation()}
-      >
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto p-0 sm:max-w-3xl">
+        <DialogHeader className="sr-only">
+          <DialogTitle>{listing.title}</DialogTitle>
+        </DialogHeader>
         {/* Photo Gallery */}
         {listing.photos && listing.photos.length > 0 ? (
           <div className="relative">
@@ -252,7 +246,7 @@ export default function ListingDetailModal({ listing, onClose, onToggleActive }:
             </button>
           </div>
         </div>
-      </motion.div>
-    </motion.div>
+      </DialogContent>
+    </Dialog>
   )
 }

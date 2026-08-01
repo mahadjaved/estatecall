@@ -15,7 +15,6 @@ import {
   Trash2,
   UserPlus,
   Users,
-  X,
 } from 'lucide-react'
 import { PermissionGrid } from '@/components/permission-grid'
 import {
@@ -28,6 +27,15 @@ import {
 import { addToast } from '@/lib/toast-store'
 import { cn } from '@/lib/utils'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 
 interface TeamMember {
   user_id: string
@@ -469,32 +477,48 @@ function PermissionDialog({ member, busy, onClose, onSave }: { member: TeamMembe
   )
 }
 
+/**
+ * Shared shell for the team modals, now backed by the shadcn Dialog so these
+ * get focus trapping, Escape-to-close, scroll lock and the standard overlay
+ * instead of a hand-rolled backdrop. The dialog supplies its own close button,
+ * so the custom one is gone.
+ */
 function ModalShell({ onClose, wide = false, title, icon, children }: { onClose: () => void; wide?: boolean; title: string; icon: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div className={cn('popover-surface w-full overflow-hidden', wide ? 'max-w-5xl' : 'max-w-md')} onClick={(event) => event.stopPropagation()}>
-        <div className="flex items-center justify-between border-b p-5">
-          <div className="flex items-center gap-2">{icon}<h3 className="text-lg font-semibold">{title}</h3></div>
-          <button onClick={onClose} className="rounded-full p-1 hover:bg-muted"><X className="h-5 w-5" /></button>
-        </div>
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className={cn('gap-0 overflow-hidden p-0', wide ? 'sm:max-w-5xl' : 'sm:max-w-md')}>
+        <DialogHeader className="flex-row items-center gap-2 space-y-0 border-b p-5">
+          {icon}
+          <DialogTitle>{title}</DialogTitle>
+        </DialogHeader>
         {children}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 
 function ConfirmDialog({ title, body, confirmLabel, tone, busy, onCancel, onConfirm }: { title: string; body: React.ReactNode; confirmLabel: string; tone: 'danger' | 'warning'; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" onClick={onCancel}>
-      <div className="popover-surface w-full max-w-sm overflow-hidden" onClick={(event) => event.stopPropagation()}>
-        <div className="space-y-3 p-6"><h3 className="text-lg font-semibold">{title}</h3><div className="text-sm leading-relaxed text-muted-foreground">{body}</div></div>
-        <div className="flex justify-end gap-3 border-t bg-muted/30 p-4">
-          <button onClick={onCancel} className="btn-secondary">Cancel</button>
-          <button onClick={onConfirm} disabled={busy} className={cn('btn-primary min-w-[150px]', tone === 'danger' && 'bg-destructive text-destructive-foreground hover:bg-destructive/90')}>
-            {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}{confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
+    <Dialog open onOpenChange={(next) => !next && onCancel()}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription asChild>
+            <div className="leading-relaxed">{body}</div>
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="gap-2">
+          <Button variant="secondary" onClick={onCancel}>Cancel</Button>
+          <Button
+            onClick={onConfirm}
+            disabled={busy}
+            variant={tone === 'danger' ? 'destructive' : 'default'}
+            className="min-w-[150px] gap-2"
+          >
+            {busy ? <Loader2 className="size-4 animate-spin" /> : null}{confirmLabel}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

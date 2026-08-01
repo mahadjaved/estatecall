@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import type { DateRange } from 'react-day-picker'
 import { User, Bot, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
@@ -8,9 +9,8 @@ import { cn } from '@/lib/utils'
 import { addToast } from '@/lib/toast-store'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { DateRangePicker } from '@/components/ui/date-range-picker'
 import { DataTable, type BulkAction } from '@/components/ui/data-table'
 import { createColumns, type ChatLog } from './columns'
 
@@ -28,8 +28,7 @@ export default function LogsPage() {
   const [logs, setLogs] = useState<ChatLog[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedLog, setSelectedLog] = useState<ChatLog | null>(null)
-  const [dateFrom, setDateFrom] = useState('')
-  const [dateTo, setDateTo] = useState('')
+  const [dateRange, setDateRange] = useState<DateRange | undefined>()
 
   const fetchLogs = useCallback(async () => {
     setLoading(true)
@@ -51,14 +50,24 @@ export default function LogsPage() {
       .limit(MAX_ROWS)
 
     // Dates stay server-side: they narrow the fetch, unlike search and sort
-    // which the table handles across everything already loaded.
-    if (dateFrom) query = query.gte('created_at', dateFrom)
-    if (dateTo) query = query.lte('created_at', dateTo + 'T23:59:59Z')
+    // which the table handles across everything already loaded. Both bounds
+    // are built from the viewer's local day so a range reads as the days they
+    // picked, not UTC days.
+    if (dateRange?.from) {
+      const start = new Date(dateRange.from)
+      start.setHours(0, 0, 0, 0)
+      query = query.gte('created_at', start.toISOString())
+    }
+    if (dateRange?.to) {
+      const end = new Date(dateRange.to)
+      end.setHours(23, 59, 59, 999)
+      query = query.lte('created_at', end.toISOString())
+    }
 
     const { data } = await query
     setLogs(data || [])
     setLoading(false)
-  }, [dateFrom, dateTo])
+  }, [dateRange])
 
   useEffect(() => { fetchLogs() }, [fetchLogs])
 
@@ -108,30 +117,7 @@ export default function LogsPage() {
   )
 
   const dateFilters = (
-    <div className="flex items-center gap-2">
-      <div className="space-y-1">
-        <Label htmlFor="log-date-from" className="sr-only">From</Label>
-        <Input
-          id="log-date-from"
-          type="date"
-          value={dateFrom}
-          onChange={(event) => setDateFrom(event.target.value)}
-          className="w-[150px]"
-          aria-label="From date"
-        />
-      </div>
-      <div className="space-y-1">
-        <Label htmlFor="log-date-to" className="sr-only">To</Label>
-        <Input
-          id="log-date-to"
-          type="date"
-          value={dateTo}
-          onChange={(event) => setDateTo(event.target.value)}
-          className="w-[150px]"
-          aria-label="To date"
-        />
-      </div>
-    </div>
+    <DateRangePicker value={dateRange} onChange={setDateRange} placeholder="Any date" />
   )
 
   return (
