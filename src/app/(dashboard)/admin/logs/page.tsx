@@ -12,6 +12,7 @@ import { useModuleAccess } from '@/hooks/use-business-access'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DateRangePicker } from '@/components/ui/date-range-picker'
 import { DataTable, type BulkAction } from '@/components/ui/data-table'
+import { useConfirm } from '@/components/ui/confirm-dialog'
 import { createColumns, type ChatLog } from './columns'
 
 /**
@@ -24,6 +25,7 @@ import { createColumns, type ChatLog } from './columns'
 const MAX_ROWS = 500
 
 export default function LogsPage() {
+  const confirm = useConfirm()
   const { canEdit } = useModuleAccess('logs')
   const [logs, setLogs] = useState<ChatLog[]>([])
   const [loading, setLoading] = useState(true)
@@ -72,7 +74,14 @@ export default function LogsPage() {
   useEffect(() => { fetchLogs() }, [fetchLogs])
 
   const deleteLog = useCallback(async (log: ChatLog) => {
-    if (!canEdit || !window.confirm('Delete this log? This cannot be undone.')) return
+    if (!canEdit) return
+    const ok = await confirm({
+      title: 'Delete this log?',
+      description: 'The conversation transcript will be permanently removed.',
+      confirmLabel: 'Delete log',
+      destructive: true,
+    })
+    if (!ok) return
     const supabase = createClient()
     const { error } = await supabase.from('chat_logs').delete().eq('id', log.id)
     if (error) {
@@ -81,12 +90,18 @@ export default function LogsPage() {
     }
     setLogs((current) => current.filter((item) => item.id !== log.id))
     addToast({ title: 'Log deleted', type: 'success', variant: 'compact' })
-  }, [canEdit])
+  }, [canEdit, confirm])
 
   const bulkDelete = useCallback(async (rows: ChatLog[]) => {
     if (!canEdit || rows.length === 0) return
     const label = rows.length === 1 ? '1 log' : `${rows.length} logs`
-    if (!window.confirm(`Delete ${label}? This cannot be undone.`)) return
+    const ok = await confirm({
+      title: `Delete ${label}?`,
+      description: 'This cannot be undone.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    })
+    if (!ok) return
     const ids = rows.map((row) => row.id)
     const supabase = createClient()
     const { error } = await supabase.from('chat_logs').delete().in('id', ids)
@@ -96,7 +111,7 @@ export default function LogsPage() {
     }
     setLogs((current) => current.filter((item) => !ids.includes(item.id)))
     addToast({ title: `Deleted ${label}`, type: 'success', variant: 'compact' })
-  }, [canEdit])
+  }, [canEdit, confirm])
 
   const bulkActions = useMemo<BulkAction<ChatLog>[]>(() => {
     if (!canEdit) return []

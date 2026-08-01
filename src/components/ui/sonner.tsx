@@ -2,23 +2,21 @@
 
 import { useTheme } from 'next-themes'
 import { Toaster as Sonner } from 'sonner'
-import { CheckCircle2, Info, AlertTriangle, AlertCircle, Loader2 } from 'lucide-react'
 
 type ToasterProps = React.ComponentProps<typeof Sonner>
 
 /**
- * Toast renderer — shadcn's Sonner component.
+ * Toast renderer — shadcn's Sonner component, kept at its defaults.
  *
- * Two deliberate choices carried over from the hand-rolled stack this
- * replaced, so the change is not a visual regression:
+ * The only deviation is `position="top-right"`, matching where toasts have
+ * always appeared in this app. Everything else — the surface, the built-in
+ * type icons, the spacing, the close affordance on hover — is Sonner's stock
+ * styling driven by the theme tokens, so a toast looks like every other shadcn
+ * surface rather than a bespoke card.
  *
- *  - top-right placement, matching where toasts used to appear;
- *  - a coloured leading icon per type, which is how success and error were
- *    told apart at a glance.
- *
- * `richColors` is intentionally off: it paints the whole toast in a semantic
- * colour, which would ignore the accent system and look wrong in monochrome.
- * The icon carries the meaning instead, and the surface stays themed.
+ * `richColors` is deliberately left off. It floods the whole toast with a
+ * semantic background; the stock treatment keeps the card neutral and lets the
+ * icon carry the meaning, which is the shadcn default.
  */
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = 'system' } = useTheme()
@@ -28,28 +26,17 @@ const Toaster = ({ ...props }: ToasterProps) => {
       theme={theme as ToasterProps['theme']}
       position="top-right"
       className="toaster group"
-      icons={{
-        success: <CheckCircle2 className="size-5 text-emerald-500" />,
-        info: <Info className="size-5 text-primary" />,
-        warning: <AlertTriangle className="size-5 text-amber-500" />,
-        error: <AlertCircle className="size-5 text-destructive" />,
-        loading: <Loader2 className="size-5 animate-spin text-muted-foreground" />,
-      }}
       toastOptions={{
         classNames: {
           toast:
-            'group toast group-[.toaster]:bg-card group-[.toaster]:text-card-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg group-[.toaster]:rounded-xl',
-          title: 'group-[.toast]:text-sm group-[.toast]:font-semibold',
-          description: 'group-[.toast]:text-muted-foreground group-[.toast]:text-xs',
+            'group toast group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg',
+          description: 'group-[.toast]:text-muted-foreground',
           actionButton:
             'group-[.toast]:bg-primary group-[.toast]:text-primary-foreground',
           cancelButton:
             'group-[.toast]:bg-muted group-[.toast]:text-muted-foreground',
-          closeButton:
-            'group-[.toast]:bg-card group-[.toast]:text-muted-foreground group-[.toast]:border-border',
         },
       }}
-      closeButton
       {...props}
     />
   )

@@ -38,6 +38,7 @@ import type { FlowNodeRow, FlowRow } from '@/lib/flows/types'
 import { cn } from '@/lib/utils'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Button } from '@/components/ui/button'
+import { useConfirm } from '@/components/ui/confirm-dialog'
 import {
   Dialog,
   DialogContent,
@@ -71,6 +72,7 @@ export function FlowEditorShell({
 }
 
 function EditorBody({ tags }: { tags: TagOption[] }) {
+  const confirm = useConfirm()
   const {
     flow,
     state,
@@ -92,8 +94,16 @@ function EditorBody({ tags }: { tags: TagOption[] }) {
   const isActive = state.status === 'active'
   const trigger = TRIGGER_META[state.trigger_type]
 
-  const leave = () => {
-    if (dirty && !window.confirm('You have unsaved changes. Leave without saving?')) return
+  const leave = async () => {
+    if (dirty) {
+      const ok = await confirm({
+        title: 'Leave without saving?',
+        description: 'You have unsaved changes to this flow.',
+        confirmLabel: 'Discard changes',
+        destructive: true,
+      })
+      if (!ok) return
+    }
     router.push('/admin/flows')
   }
 

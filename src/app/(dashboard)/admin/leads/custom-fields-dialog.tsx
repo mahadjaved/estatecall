@@ -25,6 +25,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { SelectMenu } from '@/components/ui/select-menu'
+import { useConfirm } from '@/components/ui/confirm-dialog'
 
 const FIELD_TYPES = [
   { value: 'text', label: 'Text' },
@@ -54,6 +55,7 @@ export function CustomFieldsDialog({
   onOpenChange: (open: boolean) => void
   canEdit: boolean
 }) {
+  const confirm = useConfirm()
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [fields, setFields] = useState<CustomField[]>([])
@@ -121,9 +123,13 @@ export function CustomFieldsDialog({
   }
 
   const remove = async (field: CustomField) => {
-    if (!window.confirm(`Delete "${field.name}"? Values stored on contacts are removed too.`)) {
-      return
-    }
+    const ok = await confirm({
+      title: `Delete "${field.name}"?`,
+      description: 'Values stored on contacts are removed too.',
+      confirmLabel: 'Delete field',
+      destructive: true,
+    })
+    if (!ok) return
     setFields((prev) => prev.filter((item) => item.id !== field.id))
     const res = await fetch(`/api/crm/custom-fields?id=${field.id}`, { method: 'DELETE' })
     if (!res.ok) {

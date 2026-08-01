@@ -41,8 +41,10 @@ import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useConfirm } from '@/components/ui/confirm-dialog'
 
 export default function ListingsPage() {
+  const confirm = useConfirm()
   const { canEdit } = useModuleAccess('listings')
   const router = useRouter()
   const { currency } = useBusinessCurrency()
@@ -124,7 +126,13 @@ export default function ListingsPage() {
   }
 
   const deleteListing = async (id: string) => {
-    if (!window.confirm('Are you sure you want to delete this listing?')) return
+    const ok = await confirm({
+      title: 'Delete this listing?',
+      description: 'The listing and its photos will be permanently removed.',
+      confirmLabel: 'Delete listing',
+      destructive: true,
+    })
+    if (!ok) return
     const supabase = createClient()
     await supabase.from('listings').delete().eq('id', id)
     fetchListings()

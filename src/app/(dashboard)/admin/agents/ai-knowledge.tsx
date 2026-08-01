@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { useConfirm } from '@/components/ui/confirm-dialog'
 import {
   Dialog,
   DialogContent,
@@ -19,6 +20,7 @@ import {
 } from '@/components/ui/dialog'
 
 export default function AiKnowledge() {
+  const confirm = useConfirm()
   const [docs, setDocs] = useState<KnowledgeDoc[]>([])
   const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState<KnowledgeDoc | null>(null)
@@ -99,7 +101,13 @@ export default function AiKnowledge() {
   }
 
   const remove = async (doc: KnowledgeDoc) => {
-    if (!window.confirm(`Delete "${doc.title}"? This cannot be undone.`)) return
+    const ok = await confirm({
+      title: `Delete "${doc.title}"?`,
+      description: 'This document will be removed from the AI knowledge base.',
+      confirmLabel: 'Delete document',
+      destructive: true,
+    })
+    if (!ok) return
     setDocs((prev) => prev.filter((d) => d.id !== doc.id))
     await fetch(`/api/ai/knowledge/${doc.id}`, { method: 'DELETE' })
   }

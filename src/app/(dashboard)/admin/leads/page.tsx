@@ -28,6 +28,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { DataTable, type BulkAction } from '@/components/ui/data-table'
+import { useConfirm } from '@/components/ui/confirm-dialog'
 import { CustomFieldsDialog } from './custom-fields-dialog'
 import { createColumns, LEAD_STATUSES, type Lead, type CustomField } from './columns'
 
@@ -88,6 +89,7 @@ const STATUS_OPTIONS = [
 ]
 
 export default function LeadsPage() {
+  const confirm = useConfirm()
   const { canEdit } = useModuleAccess('clients')
   const [leads, setLeads] = useState<Lead[]>([])
   const [loading, setLoading] = useState(true)
@@ -302,7 +304,14 @@ export default function LeadsPage() {
   }, [canEdit])
 
   const deleteClient = useCallback(async (lead: Lead) => {
-    if (!canEdit || !window.confirm(`Delete ${lead.name}?`)) return
+    if (!canEdit) return
+    const ok = await confirm({
+      title: `Delete ${lead.name}?`,
+      description: 'This client and their record will be permanently removed.',
+      confirmLabel: 'Delete client',
+      destructive: true,
+    })
+    if (!ok) return
     const supabase = createClient()
     const { error } = await supabase.from('leads').delete().eq('id', lead.id)
     if (error) {
@@ -312,7 +321,7 @@ export default function LeadsPage() {
     setLeads((current) => current.filter((item) => item.id !== lead.id))
     setExpandedId(null)
     addToast({ title: 'Client deleted', type: 'success', variant: 'compact' })
-  }, [canEdit])
+  }, [canEdit, confirm])
 
   const openTranscript = (log: ChatLog) => {
     setTranscriptLog(log)
@@ -344,7 +353,13 @@ export default function LeadsPage() {
   const bulkDelete = useCallback(async (rows: Lead[]) => {
     if (!canEdit || rows.length === 0) return
     const label = rows.length === 1 ? `${rows[0].name}` : `${rows.length} clients`
-    if (!window.confirm(`Delete ${label}? This cannot be undone.`)) return
+    const ok = await confirm({
+      title: `Delete ${label}?`,
+      description: 'This cannot be undone.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    })
+    if (!ok) return
     const ids = rows.map((row) => row.id)
     const supabase = createClient()
     const { error } = await supabase.from('leads').delete().in('id', ids)
@@ -355,7 +370,7 @@ export default function LeadsPage() {
     setLeads((current) => current.filter((item) => !ids.includes(item.id)))
     setExpandedId((current) => (current && ids.includes(current) ? null : current))
     addToast({ title: `Deleted ${label}`, type: 'success', variant: 'compact' })
-  }, [canEdit])
+  }, [canEdit, confirm])
 
   const bulkActions = useMemo<BulkAction<Lead>[]>(() => {
     if (!canEdit) return []

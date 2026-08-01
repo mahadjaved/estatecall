@@ -23,6 +23,7 @@ import { addToast } from '@/lib/toast-store'
 import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
 import { getAccessibleBusiness } from '@/lib/business/access'
+import { useConfirm } from '@/components/ui/confirm-dialog'
 import {
   Dialog,
   DialogContent,
@@ -55,6 +56,7 @@ interface Agent {
 }
 
 export default function AgentsList() {
+  const confirm = useConfirm()
   const [agents, setAgents] = useState<Agent[]>([])
   const [loading, setLoading] = useState(true)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -228,7 +230,13 @@ export default function AgentsList() {
   }
 
   const deleteAgentDocument = async (docId: string) => {
-    if (!window.confirm('Delete this document? This cannot be undone.')) return
+    const ok = await confirm({
+      title: 'Delete this document?',
+      description: 'This cannot be undone.',
+      confirmLabel: 'Delete document',
+      destructive: true,
+    })
+    if (!ok) return
     setDeletingDocId(docId)
     try {
       const supabase = createClient()

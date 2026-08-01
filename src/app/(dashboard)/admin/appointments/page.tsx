@@ -28,6 +28,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { DataTable, type BulkAction } from '@/components/ui/data-table'
+import { useConfirm } from '@/components/ui/confirm-dialog'
 import { createColumns, APPOINTMENT_STATUSES, type Appointment } from './columns'
 
 const appointmentSchema = z.object({
@@ -60,6 +61,7 @@ const STATUS_OPTIONS = [
 ]
 
 export default function AppointmentsPage() {
+  const confirm = useConfirm()
   const { canEdit } = useModuleAccess('viewings')
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [rescheduleRequests, setRescheduleRequests] = useState<RescheduleRequest[]>([])
@@ -184,7 +186,14 @@ export default function AppointmentsPage() {
   }, [canEdit])
 
   const deleteAppointment = useCallback(async (appointment: Appointment) => {
-    if (!canEdit || !window.confirm(`Delete the appointment with ${appointment.lead_name}?`)) return
+    if (!canEdit) return
+    const ok = await confirm({
+      title: `Delete the appointment with ${appointment.lead_name}?`,
+      description: 'This cannot be undone.',
+      confirmLabel: 'Delete appointment',
+      destructive: true,
+    })
+    if (!ok) return
     const supabase = createClient()
     const { error } = await supabase.from('appointments').delete().eq('id', appointment.id)
     if (error) {
@@ -194,7 +203,7 @@ export default function AppointmentsPage() {
     setAppointments((current) => current.filter((item) => item.id !== appointment.id))
     setExpandedId((current) => (current === appointment.id ? null : current))
     addToast({ title: 'Appointment deleted', type: 'success', variant: 'compact' })
-  }, [canEdit])
+  }, [canEdit, confirm])
 
   /** One request for the whole selection rather than a loop. */
   const bulkUpdateStatus = useCallback(async (rows: Appointment[], status: string) => {
@@ -220,7 +229,13 @@ export default function AppointmentsPage() {
     if (!canEdit || rows.length === 0) return
     const label =
       rows.length === 1 ? `the appointment with ${rows[0].lead_name}` : `${rows.length} appointments`
-    if (!window.confirm(`Delete ${label}? This cannot be undone.`)) return
+    const ok = await confirm({
+      title: `Delete ${label}?`,
+      description: 'This cannot be undone.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    })
+    if (!ok) return
     const ids = rows.map((row) => row.id)
     const supabase = createClient()
     const { error } = await supabase.from('appointments').delete().in('id', ids)
@@ -231,7 +246,7 @@ export default function AppointmentsPage() {
     setAppointments((current) => current.filter((item) => !ids.includes(item.id)))
     setExpandedId((current) => (current && ids.includes(current) ? null : current))
     addToast({ title: `Deleted ${label}`, type: 'success', variant: 'compact' })
-  }, [canEdit])
+  }, [canEdit, confirm])
 
   const bulkActions = useMemo<BulkAction<Appointment>[]>(() => {
     if (!canEdit) return []
