@@ -1,13 +1,15 @@
 'use client'
 
 /**
- * Clients data table — built on TanStack Table per the shadcn Data Table
- * guide, using the existing <Table /> primitives.
+ * Shared data table — TanStack Table on top of the shadcn <Table /> primitives,
+ * following the shadcn Data Table guide.
  *
- * Beyond the guide's basics it supports an expandable detail row, because the
- * page it replaces showed appointments and chat history inline. The expanded
- * content is supplied by the caller via `renderSubRow` so this component stays
- * generic and free of lead-specific fetching.
+ * Used by Clients, Appointments and Logs. Anything page-specific (columns,
+ * filters, row detail) is injected by the caller so this file stays generic.
+ *
+ * Features: global search, an optional status filter, column visibility, row
+ * selection with bulk actions, sorting, pagination, and an optional expandable
+ * detail row.
  */
 
 import * as React from 'react'
@@ -16,6 +18,7 @@ import {
   type ColumnFiltersState,
   type SortingState,
   type VisibilityState,
+  type Table as TanstackTable,
   flexRender,
   getCoreRowModel,
   getFilteredRowModel,
@@ -23,8 +26,9 @@ import {
   getSortedRowModel,
   useReactTable,
 } from '@tanstack/react-table'
-import { ChevronDown, Search } from 'lucide-react'
+import { ChevronDown, MoreHorizontal, Search, type LucideIcon } from 'lucide-react'
 
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -32,6 +36,12 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { SelectMenu } from '@/components/ui/select-menu'
@@ -44,46 +54,149 @@ import {
   TableRow,
 } from '@/components/ui/table'
 
-/** Human labels for the column-visibility menu, which otherwise shows ids. */
-const COLUMN_LABELS: Record<string, string> = {
-  name: 'Name',
-  email: 'Email',
-  phone: 'Phone',
-  source: 'Source',
-  status: 'Status',
-  created_at: 'Added',
+/**
+ * One entry in the bulk-actions menu.
+ *
+ * Either `onSelect` (a direct action) or `submenu` (a nested list, e.g. the
+ * set of statuses to apply). Receives the currently selected rows.
+ */
+export interface BulkAction<TData> {
+  id: string
+  label: string
+  icon?: LucideIcon
+  destructive?: boolean
+  onSelect?: (rows: TData[]) => void | Promise<void>
+  submenu?: Array<{
+    id: string
+    label: string
+    onSelect: (rows: TData[]) => void | Promise<void>
+  }>
 }
 
 interface DataTableProps<TData> {
   columns: ColumnDef<TData>[]
   data: TData[]
   loading?: boolean
-  /** Global search box placeholder. */
-  searchPlaceholder?: string
-  /** Options for the status filter; `all` clears it. */
-  statusOptions: { value: string; label: string }[]
-  status: string
-  onStatusChange: (value: string) => void
-  /** Rendered inside a full-width row beneath an expanded row. */
-  renderSubRow?: (row: TData) => React.ReactNode
-  /** Which row is expanded, controlled by the page. */
-  expandedId?: string | null
   getRowId: (row: TData) => string
+  /** Columns the global search box looks at. */
+  searchKeys?: string[]
+  searchPlaceholder?: string
+  /** Optional single-value filter rendered next to the search box. */
+  filterOptions?: { value: string; label: string }[]
+  filterValue?: string
+  onFilterChange?: (value: string) => void
+  filterLabel?: string
+  /** Human labels for the column-visibility menu, which otherwise shows ids. */
+  columnLabels?: Record<string, string>
+  /** Rendered in a full-width row beneath the expanded row. */
+  renderSubRow?: (row: TData) => React.ReactNode
+  expandedId?: string | null
+  /** Shown in the ⋯ menu above the table; enabled once rows are selected. */
+  bulkActions?: BulkAction<TData>[]
   emptyMessage?: string
+  /** Extra controls rendered at the end of the toolbar. */
+  toolbarExtra?: React.ReactNode
+}
+
+/**
+ * Bulk actions menu.
+ *
+ * Sits in the toolbar directly above the rows it affects rather than in the
+ * page header — the action is about the selection, so it belongs beside it.
+ * Always rendered (so it is discoverable) but disabled until something is
+ * selected, with the count in the label once it is.
+ */
+function BulkActionsMenu<TData>({
+  actions,
+  table,
+  getRowId,
+}: {
+  actions: BulkAction<TData>[]
+  table: TanstackTable<TData>
+  getRowId: (row: TData) => string
+}) {
+  const selectedRows = table.getFilteredSelectedRowModel().rows.map((row) => row.original)
+  const count = selectedRows.length
+  const disabled = count === 0
+
+  const run = async (handler: (rows: TData[]) => void | Promise<void>) => {
+    if (disabled) return
+    await handler(selectedRows)
+    // Ids are stable, so a stale selection would keep pointing at deleted or
+    // already-updated rows. Clear it once the action has run.
+    table.resetRowSelection()
+  }
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="outline"
+          size="icon"
+          disabled={disabled}
+          aria-label={disabled ? 'Bulk actions' : `Bulk actions for ${count} selected`}
+          className="relative shrink-0"
+        >
+          <MoreHorizontal className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuLabel>
+          {count} {count === 1 ? 'row' : 'rows'} selected
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {actions.map((action) => {
+          const Icon = action.icon
+          if (action.submenu) {
+            return (
+              <DropdownMenuSub key={action.id}>
+                <DropdownMenuSubTrigger>
+                  {Icon && <Icon className="mr-2 size-4" />}
+                  {action.label}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  {action.submenu.map((item) => (
+                    <DropdownMenuItem key={item.id} onClick={() => void run(item.onSelect)}>
+                      {item.label}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            )
+          }
+          return (
+            <DropdownMenuItem
+              key={action.id}
+              onClick={() => action.onSelect && void run(action.onSelect)}
+              className={cn(action.destructive && 'text-destructive focus:text-destructive')}
+            >
+              {Icon && <Icon className="mr-2 size-4" />}
+              {action.label}
+            </DropdownMenuItem>
+          )
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
 }
 
 export function DataTable<TData>({
   columns,
   data,
   loading = false,
+  getRowId,
+  searchKeys = [],
   searchPlaceholder = 'Search…',
-  statusOptions,
-  status,
-  onStatusChange,
+  filterOptions,
+  filterValue,
+  onFilterChange,
+  filterLabel = 'Filter',
+  columnLabels = {},
   renderSubRow,
   expandedId,
-  getRowId,
+  bulkActions,
   emptyMessage = 'No results.',
+  toolbarExtra,
 }: DataTableProps<TData>) {
   const [sorting, setSorting] = React.useState<SortingState>([])
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([])
@@ -104,11 +217,11 @@ export function DataTable<TData>({
     getSortedRowModel: getSortedRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
-    // Search spans name/email/phone, matching what the old page searched.
     globalFilterFn: (row, _columnId, filterValue) => {
       const term = String(filterValue).toLowerCase().trim()
       if (!term) return true
-      return ['name', 'email', 'phone'].some((key) => {
+      if (searchKeys.length === 0) return true
+      return searchKeys.some((key) => {
         const value = row.getValue(key)
         return typeof value === 'string' && value.toLowerCase().includes(term)
       })
@@ -128,17 +241,21 @@ export function DataTable<TData>({
             onChange={(event) => setGlobalFilter(event.target.value)}
             placeholder={searchPlaceholder}
             className="pl-9"
-            aria-label="Search clients"
+            aria-label={searchPlaceholder}
           />
         </div>
 
-        <SelectMenu
-          className="w-full sm:w-[170px]"
-          aria-label="Filter by status"
-          value={status}
-          options={statusOptions}
-          onChange={onStatusChange}
-        />
+        {toolbarExtra}
+
+        {filterOptions && onFilterChange && (
+          <SelectMenu
+            className="w-full sm:w-[170px]"
+            aria-label={filterLabel}
+            value={filterValue ?? 'all'}
+            options={filterOptions}
+            onChange={onFilterChange}
+          />
+        )}
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -157,11 +274,15 @@ export function DataTable<TData>({
                   checked={column.getIsVisible()}
                   onCheckedChange={(value) => column.toggleVisibility(!!value)}
                 >
-                  {COLUMN_LABELS[column.id] ?? column.id}
+                  {columnLabels[column.id] ?? column.id}
                 </DropdownMenuCheckboxItem>
               ))}
           </DropdownMenuContent>
         </DropdownMenu>
+
+        {bulkActions && bulkActions.length > 0 && (
+          <BulkActionsMenu actions={bulkActions} table={table} getRowId={getRowId} />
+        )}
       </div>
 
       <div className="rounded-md border">

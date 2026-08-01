@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Plus, Loader2, Calendar, MessageCircle } from 'lucide-react'
+import { Plus, Loader2, Calendar, MessageCircle, Trash2, Tag } from 'lucide-react'
 import { addToast } from '@/lib/toast-store'
 import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
@@ -18,7 +18,7 @@ import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Label } from '@/components/ui/label'
-import { DataTable } from './data-table'
+import { DataTable, type BulkAction } from '@/components/ui/data-table'
 import { createColumns, LEAD_STATUSES, type Lead } from './columns'
 
 const leadSchema = z.object({
@@ -218,6 +218,68 @@ export default function LeadsPage() {
     setTranscriptOpen(true)
   }
 
+  /**
+   * Bulk status change. One request for the whole selection rather than a
+   * loop, so a 30-row change is a single round-trip.
+   */
+  const bulkUpdateStatus = useCallback(async (rows: Lead[], status: string) => {
+    if (!canEdit || rows.length === 0) return
+    const ids = rows.map((row) => row.id)
+    const supabase = createClient()
+    const { error } = await supabase.from('leads').update({ status }).in('id', ids)
+    if (error) {
+      addToast({ title: error.message, type: 'error', variant: 'compact' })
+      return
+    }
+    setLeads((current) =>
+      current.map((item) => (ids.includes(item.id) ? { ...item, status } : item))
+    )
+    addToast({
+      title: `${ids.length} ${ids.length === 1 ? 'client' : 'clients'} set to ${status}`,
+      type: 'success',
+      variant: 'compact',
+    })
+  }, [canEdit])
+
+  const bulkDelete = useCallback(async (rows: Lead[]) => {
+    if (!canEdit || rows.length === 0) return
+    const label = rows.length === 1 ? `${rows[0].name}` : `${rows.length} clients`
+    if (!window.confirm(`Delete ${label}? This cannot be undone.`)) return
+    const ids = rows.map((row) => row.id)
+    const supabase = createClient()
+    const { error } = await supabase.from('leads').delete().in('id', ids)
+    if (error) {
+      addToast({ title: error.message, type: 'error', variant: 'compact' })
+      return
+    }
+    setLeads((current) => current.filter((item) => !ids.includes(item.id)))
+    setExpandedId((current) => (current && ids.includes(current) ? null : current))
+    addToast({ title: `Deleted ${label}`, type: 'success', variant: 'compact' })
+  }, [canEdit])
+
+  const bulkActions = useMemo<BulkAction<Lead>[]>(() => {
+    if (!canEdit) return []
+    return [
+      {
+        id: 'status',
+        label: 'Change status',
+        icon: Tag,
+        submenu: LEAD_STATUSES.map((status) => ({
+          id: status,
+          label: status.charAt(0).toUpperCase() + status.slice(1),
+          onSelect: (rows: Lead[]) => bulkUpdateStatus(rows, status),
+        })),
+      },
+      {
+        id: 'delete',
+        label: 'Delete selected',
+        icon: Trash2,
+        destructive: true,
+        onSelect: bulkDelete,
+      },
+    ]
+  }, [canEdit, bulkUpdateStatus, bulkDelete])
+
   const columns = useMemo(
     () =>
       createColumns({
@@ -331,10 +393,21 @@ export default function LeadsPage() {
         columns={columns}
         data={leads}
         loading={loading}
+        searchKeys={['name', 'email', 'phone']}
         searchPlaceholder="Search name, email, or phone…"
-        statusOptions={STATUS_OPTIONS}
-        status={filter}
-        onStatusChange={setFilter}
+        filterOptions={STATUS_OPTIONS}
+        filterValue={filter}
+        onFilterChange={setFilter}
+        filterLabel="Filter by status"
+        columnLabels={{
+          name: 'Name',
+          email: 'Email',
+          phone: 'Phone',
+          source: 'Source',
+          status: 'Status',
+          created_at: 'Added',
+        }}
+        bulkActions={bulkActions}
         renderSubRow={renderSubRow}
         expandedId={expandedId}
         getRowId={(lead) => lead.id}

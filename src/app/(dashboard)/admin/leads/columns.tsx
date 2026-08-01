@@ -13,13 +13,13 @@
  */
 
 import type { ColumnDef } from '@tanstack/react-table'
-import { ArrowUpDown, ChevronRight, MoreHorizontal } from 'lucide-react'
+import { ChevronRight, MoreHorizontal } from 'lucide-react'
 import { format } from 'date-fns'
 
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
+import { selectColumn, SortableHeader, titleCase } from '@/components/ui/data-table-columns'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -70,33 +70,6 @@ const statusVariant: Record<string, 'default' | 'secondary' | 'destructive' | 'o
   lost: 'destructive',
 }
 
-function titleCase(value: string) {
-  return value.charAt(0).toUpperCase() + value.slice(1)
-}
-
-/** Sortable header button — the pattern from the shadcn guide. */
-function SortableHeader({
-  label,
-  sorted,
-  onToggle,
-}: {
-  label: string
-  sorted: false | 'asc' | 'desc'
-  onToggle: () => void
-}) {
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      onClick={onToggle}
-      className="-ml-3 h-8 data-[state=open]:bg-accent"
-    >
-      {label}
-      <ArrowUpDown className={cn('ml-2 h-3.5 w-3.5', sorted ? 'opacity-100' : 'opacity-50')} />
-    </Button>
-  )
-}
-
 export interface ColumnActions {
   canEdit: boolean
   onStatusChange: (lead: Lead, status: string) => void
@@ -111,32 +84,7 @@ export function createColumns({
   onViewDetails,
 }: ColumnActions): ColumnDef<Lead>[] {
   return [
-    {
-      id: 'select',
-      header: ({ table }) => (
-        <Checkbox
-          checked={
-            table.getIsAllPageRowsSelected() ||
-            (table.getIsSomePageRowsSelected() && 'indeterminate')
-          }
-          onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
-          aria-label="Select all"
-          className="translate-y-[2px]"
-        />
-      ),
-      cell: ({ row }) => (
-        <Checkbox
-          checked={row.getIsSelected()}
-          onCheckedChange={(value) => row.toggleSelected(!!value)}
-          aria-label={`Select ${row.original.name}`}
-          className="translate-y-[2px]"
-          // Stops the row's expand handler firing when ticking the box.
-          onClick={(event) => event.stopPropagation()}
-        />
-      ),
-      enableSorting: false,
-      enableHiding: false,
-    },
+    selectColumn<Lead>((lead) => lead.name),
     {
       accessorKey: 'name',
       header: ({ column }) => (
