@@ -26,11 +26,9 @@ import {
 } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Label } from '@/components/ui/label'
-import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { DataTable, type BulkAction } from '@/components/ui/data-table'
 import { CustomFieldsDialog } from './custom-fields-dialog'
-import { EditableCell } from './editable-cell'
 import { createColumns, LEAD_STATUSES, type Lead, type CustomField } from './columns'
 
 const leadSchema = z.object({
@@ -459,108 +457,65 @@ export default function LeadsPage() {
   const renderSubRow = useCallback(
     (lead: Lead) => (
       <Tabs defaultValue="details" className="p-6">
+        {/* Counts inline rather than in badges: a pill around a single digit
+            drew more attention than the number deserved. */}
         <TabsList>
           <TabsTrigger value="details">Details</TabsTrigger>
           <TabsTrigger value="activity">
             Viewings
             {appointments[lead.id]?.length ? (
-              <Badge variant="secondary" className="ml-2">{appointments[lead.id].length}</Badge>
+              <span className="ml-1.5 text-muted-foreground">
+                {appointments[lead.id].length}
+              </span>
             ) : null}
           </TabsTrigger>
           <TabsTrigger value="chats">
             Chats
             {chatLogs[lead.id]?.length ? (
-              <Badge variant="secondary" className="ml-2">{chatLogs[lead.id].length}</Badge>
+              <span className="ml-1.5 text-muted-foreground">{chatLogs[lead.id].length}</span>
             ) : null}
           </TabsTrigger>
         </TabsList>
 
+        {/* Details deliberately does NOT repeat email / phone / source / added
+            / custom fields — every one of those is already a column on the row
+            the user just expanded, and duplicating them was the bulk of the
+            noise here. This tab carries only what the row cannot show: the
+            free-text note, and who owns the client. */}
         <TabsContent value="details" className="mt-4">
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-            <div className="space-y-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_260px]">
+            <div className="space-y-1.5">
               <Label htmlFor={`notes-${lead.id}`}>Internal notes</Label>
               <Textarea
                 id={`notes-${lead.id}`}
                 defaultValue={lead.notes ?? ''}
                 disabled={!canEdit}
-                placeholder={canEdit ? 'Add context about this client…' : 'No notes.'}
-                className="min-h-[120px] bg-background"
-                // Saved on blur rather than per keystroke: one write when the
-                // user is done, and no debounce timer to leak.
+                placeholder={canEdit ? 'Add context about this client…' : 'No notes yet.'}
+                // Tall enough that a typical note is readable without the
+                // inner scrollbar the previous 120px box forced.
+                className="min-h-[180px] resize-y bg-background leading-relaxed"
                 onBlur={(event) => void saveNotes(lead, event.target.value)}
               />
-              <p className="text-sm text-muted-foreground">
-                {canEdit ? 'Saved automatically when you click away.' : 'Read only.'}
-              </p>
+              {canEdit && (
+                <p className="text-xs text-muted-foreground">Saved when you click away.</p>
+              )}
             </div>
 
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label>Assignment</Label>
-                <OperationalAssignmentSelect
-                  type="client"
-                  permission="clients"
-                  recordId={lead.id}
-                  value={lead.assigned_to}
-                  onAssigned={(assigned_to) =>
-                    setLeads((current) =>
-                      current.map((item) =>
-                        item.id === lead.id ? { ...item, assigned_to } : item
-                      )
+            <div className="space-y-1.5">
+              <Label>Assigned to</Label>
+              <OperationalAssignmentSelect
+                type="client"
+                permission="clients"
+                recordId={lead.id}
+                value={lead.assigned_to}
+                onAssigned={(assigned_to) =>
+                  setLeads((current) =>
+                    current.map((item) =>
+                      item.id === lead.id ? { ...item, assigned_to } : item
                     )
-                  }
-                />
-              </div>
-
-              <Separator />
-
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-                <div>
-                  <dt className="text-muted-foreground">Source</dt>
-                  <dd className="mt-0.5 font-medium">
-                    {lead.source
-                      ? lead.source.charAt(0).toUpperCase() + lead.source.slice(1)
-                      : '—'}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Added</dt>
-                  <dd className="mt-0.5 font-medium">
-                    {format(new Date(lead.created_at), 'MMM d, yyyy')}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Email</dt>
-                  <dd className="mt-0.5 truncate font-medium">{lead.email || '—'}</dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Phone</dt>
-                  <dd className="mt-0.5 font-medium">{lead.phone || '—'}</dd>
-                </div>
-              </dl>
-
-              {customFields.length > 0 && (
-                <>
-                  <Separator />
-                  <div className="space-y-2">
-                    <Label>Custom fields</Label>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {customFields.map((field) => (
-                        <div key={field.id} className="space-y-1">
-                          <span className="text-sm text-muted-foreground">{field.name}</span>
-                          <EditableCell
-                            value={customValues[`${lead.id}:${field.id}`] ?? null}
-                            type={field.field_type}
-                            options={field.options}
-                            disabled={!canEdit}
-                            onCommit={(next) => saveCustomValue(lead, field, next)}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </>
-              )}
+                  )
+                }
+              />
             </div>
           </div>
         </TabsContent>
@@ -624,7 +579,7 @@ export default function LeadsPage() {
         </TabsContent>
       </Tabs>
     ),
-    [appointments, chatLogs, canEdit, customFields, customValues, saveCustomValue, saveNotes]
+    [appointments, chatLogs, canEdit, saveNotes]
   )
 
   return (
