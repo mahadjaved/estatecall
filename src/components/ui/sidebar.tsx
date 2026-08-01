@@ -195,13 +195,13 @@ export const Sidebar = React.forwardRef<
       )}
       {...props}
     >
-      {/* Inner surface: floating card in default mode, plain full-height panel in sticky mode that matches the reference photo (normal sidebar with border-r, flush to edge). */}
+      {/* Inner surface: floating card in default mode (no shadow per request), plain full-height panel in sticky mode that matches the reference photo (normal sidebar with border-r, flush to edge). */}
       <div
         className={cn(
           'flex h-full flex-col overflow-hidden',
           sticky
             ? 'bg-sidebar'
-            : 'rounded-2xl border border-border bg-background shadow-soft'
+            : 'rounded-2xl border border-border bg-background'
         )}
       >
         {children}
@@ -418,11 +418,14 @@ export const SidebarMenuButton = React.forwardRef<
   const { state, isMobile } = useSidebar()
   const sticky = useStickySidebar()
 
-  // In sticky (normal sidebar) mode, match shadcn's default sidebar styling from reference photo:
-  // bg-sidebar-accent / text-sidebar-accent-foreground for active, hover same.
-  const stickyActive = sticky
+  // Compact styling in sticky mode per request, but keep active tint same as floating (bg-primary/10 text-primary)
+  const compact = sticky
+    ? 'px-2.5 py-1.5 gap-2 text-[13px] rounded-lg [&>svg]:size-3.5 group-data-[state=collapsed]/sidebar:!p-0'
+    : ''
+
+  const stickyColors = sticky
     ? isActive
-      ? 'bg-sidebar-accent text-sidebar-accent-foreground shadow-xs'
+      ? 'bg-primary/10 text-primary shadow-xs'
       : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
     : undefined
 
@@ -432,8 +435,9 @@ export const SidebarMenuButton = React.forwardRef<
       data-slot="sidebar-menu-button"
       data-active={isActive}
       className={cn(
-        sidebarMenuButtonVariants({ isActive: sticky ? false : isActive }),
-        stickyActive,
+        sidebarMenuButtonVariants({ isActive }),
+        compact,
+        stickyColors,
         className
       )}
       {...props}
