@@ -2,6 +2,8 @@ import type { Metadata } from 'next'
 import '../styles/globals.css'
 import { ThemeProvider } from '@/components/theme-provider'
 import { AccentBootScript } from '@/components/accent-boot-script'
+import { AccentPersistence } from '@/components/accent-persistence'
+import { FontBootScript } from '@/components/font-boot-script'
 import { Toaster } from '@/components/ui/sonner'
 
 export const metadata: Metadata = {
@@ -19,10 +21,20 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           rel="stylesheet"
           href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
         />
+        {/* Geist is offered alongside Inter in Settings → Appearance. Both are
+            requested up front so switching between them is instant rather than
+            showing a flash of fallback text on first selection. */}
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Geist:wght@300..800&display=swap"
+        />
         <AccentBootScript />
+        <FontBootScript />
       </head>
       <body className="font-sans antialiased bg-background text-foreground">
         <ThemeProvider>
+          {/* Re-applies the accent if a theme switch clears it. */}
+          <AccentPersistence />
           {children}
           <Toaster />
         </ThemeProvider>

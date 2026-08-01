@@ -13,10 +13,17 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
+import { cn } from '@/lib/utils'
 import { SelectMenu } from '@/components/ui/select-menu'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { ScrollArea } from '@/components/ui/scroll-area'
 
 interface Ticket {
   id: string
@@ -38,11 +45,13 @@ interface TicketMessage {
   created_at: string
 }
 
-const statusBadge: Record<string, { bg: string; color: string }> = {
-  open: { bg: '#dcfce7', color: '#166534' },
-  in_progress: { bg: '#ffedd5', color: '#9a3412' },
-  resolved: { bg: '#e0e7ff', color: '#3730a3' },
-  closed: { bg: '#f3f4f6', color: '#6b7280' },
+/** Badge variants rather than fixed hex pairs, so statuses follow the theme
+ *  (including monochrome) instead of staying green/orange/indigo. */
+const statusVariant: Record<string, 'default' | 'secondary' | 'outline'> = {
+  open: 'default',
+  in_progress: 'secondary',
+  resolved: 'outline',
+  closed: 'outline',
 }
 
 const statusLabels: Record<string, string> = {
@@ -58,15 +67,15 @@ type FilterTab = (typeof filterTabs)[number]
 function StatusIcon({ status }: { status: string }) {
   switch (status) {
     case 'open':
-      return <Circle className="w-3.5 h-3.5" fill="#22c55e" stroke="#22c55e" />
+      return <Circle className="size-3.5 fill-[hsl(var(--success))] text-[hsl(var(--success))]" />
     case 'in_progress':
-      return <Clock className="w-3.5 h-3.5" style={{ color: '#f97316' }} />
+      return <Clock className="size-3.5 text-[hsl(var(--warning))]" />
     case 'resolved':
-      return <CheckCircle2 className="w-3.5 h-3.5" style={{ color: '#4f46e5' }} />
+      return <CheckCircle2 className="size-3.5 text-[hsl(var(--info))]" />
     case 'closed':
-      return <CheckCircle2 className="w-3.5 h-3.5" style={{ color: '#9ca3af' }} />
+      return <CheckCircle2 className="size-3.5 text-muted-foreground" />
     default:
-      return <Circle className="w-3.5 h-3.5" style={{ color: 'var(--text-4)' }} />
+      return <Circle className="size-3.5 text-muted-foreground" />
   }
 }
 
@@ -226,337 +235,150 @@ export default function TicketsPage() {
     setUpdatingStatus(false)
   }
 
-  const activeTicketIdx = filteredTickets.findIndex((t) => t.id === activeTicketId)
-
   return (
-    <div
-      className="animate-fade-in"
-      style={{ height: 'calc(100vh - 8rem)', display: 'flex', flexDirection: 'column' }}
-    >
-      <div className="flex items-center justify-between mb-4">
-        <div>
-          <h1 className="text-xl font-bold" style={{ color: 'var(--text-1)' }}>
-            Tickets
-          </h1>
-          <p className="text-sm mt-0.5" style={{ color: 'var(--text-3)' }}>
-            Manage support conversations
-          </p>
-        </div>
+    <div className="flex h-[calc(100vh-8rem)] flex-col gap-6 animate-in fade-in duration-500">
+      <div className="flex flex-col gap-1">
+        <h1 className="text-3xl font-bold tracking-tight">Tickets</h1>
+        <p className="text-muted-foreground">Manage support conversations.</p>
       </div>
 
-      <div style={{ flex: 1, display: 'flex', gap: '16px', minHeight: 0 }}>
-        {/* Left Panel - Ticket List */}
-        <div
-          style={{
-            width: '380px',
-            minWidth: '320px',
-            display: 'flex',
-            flexDirection: 'column',
-            background: 'var(--bg-surface)',
-            border: '1px solid hsl(var(--divider))',
-            borderRadius: '12px',
-            overflow: 'hidden',
-          }}
-        >
-          {/* Search */}
-          <div style={{ padding: '12px 16px', borderBottom: '1px solid hsl(var(--divider))' }}>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '8px 12px',
-                borderRadius: '8px',
-                background: 'var(--bg-raised)',
-                border: '1px solid hsl(var(--divider))',
-              }}
-            >
-              <Search className="w-4 h-4" style={{ color: 'var(--text-3)' }} />
-              <input
-                type="text"
-                placeholder="Search tickets..."
+      <div className="flex min-h-0 flex-1 gap-4">
+        {/* ---- Ticket list ---- */}
+        <div className="flex w-[340px] shrink-0 flex-col overflow-hidden rounded-xl border bg-card">
+          <div className="space-y-3 border-b p-3">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                style={{
-                  flex: 1,
-                  border: 'none',
-                  outline: 'none',
-                  background: 'transparent',
-                  fontSize: '13px',
-                  color: 'var(--text-1)',
-                }}
+                placeholder="Search tickets…"
+                className="pl-9"
+                aria-label="Search tickets"
               />
             </div>
+
+            {/* A five-item TabsList needs ~315px of label and padding, but this
+                column is 340px wide — the triggers overflowed their rounded
+                container. A select holds the same five options in fixed width,
+                and matches how Clients and Appointments filter by status. */}
+            <SelectMenu
+              className="w-full"
+              aria-label="Filter by status"
+              value={filter}
+              onChange={(v) => setFilter(v as FilterTab)}
+              options={filterTabs.map((tab) => ({
+                value: tab,
+                label: tab === 'all' ? 'All statuses' : statusLabels[tab] ?? tab,
+              }))}
+            />
           </div>
 
-          {/* Filter Tabs */}
-          <div
-            style={{
-              display: 'flex',
-              gap: '4px',
-              padding: '8px 16px',
-              borderBottom: '1px solid hsl(var(--divider))',
-              overflowX: 'auto',
-            }}
-          >
-            {filterTabs.map((tab) => (
-              <button
-                key={tab}
-                onClick={() => setFilter(tab)}
-                style={{
-                  padding: '4px 10px',
-                  borderRadius: '6px',
-                  fontSize: '12px',
-                  fontWeight: 500,
-                  border: 'none',
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                  background: filter === tab ? 'var(--teal-600)' : 'transparent',
-                  color: filter === tab ? '#fff' : 'var(--text-3)',
-                  transition: 'all 0.15s',
-                }}
-              >
-                {tab === 'all'
-                  ? 'All'
-                  : tab === 'in_progress'
-                  ? 'Active'
-                  : tab.charAt(0).toUpperCase() + tab.slice(1)}
-              </button>
-            ))}
-          </div>
-
-          {/* Ticket List */}
-          <div style={{ flex: 1, overflowY: 'auto' }}>
+          <ScrollArea className="min-h-0 flex-1">
             {loading ? (
-              <div style={{ display: 'flex', justifyContent: 'center', padding: '40px 0' }}>
-                <Loader2 className="w-5 h-5 animate-spin" style={{ color: 'var(--teal-500)' }} />
+              <div className="space-y-3 p-3">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <div key={i} className="flex gap-3">
+                    <Skeleton className="size-9 shrink-0 rounded-full" />
+                    <div className="flex-1 space-y-2">
+                      <Skeleton className="h-3.5 w-2/3" />
+                      <Skeleton className="h-3 w-full" />
+                    </div>
+                  </div>
+                ))}
               </div>
             ) : filteredTickets.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '40px 16px' }}>
-                <MessageSquare
-                  className="w-10 h-10 mx-auto mb-3"
-                  style={{ color: 'var(--text-3)' }}
-                />
-                <p className="text-[13px] font-medium" style={{ color: 'var(--text-3)' }}>
-                  No tickets found
-                </p>
-                <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>
-                  {search ? 'Try a different search' : 'No tickets yet'}
-                </p>
+              <div className="flex flex-col items-center justify-center gap-2 py-16 text-center">
+                <MessageSquare className="size-8 text-muted-foreground/50" />
+                <p className="text-sm text-muted-foreground">No tickets found.</p>
               </div>
             ) : (
-              filteredTickets.map((ticket) => {
-                const isSelected = ticket.id === activeTicketId
-                const badge = statusBadge[ticket.status] ?? statusBadge.open
-                return (
-                  <div
-                    key={ticket.id}
-                    onClick={() => setActiveTicketId(ticket.id)}
-                    style={{
-                      padding: '12px 16px',
-                      cursor: 'pointer',
-                      borderBottom: '1px solid hsl(var(--divider))',
-                      background: isSelected ? 'var(--bg-raised)' : 'transparent',
-                      borderLeft: isSelected ? '3px solid var(--teal-600)' : '3px solid transparent',
-                      transition: 'background 0.15s',
-                    }}
-                    onMouseEnter={(e) => {
-                      if (!isSelected) e.currentTarget.style.background = 'var(--bg-raised)'
-                    }}
-                    onMouseLeave={(e) => {
-                      if (!isSelected) e.currentTarget.style.background = 'transparent'
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-                      <div
-                        style={{
-                          width: '32px',
-                          height: '32px',
-                          borderRadius: '50%',
-                          background: 'var(--bg-raised)',
-                          border: '1px solid hsl(var(--divider))',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          color: 'var(--text-2)',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {ticket.client_name.charAt(0).toUpperCase()}
-                      </div>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: '8px',
-                          }}
-                        >
-                          <span
-                            className="text-[13px] font-medium"
-                            style={{
-                              color: 'var(--text-1)',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
+              <div className="divide-y">
+                {filteredTickets.map((ticket) => {
+                  const active = ticket.id === activeTicketId
+                  return (
+                    <button
+                      key={ticket.id}
+                      type="button"
+                      onClick={() => setActiveTicketId(ticket.id)}
+                      aria-current={active ? 'true' : undefined}
+                      className={cn(
+                        'flex w-full gap-3 p-3 text-left transition-colors',
+                        active ? 'bg-muted' : 'hover:bg-muted/50'
+                      )}
+                    >
+                      <Avatar className="size-9 shrink-0">
+                        <AvatarFallback className="text-xs">
+                          {ticket.client_name.charAt(0).toUpperCase()}
+                        </AvatarFallback>
+                      </Avatar>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-sm font-medium">
                             {ticket.client_name}
                           </span>
-                          <span
-                            style={{
-                              fontSize: '10px',
-                              color: 'var(--text-3)',
-                              whiteSpace: 'nowrap',
-                              flexShrink: 0,
-                            }}
-                          >
+                          <span className="shrink-0 text-xs text-muted-foreground">
                             {format(new Date(ticket.created_at), 'MMM d')}
                           </span>
                         </div>
-                        <div
-                          className="text-[11px]"
-                          style={{
-                            color: 'var(--text-3)',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
+                        <p className="truncate text-xs text-muted-foreground">
                           {ticket.client_email}
-                        </div>
-                        <div
-                          className="text-[12px]"
-                          style={{
-                            color: 'var(--text-2)',
-                            marginTop: '4px',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {ticket.subject}
-                        </div>
-                        <div style={{ marginTop: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        </p>
+                        <p className="mt-1 truncate text-sm">{ticket.subject}</p>
+                        <div className="mt-1.5 flex items-center gap-1.5">
                           <StatusIcon status={ticket.status} />
-                          <span
-                            style={{
-                              fontSize: '10px',
-                              fontWeight: 600,
-                              padding: '2px 6px',
-                              borderRadius: '4px',
-                              background: badge.bg,
-                              color: badge.color,
-                            }}
+                          <Badge
+                            variant={statusVariant[ticket.status] ?? 'secondary'}
+                            className="text-[10px]"
                           >
                             {statusLabels[ticket.status] ?? ticket.status}
-                          </span>
+                          </Badge>
                         </div>
                       </div>
-                    </div>
-                  </div>
-                )
-              })
+                    </button>
+                  )
+                })}
+              </div>
             )}
-          </div>
+          </ScrollArea>
         </div>
 
-        {/* Right Panel - Conversation */}
-        <div
-          style={{
-            flex: 1,
-            display: 'flex',
-            flexDirection: 'column',
-            background: 'var(--bg-surface)',
-            border: '1px solid hsl(var(--divider))',
-            borderRadius: '12px',
-            overflow: 'hidden',
-            minWidth: 0,
-          }}
-        >
+        {/* ---- Conversation ---- */}
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card">
           {!activeTicket ? (
-            <div
-              style={{
-                flex: 1,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexDirection: 'column',
-                gap: '12px',
-              }}
-            >
-              <MessageSquare className="w-12 h-12" style={{ color: 'var(--text-3)' }} />
-              <p className="text-[14px] font-medium" style={{ color: 'var(--text-3)' }}>
-                Select a ticket to view conversation
-              </p>
-              <p className="text-[12px]" style={{ color: 'var(--text-3)' }}>
-                Choose from the list on the left
-              </p>
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
+              <MessageSquare className="size-12 text-muted-foreground/40" />
+              <p className="text-sm font-medium">Select a ticket to view the conversation</p>
+              <p className="text-sm text-muted-foreground">Choose one from the list on the left.</p>
             </div>
           ) : (
             <>
-              {/* Ticket Header */}
-              <div
-                style={{
-                  padding: '16px 20px',
-                  borderBottom: '1px solid hsl(var(--divider))',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '12px',
-                  flexWrap: 'wrap',
-                }}
-              >
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div
-                    className="text-[15px] font-semibold"
-                    style={{
-                      color: 'var(--text-1)',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {activeTicket.subject}
-                  </div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '12px',
-                      marginTop: '4px',
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <span
-                      className="text-[12px]"
-                      style={{ color: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: '4px' }}
-                    >
-                      <User className="w-3 h-3" />
-                      {activeTicket.client_email}
-                    </span>
-                    <span className="text-[12px]" style={{ color: 'var(--text-3)' }}>
-                      {format(new Date(activeTicket.created_at), 'MMM d, yyyy h:mm a')}
-                    </span>
-                  </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold">{activeTicket.subject}</p>
+                  <p className="mt-0.5 flex items-center gap-1.5 truncate text-sm text-muted-foreground">
+                    <User className="size-3.5 shrink-0" />
+                    {activeTicket.client_name} · {activeTicket.client_email}
+                  </p>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                <div className="flex items-center gap-2">
                   <OperationalAssignmentSelect
                     type="ticket"
                     permission="tickets"
                     recordId={activeTicket.id}
                     value={activeTicket.assigned_to}
-                    onAssigned={(assigned_to) => setTickets((current) => current.map((ticket) => ticket.id === activeTicket.id ? { ...ticket, assigned_to } : ticket))}
+                    onAssigned={(assigned_to) =>
+                      setTickets((prev) =>
+                        prev.map((t) =>
+                          t.id === activeTicket.id ? { ...t, assigned_to } : t
+                        )
+                      )
+                    }
                   />
-                  <StatusIcon status={activeTicket.status} />
                   <SelectMenu
                     size="sm"
-                    align="right"
+                    className="w-[150px]"
+                    disabled={!canEdit}
                     aria-label="Ticket status"
-                    disabled={updatingStatus || !canEdit}
                     value={activeTicket.status}
                     onChange={(v) => handleStatusChange(activeTicket.id, v)}
                     options={[
@@ -566,116 +388,76 @@ export default function TicketsPage() {
                       { value: 'closed', label: 'Closed' },
                     ]}
                   />
-                  {updatingStatus && <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: 'var(--text-3)' }} />}
+                  {updatingStatus && (
+                    <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                  )}
                 </div>
               </div>
 
-              {/* Message Thread */}
-              <div
-                style={{
-                  flex: 1,
-                  overflowY: 'auto',
-                  padding: '20px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '16px',
-                  minHeight: 0,
-                }}
-              >
-                {messagesLoading ? (
-                  <div style={{ display: 'flex', justifyContent: 'center', padding: '40px 0' }}>
-                <Loader2 className="w-5 h-5 animate-spin" style={{ color: 'var(--teal-500)' }} />
-                  </div>
-                ) : messages.length === 0 ? (
-                  <div
-                    style={{
-                      flex: 1,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexDirection: 'column',
-                      gap: '8px',
-                    }}
-                  >
-                    <MessageSquare className="w-8 h-8" style={{ color: 'var(--text-3)' }} />
-                    <p className="text-[13px]" style={{ color: 'var(--text-3)' }}>
-                      No messages yet
-                    </p>
-                  </div>
-                ) : (
-                  messages.map((msg) => {
-                    const isAgent = msg.sender_type === 'agent'
-                    return (
-                      <div
-                        key={msg.id}
-                        style={{
-                          display: 'flex',
-                          justifyContent: isAgent ? 'flex-end' : 'flex-start',
-                        }}
-                      >
+              {/* Message thread */}
+              <ScrollArea className="min-h-0 flex-1">
+                <div className="space-y-4 p-5">
+                  {messagesLoading ? (
+                    <div className="space-y-4">
+                      {Array.from({ length: 3 }).map((_, i) => (
                         <div
-                          style={{
-                            maxWidth: '70%',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: isAgent ? 'flex-end' : 'flex-start',
-                          }}
+                          key={i}
+                          className={cn('flex', i % 2 === 0 ? 'justify-start' : 'justify-end')}
+                        >
+                          <Skeleton className="h-14 w-[60%] rounded-lg" />
+                        </div>
+                      ))}
+                    </div>
+                  ) : messages.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center gap-2 py-16">
+                      <MessageSquare className="size-8 text-muted-foreground/50" />
+                      <p className="text-sm text-muted-foreground">No messages yet.</p>
+                    </div>
+                  ) : (
+                    messages.map((msg) => {
+                      const isAgent = msg.sender_type === 'agent'
+                      return (
+                        <div
+                          key={msg.id}
+                          className={cn('flex', isAgent ? 'justify-end' : 'justify-start')}
                         >
                           <div
-                            className="text-[11px] font-medium"
-                            style={{
-                              color: 'var(--text-3)',
-                              marginBottom: '4px',
-                            }}
+                            className={cn(
+                              'flex max-w-[75%] flex-col',
+                              isAgent ? 'items-end' : 'items-start'
+                            )}
                           >
-                            {msg.sender_name}
-                          </div>
-                          <div
-                            style={{
-                              padding: '10px 14px',
-                              borderRadius: isAgent ? '12px 12px 4px 12px' : '12px 12px 12px 4px',
-                              background: isAgent ? 'var(--teal-600)' : 'var(--bg-raised)',
-                              border: isAgent ? 'none' : '1px solid hsl(var(--divider))',
-                              color: isAgent ? '#fff' : 'var(--text-1)',
-                              fontSize: '13px',
-                              lineHeight: '1.5',
-                              wordBreak: 'break-word',
-                            }}
-                          >
-                            {msg.message}
-                          </div>
-                          <div
-                            className="text-[10px]"
-                            style={{
-                              color: 'var(--text-3)',
-                              marginTop: '4px',
-                            }}
-                          >
-                            {format(new Date(msg.created_at), 'MMM d, h:mm a')}
+                            <span className="mb-1 text-xs text-muted-foreground">
+                              {msg.sender_name}
+                            </span>
+                            <div
+                              className={cn(
+                                'whitespace-pre-wrap break-words rounded-lg px-3.5 py-2.5 text-sm leading-relaxed',
+                                isAgent
+                                  ? 'rounded-br-sm bg-primary text-primary-foreground'
+                                  : 'rounded-bl-sm border bg-muted'
+                              )}
+                            >
+                              {msg.message}
+                            </div>
+                            <span className="mt-1 text-xs text-muted-foreground">
+                              {format(new Date(msg.created_at), 'MMM d, h:mm a')}
+                            </span>
                           </div>
                         </div>
-                      </div>
-                    )
-                  })
-                )}
-                <div ref={messagesEndRef} />
-              </div>
+                      )
+                    })
+                  )}
+                  <div ref={messagesEndRef} />
+                </div>
+              </ScrollArea>
 
-              {/* Input Bar */}
-              <div
-                style={{
-                  padding: '12px 20px',
-                  borderTop: '1px solid hsl(var(--divider))',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '10px',
-                }}
-              >
-                <input
-                  type="text"
-                  placeholder="Type your reply..."
+              {/* Composer */}
+              <div className="flex items-center gap-2 border-t p-3">
+                <Input
                   value={replyText}
                   disabled={!canEdit}
+                  placeholder={canEdit ? 'Type your reply…' : 'You have read-only access'}
                   onChange={(e) => setReplyText(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) {
@@ -683,48 +465,21 @@ export default function TicketsPage() {
                       handleSendReply()
                     }
                   }}
-                  style={{
-                    flex: 1,
-                    padding: '10px 14px',
-                    borderRadius: '8px',
-                    border: '1px solid hsl(var(--divider))',
-                    background: 'var(--bg-raised)',
-                    fontSize: '13px',
-                    color: 'var(--text-1)',
-                    outline: 'none',
-                  }}
+                  aria-label="Reply message"
                 />
-                <button
+                <Button
+                  size="icon"
                   onClick={handleSendReply}
                   disabled={!canEdit || replyText.trim() === '' || sending}
-                  style={{
-                    width: '38px',
-                    height: '38px',
-                    borderRadius: '8px',
-                    border: 'none',
-                    background:
-                      replyText.trim() === '' || sending
-                        ? 'var(--bg-raised)'
-                        : 'var(--teal-600)',
-                    color:
-                      replyText.trim() === '' || sending
-                        ? 'var(--text-3)'
-                        : '#fff',
-                    cursor:
-                      replyText.trim() === '' || sending ? 'not-allowed' : 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    transition: 'all 0.15s',
-                  }}
+                  aria-label="Send reply"
+                  className="shrink-0"
                 >
                   {sending ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <Loader2 className="size-4 animate-spin" />
                   ) : (
-                    <Send className="w-4 h-4" />
+                    <Send className="size-4" />
                   )}
-                </button>
+                </Button>
               </div>
             </>
           )}

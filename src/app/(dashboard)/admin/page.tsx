@@ -36,7 +36,14 @@ import {
 } from 'recharts'
 import { useId } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { format, startOfWeek, endOfWeek, eachDayOfInterval } from 'date-fns'
+import {
+  format,
+  startOfWeek,
+  endOfWeek,
+  startOfMonth,
+  endOfMonth,
+  eachDayOfInterval,
+} from 'date-fns'
 import { type Listing, type Lead } from '@/types'
 import Link from 'next/link'
 import { cn, formatPrice } from '@/lib/utils'
@@ -48,6 +55,8 @@ import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
+import { SelectMenu } from '@/components/ui/select-menu'
+import { TodaysBrief } from './todays-brief'
 
 interface Stats {
   totalAgents: number
@@ -76,6 +85,14 @@ interface WeekAppointment {
   appointments: number
   fullDate: string
 }
+
+/** Range shown by the Appointments chart. */
+type ChartRange = 'week' | 'month'
+
+const RANGE_OPTIONS = [
+  { value: 'week', label: 'This week' },
+  { value: 'month', label: 'This month' },
+]
 
 interface LeadSource {
   name: string
@@ -177,13 +194,14 @@ export default function DashboardPage() {
   const [deltas, setDeltas] = useState<Deltas>({ agents: null, appointments: null, leads: null, activeLeads: null })
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [weekData, setWeekData] = useState<WeekAppointment[]>([])
+  const [chartRange, setChartRange] = useState<ChartRange>('week')
   const [sourceData, setSourceData] = useState<LeadSource[]>([])
   const [loading, setLoading] = useState(true)
   const [listings, setListings] = useState<Listing[]>([])
   const [clients, setClients] = useState<Lead[]>([])
   const [chatLogs, setChatLogs] = useState<ChatLog[]>([])
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (range: ChartRange) => {
     const supabase = createClient()
 
     const { data: { user } } = await supabase.auth.getUser()
@@ -263,31 +281,37 @@ export default function DashboardPage() {
     setAppointments(recentAppointments ?? [])
 
     const now = new Date()
-    const weekStart = startOfWeek(now, { weekStartsOn: 1 })
-    const weekEnd = endOfWeek(now, { weekStartsOn: 1 })
-    const weekDays = eachDayOfInterval({ start: weekStart, end: weekEnd })
+    const isMonth = range === 'month'
+    const rangeStart = isMonth ? startOfMonth(now) : startOfWeek(now, { weekStartsOn: 1 })
+    const rangeEnd = isMonth ? endOfMonth(now) : endOfWeek(now, { weekStartsOn: 1 })
+    const rangeDays = eachDayOfInterval({ start: rangeStart, end: rangeEnd })
 
-    const { data: weekAppointments } = await supabase
+    const { data: rangeAppointments } = await supabase
       .from('appointments')
       .select('scheduled_at')
       .eq('business_id', business.id)
-      .gte('scheduled_at', weekStart.toISOString())
-      .lte('scheduled_at', weekEnd.toISOString())
+      .gte('scheduled_at', rangeStart.toISOString())
+      .lte('scheduled_at', rangeEnd.toISOString())
 
+    // Keyed by calendar date, not weekday name: across a month the same
+    // weekday recurs four or five times, so 'EEE' would collapse them all
+    // into one bucket.
     const appointmentCounts: Record<string, number> = {}
-    weekDays.forEach((day) => {
-      appointmentCounts[format(day, 'EEE')] = 0
+    rangeDays.forEach((day) => {
+      appointmentCounts[format(day, 'yyyy-MM-dd')] = 0
     })
-    ;(weekAppointments ?? []).forEach((apt: { scheduled_at: string }) => {
-      const dayName = format(new Date(apt.scheduled_at), 'EEE')
-      if (dayName in appointmentCounts) {
-        appointmentCounts[dayName]++
+    ;(rangeAppointments ?? []).forEach((apt: { scheduled_at: string }) => {
+      const key = format(new Date(apt.scheduled_at), 'yyyy-MM-dd')
+      if (key in appointmentCounts) {
+        appointmentCounts[key]++
       }
     })
-    setWeekData(weekDays.map((day) => ({
-      name: format(day, 'EEE'),
+    setWeekData(rangeDays.map((day) => ({
+      // A month of 'MMM d' labels will not fit, so only some are drawn — the
+      // tick formatter below thins them out.
+      name: isMonth ? format(day, 'd') : format(day, 'EEE'),
       fullDate: format(day, 'MMM d'),
-      appointments: appointmentCounts[format(day, 'EEE')],
+      appointments: appointmentCounts[format(day, 'yyyy-MM-dd')],
     })))
 
     const { data: leads } = await supabase
@@ -339,8 +363,8 @@ export default function DashboardPage() {
   }, [])
 
   useEffect(() => {
-    fetchData()
-  }, [fetchData])
+    fetchData(chartRange)
+  }, [fetchData, chartRange])
 
   const statCards = [
     { label: 'Total Agents', value: stats.totalAgents, icon: Bot, delta: deltas.agents, unit: 'Agents', fallback: 'No change this month' },
@@ -372,10 +396,9 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-8 animate-in fade-in duration-700">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-3xl font-bold tracking-tight">Dashboard Overview</h1>
-        <p className="text-muted-foreground text-sm">Welcome back. Here is what&apos;s happening today.</p>
-      </div>
+      {/* The brief carries the page heading — its greeting replaces the old
+          static "Dashboard Overview" title and welcome subtitle. */}
+      <TodaysBrief />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {statCards.map((card, i) => {
@@ -407,24 +430,38 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-7 gap-6">
-        {/* Weekly Activity — Area Chart Gradient */}
-        <Card className="lg:col-span-4 overflow-hidden">
-          <CardHeader className="border-b bg-muted/20">
-              <div className="flex items-center justify-between">
+        {/* Appointments — Area Chart Gradient */}
+        <Card className="lg:col-span-4 overflow-hidden flex flex-col">
+          <CardHeader className="border-b bg-muted/20 py-4">
+              <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <TrendingUp className="w-4 h-4 text-primary" />
-                  <CardTitle className="text-base">Weekly Activity</CardTitle>
+                  <CardTitle className="text-base">Appointments</CardTitle>
                 </div>
+                <SelectMenu
+                  size="sm"
+                  className="w-[130px]"
+                  aria-label="Appointments range"
+                  value={chartRange}
+                  options={RANGE_OPTIONS}
+                  onChange={(value) => setChartRange(value as ChartRange)}
+                />
               </div>
-            <CardDescription>Appointments scheduled per day this week</CardDescription>
+            <CardDescription>
+              {chartRange === 'month'
+                ? 'Appointments scheduled per day this month'
+                : 'Appointments scheduled per day this week'}
+            </CardDescription>
           </CardHeader>
-          <CardContent className="p-6">
-            <div className="h-[300px]">
+          {/* flex-1 lets the plot absorb the card's height instead of leaving a
+              dead band under a fixed-height chart. */}
+          <CardContent className="p-4 pt-5 flex-1 flex flex-col">
+            <div className="flex-1 min-h-[240px]">
               {loading ? (
                 <Skeleton className="w-full h-full" />
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={weekData} margin={{ left: -10, right: 10, top: 10, bottom: 0 }}>
+                  <AreaChart data={weekData} margin={{ left: -18, right: 8, top: 4, bottom: 0 }}>
                     <defs>
                       <linearGradient id={`areaGrad-${chartGradId}`} x1="0" y1="0" x2="0" y2="1">
                         <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.4} />
@@ -442,9 +479,14 @@ export default function DashboardPage() {
                       tick={{ fontSize: 12, fill: 'hsl(var(--muted-foreground))' }}
                       axisLine={false}
                       tickLine={false}
+                      // A 31-day month cannot show every label without
+                      // overlapping — draw roughly every third day.
+                      interval={chartRange === 'month' ? 2 : 0}
+                      minTickGap={4}
                     />
                     <YAxis
                       allowDecimals={false}
+                      width={34}
                       tick={{ fontSize: 12, fill: 'hsl(var(--muted-foreground))' }}
                       axisLine={false}
                       tickLine={false}
@@ -459,7 +501,15 @@ export default function DashboardPage() {
                       }}
                       labelStyle={{ color: 'hsl(var(--card-foreground))', fontWeight: 600 }}
                       itemStyle={{ color: 'hsl(var(--card-foreground))' }}
-                      formatter={(value: any) => [`${value} appointments`, 'Count']}
+                      formatter={(value: any) => [
+                        `${value} ${value === 1 ? 'appointment' : 'appointments'}`,
+                        'Count',
+                      ]}
+                      // In month mode the axis label is a bare day number, so
+                      // the tooltip carries the full date instead.
+                      labelFormatter={(label: any, payload: any) =>
+                        payload?.[0]?.payload?.fullDate ?? label
+                      }
                     />
                     <Area
                       type="monotone"
@@ -467,7 +517,13 @@ export default function DashboardPage() {
                       stroke={`url(#lineGrad-${chartGradId})`}
                       strokeWidth={2.5}
                       fill={`url(#areaGrad-${chartGradId})`}
-                      dot={{ stroke: 'hsl(var(--primary))', strokeWidth: 2, r: 4, fill: 'hsl(var(--background))' }}
+                      // 31 dots crowd the line into noise; the hover dot still
+                      // marks the active day.
+                      dot={
+                        chartRange === 'month'
+                          ? false
+                          : { stroke: 'hsl(var(--primary))', strokeWidth: 2, r: 4, fill: 'hsl(var(--background))' }
+                      }
                       activeDot={{ r: 6, stroke: 'hsl(var(--primary))', strokeWidth: 2, fill: 'hsl(var(--primary))' }}
                     />
                   </AreaChart>
@@ -479,7 +535,7 @@ export default function DashboardPage() {
 
         {/* Traffic Sources — More Intuitive Widget */}
         <Card className="lg:col-span-3 flex flex-col">
-          <CardHeader className="border-b bg-muted/20">
+          <CardHeader className="border-b bg-muted/20 py-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Globe className="w-4 h-4 text-primary" />
@@ -491,7 +547,7 @@ export default function DashboardPage() {
             </div>
             <CardDescription>Where your leads are coming from</CardDescription>
           </CardHeader>
-          <CardContent className="p-6 flex-1 flex flex-col">
+          <CardContent className="p-4 pt-5 flex-1 flex flex-col">
             {loading ? (
               <Skeleton className="h-[260px] w-full" />
             ) : sourceData.length === 0 ? (
@@ -500,8 +556,8 @@ export default function DashboardPage() {
                 <p className="text-sm text-muted-foreground">No traffic data recorded</p>
               </div>
             ) : (
-              <div className="space-y-6">
-                <div className="h-[180px] w-full">
+              <div className="flex flex-1 flex-col gap-4">
+                <div className="h-[150px] w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
@@ -532,11 +588,11 @@ export default function DashboardPage() {
                   </ResponsiveContainer>
                 </div>
 
-                <div className="space-y-2.5">
+                <div className="space-y-1">
                   {sourceData.map((source, idx) => {
                     const Icon = getSourceIcon(source.name)
                     return (
-                      <div key={source.name} className="group flex items-center gap-3 p-2 rounded-lg hover:bg-muted/50 transition-colors">
+                      <div key={source.name} className="group flex items-center gap-3 px-2 py-1.5 rounded-lg hover:bg-muted/50 transition-colors">
                         <div
                           className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
                           style={{ backgroundColor: `${trafficColors[idx % trafficColors.length]}15`, color: trafficColors[idx % trafficColors.length] }}
@@ -568,7 +624,7 @@ export default function DashboardPage() {
                   })}
                 </div>
 
-                <Separator />
+                <Separator className="mt-auto" />
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-muted-foreground flex items-center gap-1">
                     <TrendingUp className="w-3 h-3" /> Top performer

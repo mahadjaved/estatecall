@@ -37,6 +37,16 @@ import { TRIGGER_META } from '@/lib/flows/node-meta'
 import type { FlowNodeRow, FlowRow } from '@/lib/flows/types'
 import { cn } from '@/lib/utils'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Button } from '@/components/ui/button'
+import { useConfirm } from '@/components/ui/confirm-dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 
 interface TagOption {
   id: string
@@ -62,6 +72,7 @@ export function FlowEditorShell({
 }
 
 function EditorBody({ tags }: { tags: TagOption[] }) {
+  const confirm = useConfirm()
   const {
     flow,
     state,
@@ -83,8 +94,16 @@ function EditorBody({ tags }: { tags: TagOption[] }) {
   const isActive = state.status === 'active'
   const trigger = TRIGGER_META[state.trigger_type]
 
-  const leave = () => {
-    if (dirty && !window.confirm('You have unsaved changes. Leave without saving?')) return
+  const leave = async () => {
+    if (dirty) {
+      const ok = await confirm({
+        title: 'Leave without saving?',
+        description: 'You have unsaved changes to this flow.',
+        confirmLabel: 'Discard changes',
+        destructive: true,
+      })
+      if (!ok) return
+    }
     router.push('/admin/flows')
   }
 
@@ -228,36 +247,32 @@ function EditorBody({ tags }: { tags: TagOption[] }) {
 
       {view === 'canvas' ? <FlowCanvas tags={tags} /> : <FlowBuilder tags={tags} />}
 
-      {confirmDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="card-raised w-full max-w-md p-6">
-            <h2 className="text-lg font-semibold">Delete this flow?</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
+      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete this flow?</DialogTitle>
+            <DialogDescription>
               &ldquo;{state.name}&rdquo; and its entire run history will be removed permanently.
               This cannot be undone.
-            </p>
-            <div className="mt-6 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(false)}
-                className="btn-secondary h-9 px-3 text-xs"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setConfirmDelete(false)
-                  void remove()
-                }}
-                className="btn-primary h-9 bg-destructive px-3 text-xs hover:bg-destructive/90"
-              >
-                <Check className="mr-1.5 h-3.5 w-3.5" /> Delete flow
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setConfirmDelete(false)
+                void remove()
+              }}
+              className="gap-1.5"
+            >
+              <Check className="size-4" /> Delete flow
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

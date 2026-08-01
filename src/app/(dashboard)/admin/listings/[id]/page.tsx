@@ -30,8 +30,10 @@ import { type Listing, PROPERTY_TYPES, LISTING_TYPES, LISTING_STATUSES } from '@
 import PhotoLightbox from '../photo-lightbox'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
+import { useConfirm } from '@/components/ui/confirm-dialog'
 
 export default function ListingDetailPage() {
+  const confirm = useConfirm()
   const { canEdit } = useModuleAccess('listings')
   const params = useParams()
   const router = useRouter()
@@ -111,7 +113,13 @@ export default function ListingDetailPage() {
 
   const deleteListing = async () => {
     if (!listing || !canEdit) return
-    if (!confirm('Are you sure you want to delete this listing?')) return
+    const ok = await confirm({
+      title: 'Delete this listing?',
+      description: 'The listing and its photos will be permanently removed.',
+      confirmLabel: 'Delete listing',
+      destructive: true,
+    })
+    if (!ok) return
     const supabase = createClient()
     await supabase.from('listings').delete().eq('id', listing.id)
     addToast({ title: 'Listing deleted', type: 'success', variant: 'full' })

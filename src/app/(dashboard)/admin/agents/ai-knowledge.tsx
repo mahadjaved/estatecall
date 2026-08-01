@@ -6,8 +6,21 @@ import { BookOpen, Check, ExternalLink, Globe2, Loader2, Pencil, Plus, Search, T
 import { addToast } from '@/lib/toast-store'
 import type { KnowledgeDoc } from './ai-types'
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { useConfirm } from '@/components/ui/confirm-dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 
 export default function AiKnowledge() {
+  const confirm = useConfirm()
   const [docs, setDocs] = useState<KnowledgeDoc[]>([])
   const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState<KnowledgeDoc | null>(null)
@@ -88,7 +101,13 @@ export default function AiKnowledge() {
   }
 
   const remove = async (doc: KnowledgeDoc) => {
-    if (!window.confirm(`Delete "${doc.title}"? This cannot be undone.`)) return
+    const ok = await confirm({
+      title: `Delete "${doc.title}"?`,
+      description: 'This document will be removed from the AI knowledge base.',
+      confirmLabel: 'Delete document',
+      destructive: true,
+    })
+    if (!ok) return
     setDocs((prev) => prev.filter((d) => d.id !== doc.id))
     await fetch(`/api/ai/knowledge/${doc.id}`, { method: 'DELETE' })
   }
@@ -251,44 +270,46 @@ export default function AiKnowledge() {
       </section>
 
       {/* Modal / Overlay for Edit/New */}
-      {(creating || editing) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-           <div className="bg-card border rounded-2xl shadow-2xl w-full max-w-2xl animate-in zoom-in-95 duration-200 overflow-hidden">
-              <div className="p-6 border-b flex items-center justify-between bg-muted/20">
-                 <h3 className="font-bold">{editing ? 'Edit Document' : 'New Document'}</h3>
-                 <button onClick={close} className="p-1 hover:bg-muted rounded-full"><X className="w-5 h-5" /></button>
-              </div>
-              <div className="p-6 space-y-6">
-                 <div className="space-y-2">
-                    <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Document Title</label>
-                    <input 
-                      className="input-field" 
-                      placeholder="e.g. Refund Policy or Neighborhood Guide" 
-                      value={title} 
-                      onChange={(e) => setTitle(e.target.value)} 
-                    />
-                 </div>
-                 <div className="space-y-2">
-                    <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Content</label>
-                    <textarea 
-                      className="input-field min-h-[300px] resize-y font-sans leading-relaxed" 
-                      placeholder="Paste your source text here..." 
-                      value={content} 
-                      onChange={(e) => setContent(e.target.value)} 
-                    />
-                    <p className="text-[10px] text-muted-foreground italic">Documents are automatically split into manageable chunks for the AI's context window.</p>
-                 </div>
-              </div>
-              <div className="p-6 border-t flex justify-end gap-3 bg-muted/20">
-                 <button onClick={close} className="btn-secondary">Cancel</button>
-                 <button onClick={save} disabled={saving} className="btn-primary min-w-[120px]">
-                    {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Check className="w-4 h-4 mr-2" />}
-                    {editing ? 'Update' : 'Save'} Document
-                 </button>
-              </div>
-           </div>
-        </div>
-      )}
+      <Dialog open={creating || editing !== null} onOpenChange={(next) => !next && close()}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{editing ? 'Edit Document' : 'New Document'}</DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="knowledge-doc-title">Document title</Label>
+              <Input
+                id="knowledge-doc-title"
+                placeholder="e.g. Refund Policy or Neighborhood Guide"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="knowledge-doc-content">Content</Label>
+              <Textarea
+                id="knowledge-doc-content"
+                className="min-h-[300px] resize-y leading-relaxed"
+                placeholder="Paste your source text here…"
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+              />
+              <p className="text-sm text-muted-foreground">
+                Documents are automatically split into manageable chunks for the AI&apos;s context window.
+              </p>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="secondary" onClick={close}>Cancel</Button>
+            <Button onClick={save} disabled={saving} className="min-w-[120px] gap-2">
+              {saving ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+              {editing ? 'Update' : 'Save'} document
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

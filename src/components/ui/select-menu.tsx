@@ -55,14 +55,13 @@ export function SelectMenu({
             key={opt.value}
             value={opt.value}
             disabled={opt.disabled}
+            // Passed as a prop rather than nested in the child: Radix mirrors
+            // the item's text into the trigger, so a nested second line would
+            // overflow the single-line trigger box.
+            description={opt.description}
             className={cn(opt.tone === 'danger' && 'text-destructive focus:text-destructive')}
           >
-            <span className="flex flex-col items-start">
-              <span>{opt.label}</span>
-              {opt.description && (
-                <span className="text-[11px] text-muted-foreground">{opt.description}</span>
-              )}
-            </span>
+            {opt.label}
           </SelectItem>
         ))}
       </SelectContent>

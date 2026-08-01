@@ -141,10 +141,18 @@ function unwrap(result: { text: string; usage: AiUsage | null }): [string, AiUsa
 export async function knowledgeContextFor(
   config: AiConfig,
   question: string,
-  agentId?: string | null
+  agentId?: string | null,
+  /** Drop documents scraped from the realtor's external site. Set when the
+   *  built-in listing database is the authoritative inventory, so the two
+   *  sources cannot be mixed in one answer. */
+  excludeWebsiteImport = false
 ): Promise<string> {
   if (!config.useKnowledgeBase) return ''
-  const hits = await searchKnowledge(config.businessId, question, { limit: 4, agentId: agentId ?? null })
+  const hits = await searchKnowledge(config.businessId, question, {
+    limit: 4,
+    agentId: agentId ?? null,
+    excludeWebsiteImport,
+  })
   return formatKnowledgeContext(hits)
 }
 

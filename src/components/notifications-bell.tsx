@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -15,7 +15,11 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { getAccessibleBusiness } from '@/lib/business/access'
-import { useUnreadNotifications } from '@/hooks/use-unread-notifications'
+import {
+  useUnreadNotifications,
+  announceUnreadNotificationsChanged,
+} from '@/hooks/use-unread-notifications'
+import { addToast } from '@/lib/toast-store'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { format } from 'date-fns'
 import { cn } from '@/lib/utils'
@@ -64,6 +68,9 @@ function hrefForNotification(n: AppNotification): string | null {
   }
 }
 
+/** Rows fetched per request — both the first page and each scroll append. */
+const PAGE_SIZE = 15
+
 export function NotificationsBell({ className }: { className?: string }) {
   const unreadCount = useUnreadNotifications()
   const { canEdit } = useModuleAccess('notifications')
@@ -71,9 +78,23 @@ export function NotificationsBell({ className }: { className?: string }) {
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState<AppNotification[]>([])
   const [loading, setLoading] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [exhausted, setExhausted] = useState(false)
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  // Guards against a scroll event firing another fetch while one is in
+  // flight — state updates are async and would let duplicates through.
+  const fetchingRef = useRef(false)
 
-  const load = useCallback(async () => {
-    setLoading(true)
+  /**
+   * Fetch one page. `offset` 0 replaces the list (panel opened), anything
+   * higher appends (scrolled to the bottom).
+   */
+  const load = useCallback(async (offset: number) => {
+    if (fetchingRef.current) return
+    fetchingRef.current = true
+    if (offset === 0) setLoading(true)
+    else setLoadingMore(true)
+
     try {
       const supabase = createClient()
       const { data: { user } } = await supabase.auth.getUser()
@@ -85,24 +106,64 @@ export function NotificationsBell({ className }: { className?: string }) {
         .select('*')
         .eq('business_id', business.id)
         .order('created_at', { ascending: false })
-        .limit(8)
-      setItems((data ?? []) as AppNotification[])
+        .range(offset, offset + PAGE_SIZE - 1)
+
+      const page = (data ?? []) as AppNotification[]
+      // A short page means the table is exhausted, which is what hides the
+      // "View all" link — the panel is now showing everything.
+      setExhausted(page.length < PAGE_SIZE)
+      setItems((prev) => {
+        if (offset === 0) return page
+        // De-duplicate: a notification arriving between pages shifts every
+        // row down one, which would otherwise repeat an id across pages.
+        const seen = new Set(prev.map((n) => n.id))
+        return [...prev, ...page.filter((n) => !seen.has(n.id))]
+      })
     } finally {
+      fetchingRef.current = false
       setLoading(false)
+      setLoadingMore(false)
     }
   }, [])
 
   useEffect(() => {
-    if (open) load()
+    if (!open) return
+    // Reset paging each time the panel opens so it never reopens mid-list.
+    setItems([])
+    setExhausted(false)
+    void load(0)
   }, [open, load])
+
+  const onScroll = useCallback(() => {
+    const element = scrollRef.current
+    if (!element || exhausted || fetchingRef.current) return
+    const remaining = element.scrollHeight - element.scrollTop - element.clientHeight
+    if (remaining < 120) void load(items.length)
+  }, [exhausted, items.length, load])
 
   const markRead = async (id: string) => {
     if (!canEdit) return
     const supabase = createClient()
-    await supabase.from('notifications').update({ is_read: true }).eq('id', id)
+    const { error } = await supabase
+      .from('notifications')
+      .update({ is_read: true })
+      .eq('id', id)
+    if (error) return
     setItems((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)))
+    announceUnreadNotificationsChanged()
   }
 
+  /**
+   * Mark every unread notification read — not just the pages loaded so far.
+   *
+   * The filter is `business_id` + `is_read = false` with no id list, so the
+   * write covers rows the panel has never fetched. Nothing here needs to know
+   * how far the user scrolled.
+   *
+   * The local state update is applied only after the write succeeds. Doing it
+   * unconditionally (as this used to) meant an RLS rejection still cleared the
+   * dots, and the unread rows reappeared on the next open.
+   */
   const markAll = async () => {
     if (!canEdit) return
     const supabase = createClient()
@@ -110,12 +171,26 @@ export function NotificationsBell({ className }: { className?: string }) {
     if (!user) return
     const business = await getAccessibleBusiness(supabase, user, 'id')
     if (!business) return
-    await supabase
+
+    const { error } = await supabase
       .from('notifications')
       .update({ is_read: true })
       .eq('business_id', business.id)
       .eq('is_read', false)
+
+    if (error) {
+      addToast({
+        title: 'Could not mark notifications as read',
+        description: error.message,
+        type: 'error',
+      })
+      return
+    }
+
     setItems((prev) => prev.map((n) => ({ ...n, is_read: true })))
+    // The badge count lives in useUnreadNotifications; without this it keeps
+    // the pre-write value for up to 15s and looks like nothing happened.
+    announceUnreadNotificationsChanged()
   }
 
   const openNotification = async (n: AppNotification) => {
@@ -139,13 +214,13 @@ export function NotificationsBell({ className }: { className?: string }) {
         >
           <Bell className="h-[1.2rem] w-[1.2rem]" />
           {unreadCount > 0 && (
-            <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-destructive text-destructive-foreground text-[10px] font-semibold flex items-center justify-center ring-2 ring-background">
+            <span className="notification-badge absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full text-[10px] font-semibold flex items-center justify-center ring-2 ring-background">
               {unreadCount > 99 ? '99+' : unreadCount}
             </span>
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 p-0">
+      <PopoverContent align="end" className="w-96 p-0">
         <div className="flex items-center justify-between px-4 py-3">
           <span className="text-sm font-semibold">Notifications</span>
           <div className="flex items-center gap-2">
@@ -165,7 +240,7 @@ export function NotificationsBell({ className }: { className?: string }) {
             </button>
           </div>
         </div>
-        <div className="max-h-80 overflow-y-auto border-t">
+        <div ref={scrollRef} onScroll={onScroll} className="max-h-[28rem] overflow-y-auto border-t">
           {loading ? (
             <div className="flex items-center justify-center py-10">
               <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
@@ -209,12 +284,24 @@ export function NotificationsBell({ className }: { className?: string }) {
               )
             })
           )}
+
+          {loadingMore && (
+            <div className="flex items-center justify-center py-3">
+              <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
+            </div>
+          )}
         </div>
-        <div className="border-t p-2">
-          <Button asChild variant="ghost" className="w-full text-sm">
-            <Link href="/admin/notifications">View all</Link>
-          </Button>
-        </div>
+
+        {/* "View all" is only a way to reach the rows this panel is not
+            showing. Once scrolling has loaded them all, it leads nowhere new,
+            so it goes away. */}
+        {!loading && !exhausted && (
+          <div className="border-t p-2">
+            <Button asChild variant="ghost" className="w-full text-sm">
+              <Link href="/admin/notifications">View all</Link>
+            </Button>
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   )

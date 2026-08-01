@@ -33,17 +33,23 @@ export default function DashboardMain({ children }: { children: React.ReactNode 
     )
   }
 
-  // When the sidebar is collapsed into a narrow rail, the page content left-
-  // aligns with a 12px gap so the gutter matches the sidebar's own 12px margins
-  // (top / left / bottom). When the sidebar is open the container is unchanged
-  // — centred with its usual padding — so the open-state layout is not affected.
+  // When the sidebar is collapsed into a narrow rail, the page content keeps a
+  // 12px left gutter so it lines up with the sidebar's own 12px margins
+  // (top / left / bottom). `mx-auto` only has an effect once the viewport is
+  // wider than the 1400px cap — below that the container is already full width,
+  // so the 12px alignment is untouched. Above it (a wide monitor, or a zoomed-
+  // out browser) the block centres instead of hugging the left edge and leaving
+  // dead space on the right.
+  //
+  // The floating header pills are positioned separately and full-bleed, so the
+  // page-name pill stays pinned to the left regardless of this.
   //
   // The floating header pills occupy the top ~3rem (pt-3 + h-9); pt-16 keeps
   // content clear of them while it scrolls underneath.
   return (
     <main className="flex-1 overflow-y-auto">
       {collapsed ? (
-        <div className="w-full max-w-[1400px] pl-3 pr-4 pb-4 pt-20 lg:pr-8 lg:pb-8">
+        <div className="w-full max-w-[1400px] mx-auto pl-3 pr-4 pb-4 pt-20 lg:pr-8 lg:pb-8">
           {children}
         </div>
       ) : (

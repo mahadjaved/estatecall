@@ -7,6 +7,7 @@ import DashboardMain from './main-container'
 import { DashboardAccessGate } from '@/components/dashboard-access-gate'
 import { DashboardPreferencesSync } from '@/components/dashboard-preferences-sync'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { ConfirmProvider } from '@/components/ui/confirm-dialog'
 
 export default async function DashboardLayout({
   children,
@@ -27,18 +28,22 @@ export default async function DashboardLayout({
 
   return (
     <TooltipProvider>
-      <div className="flex h-screen overflow-hidden bg-background">
-        <DashboardPreferencesSync />
-        <DashboardSidebar user={user} />
-        {/* The header is a floating overlay (it renders its pills absolutely
-            positioned above the content), so <main> fills the whole column and
-            scrolls beneath it. */}
-        <div className="relative flex-1 flex flex-col overflow-hidden min-w-0">
-          <DashboardMain>{children}</DashboardMain>
-          <DashboardHeader />
+      {/* Hosts the single AlertDialog that `useConfirm()` drives, replacing
+          window.confirm across the dashboard. */}
+      <ConfirmProvider>
+        <div className="flex h-screen overflow-hidden bg-background">
+          <DashboardPreferencesSync />
+          <DashboardSidebar user={user} />
+          {/* The header is a floating overlay (it renders its pills absolutely
+              positioned above the content), so <main> fills the whole column and
+              scrolls beneath it. */}
+          <div className="relative flex-1 flex flex-col overflow-hidden min-w-0">
+            <DashboardMain>{children}</DashboardMain>
+            <DashboardHeader />
+          </div>
+          <FloatingNotifications />
         </div>
-        <FloatingNotifications />
-      </div>
+      </ConfirmProvider>
     </TooltipProvider>
   )
 }

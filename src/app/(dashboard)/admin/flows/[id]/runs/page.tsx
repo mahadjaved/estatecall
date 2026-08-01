@@ -36,6 +36,16 @@ import { createClient } from '@/lib/supabase/client'
 import { RUN_STATUS_META } from '@/lib/flows/node-meta'
 import type { FlowRunEventRow, FlowRunRow } from '@/lib/flows/types'
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 
 interface RunRow extends FlowRunRow {
   contacts?: { id: string; name: string | null; phone_number: string } | null
@@ -406,23 +416,24 @@ function RunForContactDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="card-raised flex max-h-[80vh] w-full max-w-md flex-col p-6">
-        <h2 className="text-lg font-semibold">Run this flow now</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Pick a contact. They&rsquo;ll receive the flow&rsquo;s first message immediately.
-        </p>
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="flex max-h-[80vh] flex-col sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Run this flow now</DialogTitle>
+          <DialogDescription>
+            Pick a contact. They&rsquo;ll receive the flow&rsquo;s first message immediately.
+          </DialogDescription>
+        </DialogHeader>
 
-        <input
-          className="input-field mt-4"
+        <Input
           placeholder="Search contacts…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
 
-        <div className="mt-3 min-h-0 flex-1 space-y-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
           {visible.length === 0 ? (
-            <p className="py-6 text-center text-xs text-muted-foreground">No contacts found.</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">No contacts found.</p>
           ) : (
             visible.map((c) => (
               <button
@@ -443,25 +454,18 @@ function RunForContactDialog({
           )}
         </div>
 
-        <div className="mt-5 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="btn-secondary h-9 px-3 text-xs">
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={start}
-            disabled={!selected || starting}
-            className="btn-primary h-9 px-3 text-xs"
-          >
+        <DialogFooter className="gap-2">
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button onClick={start} disabled={!selected || starting} className="gap-1.5">
             {starting ? (
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="size-4 animate-spin" />
             ) : (
-              <Play className="mr-1.5 h-3.5 w-3.5" />
+              <Play className="size-4" />
             )}
             Start run
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

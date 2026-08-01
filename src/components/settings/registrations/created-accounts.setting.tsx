@@ -27,6 +27,17 @@ import { cn } from '@/lib/utils'
 import { CATEGORY } from '@/lib/settings-registry'
 import type { SettingRegistration } from '@/lib/settings-registry'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 
 export const setting: SettingRegistration = {
   category: CATEGORY.accounts,
@@ -319,92 +330,66 @@ export default function CreatedAccountsSetting() {
         </div>
       )}
 
-      {deleteTarget ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
-          onClick={closeDeleteModal}
-        >
-          <div
-            className="popover-surface w-full max-w-md overflow-hidden rounded-xl border bg-card shadow-lg"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b p-5">
-              <div className="flex items-center gap-2 text-destructive">
-                <AlertTriangle className="size-5" />
-                <h3 className="text-lg font-semibold text-foreground">Delete account</h3>
-              </div>
-              <button
-                type="button"
-                onClick={closeDeleteModal}
-                className="rounded-full p-1 hover:bg-muted"
-              >
-                <X className="size-5" />
-              </button>
+      <Dialog open={Boolean(deleteTarget)} onOpenChange={(next) => !next && closeDeleteModal()}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="size-5" />
+              Delete account
+            </DialogTitle>
+            <DialogDescription>
+              You are about to permanently delete the account for:
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={confirmDelete} className="space-y-4">
+            <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3.5">
+              <span className="block text-xs font-medium text-muted-foreground">
+                Deleting account&apos;s email:
+              </span>
+              <span className="mt-1 block font-mono text-base font-bold text-destructive select-all">
+                {deleteTarget?.email}
+              </span>
             </div>
 
-            <form onSubmit={confirmDelete}>
-              <div className="space-y-4 p-6">
-                <p className="text-sm text-foreground">
-                  You are about to permanently delete the account for:
-                </p>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              This will immediately revoke access and delete all data associated with this account.
+              This action cannot be undone.
+            </p>
 
-                <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3.5">
-                  <span className="block text-xs font-medium text-muted-foreground">
-                    Deleting account&apos;s email:
-                  </span>
-                  <span className="mt-1 block font-mono text-base font-bold text-destructive select-all">
-                    {deleteTarget.email}
-                  </span>
-                </div>
+            <div className="space-y-2">
+              <Label htmlFor="confirm-delete-input">
+                Please type <span className="font-mono font-bold text-destructive">DELETE</span> to confirm
+              </Label>
+              <Input
+                id="confirm-delete-input"
+                type="text"
+                className="font-mono uppercase"
+                placeholder="DELETE"
+                value={confirmText}
+                onChange={(e) => setConfirmText(e.target.value)}
+                autoFocus
+                disabled={deleting}
+              />
+            </div>
 
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  This will immediately revoke access and delete all data associated with this account.
-                  This action cannot be undone.
-                </p>
-
-                <div className="space-y-1.5 pt-2">
-                  <label htmlFor="confirm-delete-input" className="block text-sm font-medium text-foreground">
-                    Please type <span className="font-mono font-bold text-destructive">DELETE</span> to confirm
-                  </label>
-                  <input
-                    id="confirm-delete-input"
-                    type="text"
-                    className="input-field font-mono uppercase"
-                    placeholder="DELETE"
-                    value={confirmText}
-                    onChange={(e) => setConfirmText(e.target.value)}
-                    autoFocus
-                    disabled={deleting}
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-3 border-t bg-muted/30 p-4">
-                <button
-                  type="button"
-                  onClick={closeDeleteModal}
-                  className="btn-secondary"
-                  disabled={deleting}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={confirmText !== 'DELETE' || deleting}
-                  className="btn-primary min-w-[150px] bg-destructive text-destructive-foreground hover:bg-destructive/90 disabled:opacity-50"
-                >
-                  {deleting ? (
-                    <Loader2 className="mr-2 size-4 animate-spin" />
-                  ) : (
-                    <Trash2 className="mr-2 size-4" />
-                  )}
-                  Delete account
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      ) : null}
+            <DialogFooter className="gap-2">
+              <Button type="button" variant="secondary" onClick={closeDeleteModal} disabled={deleting}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="destructive"
+                disabled={confirmText !== 'DELETE' || deleting}
+                className="min-w-[150px] gap-2"
+              >
+                {deleting ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                Delete account
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

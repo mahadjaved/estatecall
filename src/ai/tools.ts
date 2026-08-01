@@ -7,13 +7,17 @@ export const functionDeclarations: FunctionDeclaration[] = [
     parameters: {
       type: SchemaType.OBJECT,
       properties: {
-        query: { type: SchemaType.STRING, description: 'Search keywords like city name, property type, or description (e.g. "house", "apartment", "Rawalpindi", "rent")' },
+        query: { type: SchemaType.STRING, description: 'Optional search keywords — a city, property type, or words from the title (e.g. "house", "apartment", "Rawalpindi"). Omit it to list everything available. Never pass filler like "details", "it" or "the house"; omit the argument instead.' },
         min_price: { type: SchemaType.NUMBER, description: 'Minimum price filter' },
         max_price: { type: SchemaType.NUMBER, description: 'Maximum price filter' },
         bedrooms: { type: SchemaType.NUMBER, description: 'Minimum number of bedrooms' },
         property_type: { type: SchemaType.STRING, description: 'Property type: house, apartment, condo, townhouse, commercial, or land' },
       },
-      required: ['query'],
+      // `query` is deliberately optional. Forcing it made follow-ups fail:
+      // asked for "more details", the model passed that phrase verbatim, the
+      // handler used it as a title/city/description filter, and matched
+      // nothing — so the bot announced a listing then could not produce it.
+      required: [],
     },
   },
   {
@@ -44,6 +48,34 @@ export const functionDeclarations: FunctionDeclaration[] = [
     },
   },
 ]
+
+/**
+ * Words a model reaches for on a follow-up ("give me more details", "tell me
+ * about it") that carry no search meaning. Used as a title/city/description
+ * filter they match nothing, so the listing the bot just mentioned vanishes.
+ * Treat them as "no filter" and return the full set instead.
+ */
+const FILLER_QUERY_WORDS = new Set([
+  'it', 'this', 'that', 'the', 'a', 'an', 'one', 'them', 'they', 'those', 'these',
+  'details', 'detail', 'more', 'info', 'information', 'about', 'please', 'tell',
+  'me', 'show', 'give', 'property', 'properties', 'listing', 'listings',
+  'house', 'houses', 'home', 'homes', 'available', 'any', 'all', 'yes', 'sure', 'ok',
+])
+
+/**
+ * Normalise a model-supplied `query` into a usable search term, or null when
+ * it carries no signal. Returning null makes the caller list everything, which
+ * is the correct answer to "what do you have?" and to a vague follow-up.
+ */
+export function meaningfulListingQuery(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const cleaned = raw.replace(/[%_'"(),]/g, ' ').trim()
+  if (!cleaned) return null
+  const tokens = cleaned.toLowerCase().split(/\s+/).filter(Boolean)
+  const signal = tokens.filter((t) => t.length > 2 && !FILLER_QUERY_WORDS.has(t))
+  if (signal.length === 0) return null
+  return cleaned
+}
 
 export function getSystemPrompt(
   businessName?: string,

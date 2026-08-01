@@ -3,13 +3,63 @@
 import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
 import ChatWidget from '@/components/public-site/pages/chat-widget'
+import ChatWidgetNeutral from '@/components/public-site/pages/chat-widget-neutral'
+import { DEFAULT_WIDGET_SETTINGS, type WidgetSettings } from '@/lib/widget/settings'
 
-function ChatPageClient({ business, website }: { business: { name: string; slug: string }; website: any }) {
+function ChatPageClient({
+  business,
+  website,
+  floating = false,
+  widgetSettings = DEFAULT_WIDGET_SETTINGS,
+}: {
+  business: { name: string; slug: string }
+  website: any
+  /** Renders as a corner launcher + panel instead of filling the viewport,
+   *  so the admin preview shows what a visitor actually sees on a site. */
+  floating?: boolean
+  widgetSettings?: WidgetSettings
+}) {
+  // Two chrome states. With the builder published the concierge inherits the
+  // site template's design language so it looks native to that site. With the
+  // builder off there is no template to inherit — falling back to Atelier
+  // dropped a serif, sand-coloured panel onto whatever site the realtor
+  // actually runs — so the neutral shadcn variant is used instead.
+  if (website?.is_published === false) {
+    return (
+      <ChatWidgetNeutral
+        businessName={business.name}
+        businessSlug={business.slug}
+        agentId={website?.agent_id || null}
+        defaultOpen={!floating}
+        fullPage={!floating}
+        settings={widgetSettings}
+      />
+    )
+  }
+
   const template = website?.template || 'atelier'
   const dark = template === 'noir' || template === 'pulse'
   const bg = dark ? '#121110' : '#FAFAF8'
   const text = dark ? '#F2EFE9' : '#1C1B19'
   const accent = website?.primary_color || '#9A7B4F'
+
+  // Floating preview: no page chrome, just the launcher the visitor would see
+  // sitting in the corner of their own site.
+  if (floating) {
+    return (
+      <ChatWidget
+        businessName={business.name}
+        businessSlug={business.slug}
+        primaryColor={accent}
+        secondaryColor={website?.secondary_color || '#6E5638'}
+        isPulse={dark}
+        cardBg={dark ? '#1A1917' : '#FFFFFF'}
+        textColor={text}
+        font={website?.font || 'Inter'}
+        agentId={website?.agent_id || null}
+      />
+    )
+  }
 
   return (
     <div style={{ width: '100vw', height: '100vh', overflow: 'hidden', background: bg }}>

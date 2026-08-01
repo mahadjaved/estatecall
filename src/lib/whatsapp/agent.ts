@@ -13,7 +13,7 @@
  */
 
 import { getGeminiModel } from '@/lib/gemini'
-import { functionDeclarations, getWhatsAppSystemPrompt } from '@/ai/tools'
+import { functionDeclarations, getWhatsAppSystemPrompt, meaningfulListingQuery } from '@/ai/tools'
 import { loadAiConfig } from '@/lib/ai/config'
 import {
   buildSystemPrompt,
@@ -123,13 +123,14 @@ async function searchListings(businessId: string, args: Record<string, unknown>)
   if (args.min_price) q = q.gte('price', Number(args.min_price))
   if (args.max_price) q = q.lte('price', Number(args.max_price))
 
-  if (args.query) {
-    const term = String(args.query).replace(/[%_'\"(),]/g, ' ').trim()
-    if (term) {
-      q = q.or(
-        `title.ilike.%${term}%,city.ilike.%${term}%,state.ilike.%${term}%,description.ilike.%${term}%,street_address.ilike.%${term}%`
-      )
-    }
+  // A vague follow-up ("more details", "tell me about it") is not a search
+  // term — applied as one it filters every row out, so the bot mentions a
+  // listing and then cannot produce it. Fall through to the unfiltered list.
+  const term = meaningfulListingQuery(args.query)
+  if (term) {
+    q = q.or(
+      `title.ilike.%${term}%,city.ilike.%${term}%,state.ilike.%${term}%,description.ilike.%${term}%,street_address.ilike.%${term}%`
+    )
   }
 
   const { data } = await q.limit(8)

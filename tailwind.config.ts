@@ -10,7 +10,10 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ["Inter", "system-ui", "sans-serif"],
+        // Driven by --font-sans so Settings → Appearance can swap the
+        // typeface via a `data-font` attribute on <html>. Falls back to the
+        // Inter stack if the variable is ever missing.
+        sans: ["var(--font-sans, Inter)", "system-ui", "sans-serif"],
       },
       colors: {
         brand: {

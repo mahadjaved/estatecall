@@ -3,6 +3,23 @@
 @tailwind utilities;
 
 @layer base {
+  /* Interface font — switched by the `data-font` attribute on <html>.
+   * Tailwind's `font-sans` reads --font-sans, so one attribute swaps the
+   * typeface everywhere without touching a single component class.
+   * Inter is the default and needs no attribute. */
+  :root {
+    --font-sans: Inter, system-ui, sans-serif;
+  }
+
+  [data-font='geist'] {
+    --font-sans: Geist, system-ui, sans-serif;
+  }
+
+  [data-font='system'] {
+    --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+      'Helvetica Neue', Arial, sans-serif;
+  }
+
   :root {
     --background: 0 0% 100%;
     --foreground: 220 15% 12%;
@@ -84,34 +101,38 @@
     }
   }
 
+  /* Dark surfaces are anchored to #0a0a0a (= 3.9% lightness). Each step above
+     it is spaced widely enough to stay distinguishable against a near-black
+     base: on a #121212 page a 3-point jump reads as elevation, but against
+     true black the same jump disappears, so the ramp is stretched. */
   .dark {
-    --background: 0 0% 7%;
+    --background: 0 0% 3.9%;
     --foreground: 0 0% 96%;
-    --card: 0 0% 10%;
+    --card: 0 0% 6.7%;
     --card-foreground: 0 0% 96%;
-    --popover: 0 0% 12%;
+    --popover: 0 0% 8.6%;
     --popover-foreground: 0 0% 96%;
     --primary: 183 55% 42%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 0 0% 16%;
+    --secondary: 0 0% 12.5%;
     --secondary-foreground: 0 0% 96%;
-    --muted: 0 0% 15%;
+    --muted: 0 0% 11.4%;
     --muted-foreground: 0 0% 64%;
-    --accent: 0 0% 17%;
+    --accent: 0 0% 14.1%;
     --accent-foreground: 0 0% 96%;
     --destructive: 0 62% 47%;
     --destructive-foreground: 0 0% 100%;
-    --border: 0 0% 20%;
-    --input: 0 0% 22%;
+    --border: 0 0% 16.5%;
+    --input: 0 0% 18.4%;
     --ring: 183 55% 45%;
 
-    --divider: 0 0% 17%;
+    --divider: 0 0% 14.1%;
 
-    --bg-page: #121212;
-    --bg-surface: #1a1a1a;
-    --bg-raised: #232323;
-    --bg-subtle: #1e1e1e;
-    --bg-code: #0d0d0d;
+    --bg-page: #0a0a0a;
+    --bg-surface: #111111;
+    --bg-raised: #1d1d1d;
+    --bg-subtle: #161616;
+    --bg-code: #000000;
     --text-code: #e5e5e5;
 
     --text-1: #fafafa;
@@ -174,8 +195,13 @@
     --muted-foreground: 0 0% 45%;
     --accent: 0 0% 96%;
     --accent-foreground: 0 0% 9%;
-    --destructive: 0 0% 35%;
-    --destructive-foreground: 0 0% 98%;
+    /* Semantic colours survive monochrome on purpose. Monochrome is an accent
+       choice — it removes the *brand* hue, not meaning. A gray "Delete" reads
+       as disabled, and a gray error is indistinguishable from body text, so
+       destructive / success / warning / info keep their hues in every theme.
+       Only decorative colour (the brand ramp, charts) goes grayscale. */
+    --destructive: 0 72% 45%;
+    --destructive-foreground: 0 0% 100%;
     --border: 0 0% 90%;
     --input: 0 0% 90%;
     --ring: 0 0% 9%;
@@ -209,12 +235,12 @@
 
     --shadow-dropdown: 0 10px 30px -10px rgb(0 0 0 / 0.15), 0 2px 8px -2px rgb(0 0 0 / 0.08);
 
-    --success: 0 0% 25%;
-    --success-foreground: 0 0% 98%;
-    --warning: 0 0% 40%;
-    --warning-foreground: 0 0% 98%;
-    --info: 0 0% 55%;
-    --info-foreground: 0 0% 9%;
+    --success: 142 71% 35%;
+    --success-foreground: 0 0% 100%;
+    --warning: 38 92% 45%;
+    --warning-foreground: 0 0% 100%;
+    --info: 199 89% 44%;
+    --info-foreground: 0 0% 100%;
 
     --chart-1: 0 0% 15%;
     --chart-2: 0 0% 35%;
@@ -226,35 +252,39 @@
   }
 
   /* Monochrome dark-base variant — applied as .monochrome-dark or .dark.monochrome */
+  /* Same #0a0a0a base as .dark, so switching accent to Monochrome does not
+     also lighten the page. */
   .monochrome-dark,
   .dark.monochrome,
   .monochrome.dark {
-    --background: 0 0% 7%;
+    --background: 0 0% 3.9%;
     --foreground: 0 0% 96%;
-    --card: 0 0% 10%;
+    --card: 0 0% 6.7%;
     --card-foreground: 0 0% 96%;
-    --popover: 0 0% 12%;
+    --popover: 0 0% 8.6%;
     --popover-foreground: 0 0% 96%;
     --primary: 0 0% 96%;
     --primary-foreground: 0 0% 9%;
-    --secondary: 0 0% 16%;
+    --secondary: 0 0% 12.5%;
     --secondary-foreground: 0 0% 96%;
-    --muted: 0 0% 15%;
+    --muted: 0 0% 11.4%;
     --muted-foreground: 0 0% 64%;
-    --accent: 0 0% 17%;
+    --accent: 0 0% 14.1%;
     --accent-foreground: 0 0% 96%;
-    --destructive: 0 0% 70%;
-    --destructive-foreground: 0 0% 9%;
-    --border: 0 0% 20%;
-    --input: 0 0% 22%;
+    /* Same reasoning as the light monochrome block above. Lifted for contrast
+       against the near-black surface. */
+    --destructive: 0 70% 58%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 0 0% 16.5%;
+    --input: 0 0% 18.4%;
     --ring: 0 0% 96%;
 
-    --divider: 0 0% 17%;
+    --divider: 0 0% 14.1%;
 
     --bg-page: #0a0a0a;
-    --bg-surface: #171717;
-    --bg-raised: #262626;
-    --bg-subtle: #171717;
+    --bg-surface: #111111;
+    --bg-raised: #1d1d1d;
+    --bg-subtle: #161616;
     --bg-code: #000000;
     --text-code: #e5e5e5;
 
@@ -276,12 +306,12 @@
 
     --shadow-dropdown: 0 10px 30px -10px rgb(0 0 0 / 0.70), 0 2px 8px -2px rgb(0 0 0 / 0.55);
 
-    --success: 0 0% 80%;
-    --success-foreground: 0 0% 9%;
-    --warning: 0 0% 65%;
-    --warning-foreground: 0 0% 9%;
-    --info: 0 0% 50%;
-    --info-foreground: 0 0% 96%;
+    --success: 142 62% 48%;
+    --success-foreground: 0 0% 100%;
+    --warning: 38 92% 55%;
+    --warning-foreground: 0 0% 10%;
+    --info: 199 85% 55%;
+    --info-foreground: 0 0% 10%;
 
     --chart-1: 0 0% 96%;
     --chart-2: 0 0% 75%;
@@ -314,6 +344,22 @@
 @layer components {
   .card-surface {
     @apply bg-card text-card-foreground border rounded-lg shadow-sm transition-all duration-200;
+  }
+
+  /* Unread counter on the notifications bell.
+   *
+   * Red by default. Monochrome has no red to fall back on, and `--destructive`
+   * there is a mid-gray (35% light / 70% dark) that reads as a disabled chip
+   * rather than an alert — so the badge switches to `--primary`, which the
+   * monochrome palette already defines as near-black on light and near-white
+   * on dark. Both stay high-contrast against the surface behind them. */
+  .notification-badge {
+    @apply bg-destructive text-destructive-foreground;
+  }
+
+  .monochrome .notification-badge,
+  .monochrome-dark .notification-badge {
+    @apply bg-primary text-primary-foreground;
   }
 
   .btn-primary {
@@ -436,6 +482,15 @@
       hsl(var(--scroll-fade) / 0.6) 45%,
       hsl(var(--scroll-fade) / 0) 100%
     );
+  }
+
+  /* Sonner hardcodes a `font-family` on [data-sonner-toaster] (its own
+     ui-sans-serif stack), which wins over anything inherited and left toasts
+     rendering in the system font regardless of the typeface chosen in
+     Settings → Appearance. Point it back at --font-sans so it follows Inter /
+     Geist / System like the rest of the app. */
+  [data-sonner-toaster] {
+    font-family: var(--font-sans);
   }
 
   .no-scrollbar::-webkit-scrollbar {

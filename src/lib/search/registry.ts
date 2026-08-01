@@ -76,6 +76,7 @@ export const COMMANDS: CommandItem[] = [
   { id: 'viewings', label: 'Viewings', description: 'Appointment records', group: 'Navigation', icon: Eye, kind: 'page', href: '/admin/appointments', keywords: ['appointments', 'tours', 'visits'] },
   { id: 'schedule', label: 'Schedule', description: 'Calendar of viewings', group: 'Navigation', icon: Calendar, kind: 'page', href: '/admin/calendar', keywords: ['calendar', 'agenda', 'upcoming'] },
   { id: 'clients', label: 'Clients', description: 'Leads and contacts', group: 'Navigation', icon: Users, kind: 'page', href: '/admin/leads', keywords: ['leads', 'contacts', 'crm', 'buyers'] },
+  { id: 'clients-custom-fields', label: 'Clients → Custom fields', description: 'Extra fields your team can fill in on any contact', group: 'Navigation', icon: Users, kind: 'page', href: '/admin/leads', keywords: ['custom fields', 'crm fields', 'contact fields'] },
   { id: 'logs', label: 'Logs', description: 'Chat transcripts and activity', group: 'Navigation', icon: ScrollText, kind: 'page', href: '/admin/logs', keywords: ['history', 'transcripts', 'audit'] },
   { id: 'whatsapp', label: 'WhatsApp', description: 'Shared WhatsApp inbox', group: 'Navigation', icon: MessageCircle, kind: 'page', href: '/admin/whatsapp', keywords: ['inbox', 'chat', 'messages', 'wa'] },
   { id: 'flows', label: 'Flows', description: 'Automated WhatsApp conversation flows', group: 'Navigation', icon: Workflow, kind: 'page', href: '/admin/flows', keywords: ['automation', 'automations', 'chatbot', 'builder', 'triggers'] },
@@ -106,7 +107,7 @@ export const COMMANDS: CommandItem[] = [
   { id: 'settings-appearance', label: 'Settings → Appearance', description: 'Theme mode and accent color / branding', group: 'Settings', icon: Palette, kind: 'page', href: `/admin/settings?${TAB_PARAM}=appearance`, keywords: ['branding', 'theme', 'color', 'dark mode', 'accent', 'look and feel'] },
   { id: 'settings-business', label: 'Settings → Business profile', description: 'Agency name, phone, address, branding', group: 'Settings', icon: Building2, kind: 'page', href: `/admin/settings?${TAB_PARAM}=business-profile`, keywords: ['branding', 'company', 'agency', 'logo', 'business name'] },
   { id: 'settings-whatsapp', label: 'Settings → WhatsApp', description: 'Workspace WhatsApp connection summary', group: 'Settings', icon: MessageCircle, kind: 'page', href: `/admin/settings?${TAB_PARAM}=whatsapp`, keywords: ['meta', 'cloud api'] },
-  { id: 'settings-fields', label: 'Settings → Fields & tags', description: 'Custom CRM fields and contact tags', group: 'Settings', icon: Tags, kind: 'page', href: `/admin/settings?${TAB_PARAM}=fields`, keywords: ['custom fields', 'tags', 'crm fields'] },
+  { id: 'settings-fields', label: 'Settings → Tags', description: 'Contact tags', group: 'Settings', icon: Tags, kind: 'page', href: `/admin/settings?${TAB_PARAM}=fields`, keywords: ['tags', 'contact tags'] },
   { id: 'settings-accounts', label: 'Settings → Created accounts', description: 'All created accounts (verified & unverified) and deletion', group: 'Settings', icon: Users, kind: 'page', href: `/admin/settings?${TAB_PARAM}=accounts`, keywords: ['accounts', 'users', 'created accounts', 'unverified', 'verified', 'delete account'] },
 
   // ----------------------------------------------------------- Actions

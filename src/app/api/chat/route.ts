@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getGeminiModel } from '@/lib/gemini'
-import { functionDeclarations, getSystemPrompt } from '@/ai/tools'
+import { functionDeclarations, getSystemPrompt, meaningfulListingQuery } from '@/ai/tools'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 import { loadAiConfig } from '@/lib/ai/config'
@@ -210,7 +210,12 @@ export async function POST(request: Request) {
       systemExtra += `\n\nBUSINESS INSTRUCTIONS:\n${aiConfig.systemPrompt.trim()}`
     }
     if (!knowledgeBlock && aiConfig) {
-      knowledgeBlock = await knowledgeContextFor(aiConfig, lastMessage?.parts || '')
+      knowledgeBlock = await knowledgeContextFor(
+        aiConfig,
+        lastMessage?.parts || '',
+        null,
+        websiteEnabled
+      )
     }
     if (knowledgeBlock) {
       systemExtra += websiteEnabled
@@ -264,7 +269,11 @@ export async function POST(request: Request) {
             if (args.bedrooms) q = q.gte('bedrooms', Number(args.bedrooms))
             if (args.min_price) q = q.gte('price', Number(args.min_price))
             if (args.max_price) q = q.lte('price', Number(args.max_price))
-            if (args.query) q = q.or(`title.ilike.%${args.query}%,city.ilike.%${args.query}%,description.ilike.%${args.query}%,street_address.ilike.%${args.query}%`)
+            // A vague follow-up ("more details") is not a search term — using
+            // it as one filters every row out. Fall through to the unfiltered
+            // list instead of returning nothing.
+            const term = meaningfulListingQuery(args.query)
+            if (term) q = q.or(`title.ilike.%${term}%,city.ilike.%${term}%,description.ilike.%${term}%,street_address.ilike.%${term}%`)
 
             const { data: listings } = await q.limit(10)
 
