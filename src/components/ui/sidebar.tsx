@@ -26,6 +26,7 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useStickySidebar } from '@/hooks/use-sticky-sidebar'
 
 const SIDEBAR_WIDTH = '16rem'
 const SIDEBAR_WIDTH_ICON = '4rem'
@@ -140,10 +141,25 @@ export const Sidebar = React.forwardRef<
   React.ComponentProps<'div'> & { side?: 'left' | 'right' }
 >(({ side = 'left', className, children, ...props }, ref) => {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
+  const sticky = useStickySidebar()
 
   // Mobile renders in a Sheet, so the panel is an overlay rather than a
   // permanently reserved column.
   if (isMobile) {
+    if (sticky) {
+      return (
+        <Sheet open={openMobile} onOpenChange={setOpenMobile}>
+          <SheetContent
+            side={side}
+            className="w-[--sidebar-width-mobile] bg-background p-0 border-r [&>button]:hidden"
+            style={{ '--sidebar-width-mobile': SIDEBAR_WIDTH_MOBILE } as React.CSSProperties}
+          >
+            <SheetTitle className="sr-only">Navigation</SheetTitle>
+            <div className="flex h-full w-full flex-col">{children}</div>
+          </SheetContent>
+        </Sheet>
+      )
+    }
     return (
       <Sheet open={openMobile} onOpenChange={setOpenMobile}>
         <SheetContent
@@ -163,22 +179,31 @@ export const Sidebar = React.forwardRef<
       ref={ref}
       data-state={state}
       data-slot="sidebar"
+      data-sticky={sticky ? 'true' : 'false'}
       className={cn(
         'group/sidebar hidden shrink-0 lg:flex',
         // z-20 keeps the panel above the header's fixed scroll-fade overlay,
         // which is z-10 and spans the full viewport width. Without it the fade
         // paints over the top of the sidebar as the page scrolls.
-        'relative z-20',
-        'my-3 h-[calc(100vh-1.5rem)] flex-col',
-        side === 'left' ? 'ml-3' : 'mr-3',
+        'relative z-20 flex-col',
         'transition-[width] duration-300 ease-in-out',
         state === 'collapsed' ? 'w-[--sidebar-width-icon]' : 'w-[--sidebar-width]',
+        sticky
+          ? 'my-0 h-screen border-r border-border bg-background'
+          : cn('my-3 h-[calc(100vh-1.5rem)]', side === 'left' ? 'ml-3' : 'mr-3'),
         className
       )}
       {...props}
     >
-      {/* Inner surface: the floating card the app is built around. */}
-      <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-soft">
+      {/* Inner surface: floating card in default mode, plain full-height panel in sticky mode. */}
+      <div
+        className={cn(
+          'flex h-full flex-col overflow-hidden',
+          sticky
+            ? 'bg-background'
+            : 'rounded-2xl border border-border bg-background shadow-soft'
+        )}
+      >
         {children}
       </div>
     </aside>
