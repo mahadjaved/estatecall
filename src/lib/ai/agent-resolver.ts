@@ -267,9 +267,15 @@ export async function resolveAgentForTurn(opts: ResolveOptions): Promise<Resolve
   }
 
   // ── 3. Knowledge base ──────────────────────────────────────────────
-  // When the website is disabled, ALWAYS search the knowledge base
-  // (override useKnowledgeBase) and search business-wide (no agent
-  // scoping) so that Website Import data is always reachable.
+  // Exactly one inventory is authoritative at a time.
+  //
+  //  - Builder ON  → the listings table is the inventory. Knowledge is still
+  //    searched for non-inventory questions (services, hours, policies), but
+  //    documents scraped from the realtor's *external* site are excluded, or
+  //    the bot would quote properties that are not in the listing database.
+  //  - Builder OFF → there is no listing database to answer from, so the
+  //    imported site becomes the source and is always searched, business-wide
+  //    rather than agent-scoped so nothing is unreachable.
   const aiConfig = await loadAiConfig(businessId)
   let knowledge = ''
   const shouldSearchKnowledge = websiteEnabled
@@ -281,6 +287,7 @@ export async function resolveAgentForTurn(opts: ResolveOptions): Promise<Resolve
     const hits = await searchKnowledge(businessId, incomingText, {
       limit: 6,
       agentId: knowledgeAgentId,
+      excludeWebsiteImport: websiteEnabled,
     })
     knowledge = formatKnowledgeContext(hits)
   }

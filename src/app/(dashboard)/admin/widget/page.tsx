@@ -200,8 +200,6 @@ export default function ChatWidget() {
 
 <script setup>
 import { ref } from 'vue';
-import { getAccessibleBusiness } from '@/lib/business/access'
-import { WidgetAppearance } from './widget-appearance'
 const isOpen = ref(false);
 </script>`
   }
@@ -359,7 +357,10 @@ export default function WidgetPage() {
         </p>
       </div>
 
-      <WidgetAppearance businessName={business.name} />
+      {/* Widget appearance only applies when the built-in website builder is
+          off. With it on the widget inherits the site template's design, so
+          these controls would do nothing. */}
+      {!websiteEnabled && <WidgetAppearance businessName={business.name} />}
 
       {!websiteEnabled && (
         <div

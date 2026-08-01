@@ -95,12 +95,21 @@ export async function reindexDocument(documentId: string, businessId: string, co
 export async function searchKnowledge(
   businessId: string,
   query: string,
-  limit: number | { limit?: number; agentId?: string | null } = 4
+  limit:
+    | number
+    | { limit?: number; agentId?: string | null; excludeWebsiteImport?: boolean } = 4
 ): Promise<KnowledgeHit[]> {
   const supabase = createServiceClient()
   if (!supabase || !query.trim()) return []
 
-  const opts = typeof limit === 'number' ? { limit, agentId: null as string | null } : { limit: limit.limit ?? 4, agentId: limit.agentId ?? null }
+  const opts =
+    typeof limit === 'number'
+      ? { limit, agentId: null as string | null, excludeWebsiteImport: false }
+      : {
+          limit: limit.limit ?? 4,
+          agentId: limit.agentId ?? null,
+          excludeWebsiteImport: limit.excludeWebsiteImport ?? false,
+        }
 
   const rpcArgs: Record<string, unknown> = {
     target_business_id: businessId,
@@ -111,7 +120,28 @@ export async function searchKnowledge(
 
   const { data, error } = await supabase.rpc('search_ai_knowledge', rpcArgs)
 
-  if (!error && data && data.length > 0) return data as KnowledgeHit[]
+  if (!error && data && data.length > 0) {
+    const hits = data as KnowledgeHit[]
+    // The RPC has no source filter, so imported-website chunks are dropped
+    // here. See the `excludeWebsiteImport` note on the caller: the scraped
+    // site and the listing database are alternative inventories, never both.
+    if (!opts.excludeWebsiteImport) return hits
+    const ids = [...new Set(hits.map((h) => h.document_id))]
+    if (ids.length === 0) return hits
+    const { data: docs } = await supabase
+      .from('ai_knowledge_documents')
+      .select('id, source_type')
+      .in('id', ids)
+    const imported = new Set(
+      ((docs || []) as Array<{ id: string; source_type?: string }>)
+        .filter((d) => d.source_type === 'website_import')
+        .map((d) => d.id)
+    )
+    const kept = hits.filter((h) => !imported.has(h.document_id))
+    if (kept.length > 0) return kept
+    // Everything matched was imported — fall through to the manual-only
+    // fallback below rather than returning imported content.
+  }
 
   if (error) {
     console.error('[ai] knowledge search RPC failed, trying fallback:', error.message)
@@ -132,7 +162,7 @@ export async function searchKnowledge(
 
   let fallbackQuery = supabase
     .from('ai_knowledge_chunks')
-    .select('id, document_id, content, ai_knowledge_documents!inner(title)')
+    .select('id, document_id, content, ai_knowledge_documents!inner(title, source_type)')
     .eq('business_id', businessId)
     .limit(Math.max(opts.limit * 20, 50))
 
@@ -155,10 +185,12 @@ export async function searchKnowledge(
         document_id: row.document_id,
         content,
         title: doc?.title || 'Knowledge document',
+        sourceType: doc?.source_type as string | undefined,
         rank: score / Math.max(terms.length, 1),
       }
     })
     .filter((hit) => hit.rank > 0)
+    .filter((hit) => !opts.excludeWebsiteImport || hit.sourceType !== 'website_import')
     .sort((a, b) => b.rank - a.rank)
     .slice(0, opts.limit) as KnowledgeHit[]
 }
