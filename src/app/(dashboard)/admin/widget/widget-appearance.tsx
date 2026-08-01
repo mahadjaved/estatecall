@@ -13,7 +13,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { Loader2, Palette, Pipette, Save } from 'lucide-react'
+import { Loader2, Pipette, Save } from 'lucide-react'
 
 import { addToast } from '@/lib/toast-store'
 import { useModuleAccess } from '@/hooks/use-business-access'
@@ -33,13 +33,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SelectMenu } from '@/components/ui/select-menu'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
 
 export function WidgetAppearance({ businessName }: { businessName: string }) {
   const { canEdit } = useModuleAccess('widget')
@@ -113,32 +106,16 @@ export function WidgetAppearance({ businessName }: { businessName: string }) {
 
   if (loading) {
     return (
-      <Card>
-        <CardHeader>
-          <Skeleton className="h-5 w-40" />
-          <Skeleton className="h-4 w-72" />
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-9 w-full" />
-          ))}
-        </CardContent>
-      </Card>
+      <div className="space-y-4">
+        {Array.from({ length: 5 }).map((_, i) => (
+          <Skeleton key={i} className="h-9 w-full" />
+        ))}
+      </div>
     )
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <Palette className="size-4 text-muted-foreground" /> Widget appearance
-        </CardTitle>
-        <CardDescription>
-          How the chat widget looks on your site. Independent of your dashboard theme.
-        </CardDescription>
-      </CardHeader>
-
-      <CardContent className="space-y-6">
+    <div className="space-y-6">
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="widget-name">Widget name</Label>
@@ -186,7 +163,7 @@ export function WidgetAppearance({ businessName }: { businessName: string }) {
           </p>
         </div>
 
-        <div className="space-y-3 border-t pt-5">
+        <div className="space-y-3">
           <Label>Accent colour</Label>
           <div className="flex items-center gap-2">
             <label
@@ -235,7 +212,7 @@ export function WidgetAppearance({ businessName }: { businessName: string }) {
           </div>
         </div>
 
-        <div className="grid gap-4 border-t pt-5 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label>Corners</Label>
             <SelectMenu
@@ -259,7 +236,7 @@ export function WidgetAppearance({ businessName }: { businessName: string }) {
         </div>
 
         {canEdit && (
-          <div className="flex items-center justify-end gap-3 border-t pt-5">
+          <div className="flex items-center justify-end gap-3 pt-2">
             {dirty && <span className="text-sm text-muted-foreground">Unsaved changes</span>}
             <Button onClick={save} disabled={!dirty || saving} className="gap-2">
               {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
@@ -267,7 +244,6 @@ export function WidgetAppearance({ businessName }: { businessName: string }) {
             </Button>
           </div>
         )}
-      </CardContent>
-    </Card>
+    </div>
   )
 }

@@ -417,22 +417,6 @@ export default function WidgetPage() {
         </p>
       </div>
 
-      {!websiteEnabled && (
-        <div className="flex items-start gap-3 rounded-xl border border-l-[3px] border-l-primary p-4">
-          <Globe className="mt-0.5 size-4 shrink-0 text-primary" />
-          <div>
-            <p className="text-sm font-medium">
-              Using your own website — the built-in website builder is off
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              This widget works independently of the builder. Paste the code below on your own
-              site and the assistant will answer from the knowledge imported via Website
-              Knowledge Import.
-            </p>
-          </div>
-        </div>
-      )}
-
       {/* Two shapes for this page. With the builder on the widget inherits the
           site template, so Customize would do nothing and only Code / Preview
           are offered. With it off, Customize leads — and "How it works" moves
