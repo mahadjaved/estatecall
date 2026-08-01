@@ -101,34 +101,38 @@
     }
   }
 
+  /* Dark surfaces are anchored to #0a0a0a (= 3.9% lightness). Each step above
+     it is spaced widely enough to stay distinguishable against a near-black
+     base: on a #121212 page a 3-point jump reads as elevation, but against
+     true black the same jump disappears, so the ramp is stretched. */
   .dark {
-    --background: 0 0% 7%;
+    --background: 0 0% 3.9%;
     --foreground: 0 0% 96%;
-    --card: 0 0% 10%;
+    --card: 0 0% 6.7%;
     --card-foreground: 0 0% 96%;
-    --popover: 0 0% 12%;
+    --popover: 0 0% 8.6%;
     --popover-foreground: 0 0% 96%;
     --primary: 183 55% 42%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 0 0% 16%;
+    --secondary: 0 0% 12.5%;
     --secondary-foreground: 0 0% 96%;
-    --muted: 0 0% 15%;
+    --muted: 0 0% 11.4%;
     --muted-foreground: 0 0% 64%;
-    --accent: 0 0% 17%;
+    --accent: 0 0% 14.1%;
     --accent-foreground: 0 0% 96%;
     --destructive: 0 62% 47%;
     --destructive-foreground: 0 0% 100%;
-    --border: 0 0% 20%;
-    --input: 0 0% 22%;
+    --border: 0 0% 16.5%;
+    --input: 0 0% 18.4%;
     --ring: 183 55% 45%;
 
-    --divider: 0 0% 17%;
+    --divider: 0 0% 14.1%;
 
-    --bg-page: #121212;
-    --bg-surface: #1a1a1a;
-    --bg-raised: #232323;
-    --bg-subtle: #1e1e1e;
-    --bg-code: #0d0d0d;
+    --bg-page: #0a0a0a;
+    --bg-surface: #111111;
+    --bg-raised: #1d1d1d;
+    --bg-subtle: #161616;
+    --bg-code: #000000;
     --text-code: #e5e5e5;
 
     --text-1: #fafafa;
@@ -243,35 +247,37 @@
   }
 
   /* Monochrome dark-base variant — applied as .monochrome-dark or .dark.monochrome */
+  /* Same #0a0a0a base as .dark, so switching accent to Monochrome does not
+     also lighten the page. */
   .monochrome-dark,
   .dark.monochrome,
   .monochrome.dark {
-    --background: 0 0% 7%;
+    --background: 0 0% 3.9%;
     --foreground: 0 0% 96%;
-    --card: 0 0% 10%;
+    --card: 0 0% 6.7%;
     --card-foreground: 0 0% 96%;
-    --popover: 0 0% 12%;
+    --popover: 0 0% 8.6%;
     --popover-foreground: 0 0% 96%;
     --primary: 0 0% 96%;
     --primary-foreground: 0 0% 9%;
-    --secondary: 0 0% 16%;
+    --secondary: 0 0% 12.5%;
     --secondary-foreground: 0 0% 96%;
-    --muted: 0 0% 15%;
+    --muted: 0 0% 11.4%;
     --muted-foreground: 0 0% 64%;
-    --accent: 0 0% 17%;
+    --accent: 0 0% 14.1%;
     --accent-foreground: 0 0% 96%;
     --destructive: 0 0% 70%;
     --destructive-foreground: 0 0% 9%;
-    --border: 0 0% 20%;
-    --input: 0 0% 22%;
+    --border: 0 0% 16.5%;
+    --input: 0 0% 18.4%;
     --ring: 0 0% 96%;
 
-    --divider: 0 0% 17%;
+    --divider: 0 0% 14.1%;
 
     --bg-page: #0a0a0a;
-    --bg-surface: #171717;
-    --bg-raised: #262626;
-    --bg-subtle: #171717;
+    --bg-surface: #111111;
+    --bg-raised: #1d1d1d;
+    --bg-subtle: #161616;
     --bg-code: #000000;
     --text-code: #e5e5e5;
 

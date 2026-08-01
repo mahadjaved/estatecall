@@ -165,6 +165,10 @@ export const Sidebar = React.forwardRef<
       data-slot="sidebar"
       className={cn(
         'group/sidebar hidden shrink-0 lg:flex',
+        // z-20 keeps the panel above the header's fixed scroll-fade overlay,
+        // which is z-10 and spans the full viewport width. Without it the fade
+        // paints over the top of the sidebar as the page scrolls.
+        'relative z-20',
         'my-3 h-[calc(100vh-1.5rem)] flex-col',
         side === 'left' ? 'ml-3' : 'mr-3',
         'transition-[width] duration-300 ease-in-out',

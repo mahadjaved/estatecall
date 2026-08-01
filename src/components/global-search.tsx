@@ -132,11 +132,11 @@ export function GlobalSearch() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="group flex items-center gap-2 h-9 w-full max-w-md rounded-xl border bg-background px-3 text-sm text-muted-foreground shadow-soft transition-colors hover:bg-muted hover:border-input"
+        className="group flex items-center gap-2 h-9 w-full max-w-[436px] rounded-xl border bg-background px-3 text-sm text-muted-foreground shadow-soft transition-colors hover:bg-muted hover:border-input"
         aria-label="Open global search"
       >
         <Search className="w-4 h-4 shrink-0" />
-        <span className="flex-1 text-left truncate">Search...</span>
+        <span className="flex-1 text-left truncate">Search, create, or jump to...</span>
         <kbd className="hidden sm:inline-flex items-center gap-0.5 rounded border bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
           ⌘ + K
         </kbd>
