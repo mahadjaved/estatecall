@@ -9,12 +9,15 @@
  * following the chosen light/dark base.
  */
 
-import { Check, Moon, Palette, Pipette, Sun, SunMoon, Contrast } from 'lucide-react'
+import { Check, Moon, Palette, Pipette, Sun, SunMoon, Contrast, Type } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { useEffect, useState } from 'react'
 
 import { useAccentTheme } from '@/hooks/use-accent-theme'
+import { useInterfaceFont } from '@/hooks/use-interface-font'
 import { ACCENT_PRESETS, normalizeHex } from '@/lib/themes'
+import { FONT_OPTIONS, DEFAULT_FONT_ID, fontOption, type FontId } from '@/lib/fonts'
+import { SelectMenu } from '@/components/ui/select-menu'
 import { cn } from '@/lib/utils'
 import { saveDashboardPreference } from '@/components/dashboard-preferences-sync'
 import { CATEGORY } from '@/lib/settings-registry'
@@ -41,6 +44,7 @@ const THEMES: ThemeOption[] = [
 export default function AppearanceSetting() {
   const { theme, setTheme, resolvedTheme } = useTheme()
   const { accent, hex, setPreset, setCustomHex, setMonochrome } = useAccentTheme()
+  const { font, setFont } = useInterfaceFont()
   const [mounted, setMounted] = useState(false)
   const [draftHex, setDraftHex] = useState(hex)
 
@@ -70,7 +74,8 @@ export default function AppearanceSetting() {
           <SunMoon className="size-4 text-muted-foreground" /> Appearance
         </CardTitle>
         <CardDescription>
-          Choose a light or dark theme. Pick an accent color — or go monochrome for a clean grayscale look.
+          Choose a light or dark theme and an interface font. Pick an accent color — or go
+          monochrome for a clean grayscale look.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -103,6 +108,39 @@ export default function AppearanceSetting() {
                 </button>
               )
             })}
+          </div>
+        </div>
+
+        <div className="space-y-3 border-t pt-5">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-semibold">
+              <Type className="size-4 text-muted-foreground" /> Font
+            </h3>
+            <p className="mt-1 text-xs text-muted-foreground">
+              The typeface used across the dashboard.
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <SelectMenu
+              className="w-full sm:w-[240px]"
+              aria-label="Interface font"
+              value={mounted ? font : DEFAULT_FONT_ID}
+              options={FONT_OPTIONS.map((option) => ({
+                value: option.id,
+                label: option.name,
+                description: option.description,
+              }))}
+              onChange={(value) => setFont(value as FontId)}
+            />
+            {/* Previews in the chosen face so the effect is visible without
+                scanning the whole page. */}
+            <p
+              className="min-w-0 flex-1 truncate text-sm text-muted-foreground"
+              style={{ fontFamily: fontOption(mounted ? font : DEFAULT_FONT_ID).stack }}
+            >
+              The quick brown fox jumps over the lazy dog — 0123456789
+            </p>
           </div>
         </div>
 
