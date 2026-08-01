@@ -228,8 +228,10 @@ export default function ChatWidgetNeutral({
   // of the dashboard theme. Scoping `.dark` here rather than on <html> keeps
   // the two from fighting.
   const surface = isDark ? 'dark bg-neutral-950 text-neutral-50' : 'bg-white text-neutral-900'
-  const panelRadius = sharp ? 'rounded-none' : 'rounded-xl'
+  const panelRadius = sharp ? 'rounded-none' : 'rounded-2xl'
   const controlRadius = sharp ? 'rounded-none' : 'rounded-lg'
+  // The composer is a pill in the rounded style; `sharp` still squares it off.
+  const composerRadius = sharp ? 'rounded-none' : 'rounded-full'
   const [open, setOpen] = useState(fullPage || defaultOpen)
   const [visitorEmail, setVisitorEmail] = useState<string | null>(() =>
     getStoredEmail(businessSlug)
@@ -375,12 +377,15 @@ export default function ChatWidgetNeutral({
                 // sides makes a long AI answer read as a wall of colour.
                 return isUser ? (
                   <div key={index} className="flex justify-end">
+                    {/* Deliberately neutral: the accent is reserved for the
+                        send button and the optional header fill, so a long
+                        thread does not become a wall of brand colour. */}
                     <div
                       className={cn(
                         'max-w-[85%] whitespace-pre-wrap break-words px-3 py-2 text-sm leading-relaxed',
-                        controlRadius
+                        controlRadius,
+                        isDark ? 'bg-neutral-800 text-neutral-100' : 'bg-neutral-100 text-neutral-900'
                       )}
-                      style={{ background: accent, color: onAccent }}
                     >
                       {formatMessage(message.parts)}
                     </div>
@@ -428,7 +433,7 @@ export default function ChatWidgetNeutral({
 
           {/* Composer */}
           <div className="p-3">
-            <div className={cn('flex items-center gap-2 border p-1.5', controlRadius)}>
+            <div className={cn('flex items-center gap-2 border p-1.5', composerRadius)}>
               <Input
                 value={input}
                 onChange={(e) => setInput(e.target.value)}

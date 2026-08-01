@@ -7,6 +7,7 @@ import {
   Check,
   Globe,
   ExternalLink,
+  HelpCircle,
   Terminal,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
@@ -14,6 +15,13 @@ import { useDeepLinkTab } from '@/hooks/use-deep-link-action'
 import { useWebsiteEnabled } from '@/hooks/use-website-enabled'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { WidgetAppearance } from './widget-appearance'
+import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from '@/components/ui/hover-card'
 
 type Framework = 'html' | 'react' | 'nextjs' | 'vue'
 
@@ -343,249 +351,147 @@ export default function WidgetPage() {
     )
   }
 
-  return (
-    <div className="space-y-6 animate-fade-in">
-      <div>
-        <h1
-          className="text-xl font-bold"
-          style={{ color: 'var(--text-1)' }}
+  const frameworkTabs = (
+    <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as Framework)}>
+      <TabsList>
+        {tabs.map((tab) => (
+          <TabsTrigger key={tab.id} value={tab.id} className="gap-1.5">
+            <Code className="size-3.5" />
+            {tab.label}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
+  )
+
+  const codePanel = (
+    <div className="space-y-4">
+      {frameworkTabs}
+
+      <div className="rounded-xl border">
+        <div className="flex items-center justify-between border-b px-4 py-2.5">
+          <div className="flex items-center gap-2">
+            <Terminal className="size-3.5 text-muted-foreground" />
+            <span className="text-sm font-medium">
+              {tabs.find((t) => t.id === activeTab)?.label} embed code
+            </span>
+          </div>
+          <Button variant="ghost" size="sm" onClick={handleCopy} className="gap-1.5">
+            {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+            {copied ? 'Copied' : 'Copy'}
+          </Button>
+        </div>
+        <pre
+          className="overflow-x-auto p-4 text-xs leading-relaxed"
+          style={{ background: 'var(--bg-code)', color: 'var(--text-code)' }}
         >
-          Embed Widget
-        </h1>
-        <p className="text-sm mt-0.5" style={{ color: 'var(--text-3)' }}>
-          Get the code to embed the AI chatbot on your website
+          <code>{currentCode}</code>
+        </pre>
+      </div>
+    </div>
+  )
+
+  const previewPanel = (
+    <div className="flex flex-col items-start gap-4 rounded-xl border p-6">
+      <div className="space-y-1">
+        <p className="font-medium">Preview your widget</p>
+        <p className="text-sm text-muted-foreground">
+          Opens in a new tab with the launcher in the corner, exactly as a visitor sees it.
+        </p>
+      </div>
+      <Button asChild className="gap-2">
+        <a href={previewUrl} target="_blank" rel="noopener noreferrer">
+          <ExternalLink className="size-4" />
+          Open widget preview
+        </a>
+      </Button>
+    </div>
+  )
+
+  return (
+    <div className="space-y-6 animate-in fade-in duration-500">
+      <div className="flex flex-col gap-1">
+        <h1 className="text-3xl font-bold tracking-tight">Embed Widget</h1>
+        <p className="text-muted-foreground">
+          Get the code to embed the AI chatbot on your website.
         </p>
       </div>
 
-      {/* Widget appearance only applies when the built-in website builder is
-          off. With it on the widget inherits the site template's design, so
-          these controls would do nothing. */}
-      {!websiteEnabled && <WidgetAppearance businessName={business.name} />}
-
       {!websiteEnabled && (
-        <div
-          className="card-surface p-4 flex items-start gap-3"
-          style={{ borderLeft: '3px solid var(--teal-600)' }}
-        >
-          <Globe className="w-4 h-4 mt-0.5 shrink-0" style={{ color: 'var(--teal-600)' }} />
+        <div className="flex items-start gap-3 rounded-xl border border-l-[3px] border-l-primary p-4">
+          <Globe className="mt-0.5 size-4 shrink-0 text-primary" />
           <div>
-            <p className="text-[13px] font-medium" style={{ color: 'var(--text-1)' }}>
+            <p className="text-sm font-medium">
               Using your own website — the built-in website builder is off
             </p>
-            <p className="text-[12px] mt-1 leading-relaxed" style={{ color: 'var(--text-3)' }}>
-              No problem — this widget works independently of the builder. Paste the code below on
-              your own site and the AI assistant will answer from the knowledge imported via
-              Website Knowledge Import.
+            <p className="mt-1 text-sm text-muted-foreground">
+              This widget works independently of the builder. Paste the code below on your own
+              site and the assistant will answer from the knowledge imported via Website
+              Knowledge Import.
             </p>
           </div>
         </div>
       )}
 
-      <div className="card-surface p-5">
-        <div className="flex items-center gap-2 mb-3">
-          <Globe className="w-4 h-4" style={{ color: 'var(--teal-600)' }} />
-          <h2
-            className="text-[14px] font-semibold"
-            style={{ color: 'var(--text-1)' }}
-          >
-            How it works
-          </h2>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div
-            className="p-3 rounded-lg"
-            style={{ background: 'var(--bg-raised)' }}
-          >
-            <div className="flex items-center gap-2 mb-1.5">
-              <div
-                className="w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold"
-                style={{ background: 'var(--teal-600)', color: 'white' }}
-              >
-                1
-              </div>
-              <span
-                className="text-[12px] font-medium"
-                style={{ color: 'var(--text-1)' }}
-              >
-                Choose Framework
-              </span>
-            </div>
-            <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-3)' }}>
-              Select the framework your website uses from the tabs below.
-            </p>
-          </div>
-          <div
-            className="p-3 rounded-lg"
-            style={{ background: 'var(--bg-raised)' }}
-          >
-            <div className="flex items-center gap-2 mb-1.5">
-              <div
-                className="w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold"
-                style={{ background: 'var(--teal-600)', color: 'white' }}
-              >
-                2
-              </div>
-              <span
-                className="text-[12px] font-medium"
-                style={{ color: 'var(--text-1)' }}
-              >
-                Copy the Code
-              </span>
-            </div>
-            <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-3)' }}>
-              Click the copy button to get the embed code snippet.
-            </p>
-          </div>
-          <div
-            className="p-3 rounded-lg"
-            style={{ background: 'var(--bg-raised)' }}
-          >
-            <div className="flex items-center gap-2 mb-1.5">
-              <div
-                className="w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold"
-                style={{ background: 'var(--teal-600)', color: 'white' }}
-              >
-                3
-              </div>
-              <span
-                className="text-[12px] font-medium"
-                style={{ color: 'var(--text-1)' }}
-              >
-                Paste & Deploy
-              </span>
-            </div>
-            <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-3)' }}>
-              Paste the code into your site. A floating chat button will appear.
-            </p>
-          </div>
-        </div>
-      </div>
+      {/* Two shapes for this page. With the builder on the widget inherits the
+          site template, so Customize would do nothing and only Code / Preview
+          are offered. With it off, Customize leads — and "How it works" moves
+          into a hover card so the steps stop occupying a full card above the
+          thing they describe. */}
+      <Tabs defaultValue={websiteEnabled ? 'code' : 'customize'}>
+        <div className="flex items-center justify-between gap-3">
+          <TabsList>
+            {!websiteEnabled && <TabsTrigger value="customize">Customize</TabsTrigger>}
+            <TabsTrigger value="code">Code</TabsTrigger>
+            <TabsTrigger value="preview">Preview</TabsTrigger>
+          </TabsList>
 
-      <div className="card-surface overflow-hidden">
-        <div
-          className="flex border-b overflow-x-auto"
-          style={{ borderColor: 'hsl(var(--divider))' }}
-        >
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className="relative flex items-center gap-2 px-5 py-3 text-[13px] font-medium whitespace-nowrap transition-colors"
-              style={{
-                color:
-                  activeTab === tab.id
-                    ? 'var(--text-1)'
-                    : 'var(--text-3)',
-              }}
-            >
-              {activeTab === 'html' && tab.id === 'html' && (
-                <Code className="w-3.5 h-3.5" />
-              )}
-              {activeTab === 'react' && tab.id === 'react' && (
-                <Code className="w-3.5 h-3.5" />
-              )}
-              {activeTab === 'nextjs' && tab.id === 'nextjs' && (
-                <Code className="w-3.5 h-3.5" />
-              )}
-              {activeTab === 'vue' && tab.id === 'vue' && (
-                <Code className="w-3.5 h-3.5" />
-              )}
-              {activeTab !== tab.id && (
-                <Code className="w-3.5 h-3.5" style={{ color: 'var(--text-4)' }} />
-              )}
-              {tab.label}
-              {activeTab === tab.id && (
-                <span
-                  className="absolute bottom-0 left-0 right-0 h-[2px]"
-                  style={{ background: 'var(--teal-600)' }}
-                />
-              )}
-            </button>
-          ))}
+          {!websiteEnabled && (
+            <HoverCard openDelay={100}>
+              <HoverCardTrigger asChild>
+                <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground">
+                  <HelpCircle className="size-4" />
+                  Help
+                </Button>
+              </HoverCardTrigger>
+              <HoverCardContent align="end" className="w-80">
+                <p className="mb-3 text-sm font-medium">How it works</p>
+                <ol className="space-y-3">
+                  {[
+                    ['Choose framework', 'Pick the framework your site uses under the Code tab.'],
+                    ['Copy the code', 'Use the copy button to grab the embed snippet.'],
+                    ['Paste & deploy', 'Drop it into your site. A floating chat button appears.'],
+                  ].map(([title, detail], index) => (
+                    <li key={title} className="flex gap-2.5">
+                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground">
+                        {index + 1}
+                      </span>
+                      <span className="space-y-0.5">
+                        <span className="block text-sm font-medium">{title}</span>
+                        <span className="block text-sm text-muted-foreground">{detail}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </HoverCardContent>
+            </HoverCard>
+          )}
         </div>
 
-        <div className="p-5">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <Terminal
-                className="w-3.5 h-3.5"
-                style={{ color: 'var(--teal-600)' }}
-              />
-              <span
-                className="text-[12px] font-medium"
-                style={{ color: 'var(--text-2)' }}
-              >
-                {tabs.find((t) => t.id === activeTab)?.label} Embed Code
-              </span>
-            </div>
-            <button
-              onClick={handleCopy}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium transition-colors"
-              style={{
-                background: copied
-                  ? 'rgba(16, 185, 129, 0.1)'
-                  : 'var(--bg-raised)',
-                color: copied ? '#10b981' : 'var(--text-2)',
-              }}
-            >
-              {copied ? (
-                <>
-                  <Check className="w-3.5 h-3.5" />
-                  Copied!
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5" />
-                  Copy
-                </>
-              )}
-            </button>
-          </div>
+        {!websiteEnabled && (
+          <TabsContent value="customize" className="mt-4">
+            <WidgetAppearance businessName={business.name} />
+          </TabsContent>
+        )}
 
-          <pre
-            className="rounded-xl p-4 overflow-x-auto text-[12px] leading-relaxed"
-            style={{
-              background: 'var(--bg-code)',
-              color: 'var(--text-code)',
-            }}
-          >
-            <code>{currentCode}</code>
-          </pre>
-        </div>
-      </div>
+        <TabsContent value="code" className="mt-4">
+          {codePanel}
+        </TabsContent>
 
-      <div className="card-surface p-5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div
-              className="w-8 h-8 rounded-lg flex items-center justify-center"
-              style={{ background: 'var(--teal-50)' }}
-            >
-              <Globe className="w-4 h-4" style={{ color: 'var(--teal-600)' }} />
-            </div>
-            <div>
-              <p
-                className="text-[13px] font-medium"
-                style={{ color: 'var(--text-1)' }}
-              >
-                Preview your widget
-              </p>
-              <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>
-                Test the chatbot widget in a live environment
-              </p>
-            </div>
-          </div>
-          <a
-            href={previewUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12px] font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            Open Widget
-          </a>
-        </div>
-      </div>
+        <TabsContent value="preview" className="mt-4">
+          {previewPanel}
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }
