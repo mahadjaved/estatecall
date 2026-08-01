@@ -31,6 +31,11 @@ import {
 } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
+import {
+  DEFAULT_WIDGET_SETTINGS,
+  foregroundFor,
+  type WidgetSettings,
+} from '@/lib/widget/settings'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -70,6 +75,8 @@ interface Props {
   fullPage?: boolean
   agentId?: string | null
   contextListingId?: string | null
+  /** Appearance from Settings → Widget. Falls back to the shipped defaults. */
+  settings?: WidgetSettings
 }
 
 /* ------------------------------------------------------------------ */
@@ -79,9 +86,11 @@ interface Props {
 function EmailGate({
   onEmailSubmit,
   businessName,
+  accentStyle,
 }: {
   onEmailSubmit: (email: string) => void
   businessName: string
+  accentStyle?: React.CSSProperties
 }) {
   const [email, setEmail] = useState('')
   const [error, setError] = useState('')
@@ -119,7 +128,7 @@ function EmailGate({
           aria-invalid={Boolean(error)}
         />
         {error && <p className="text-sm text-destructive">{error}</p>}
-        <Button onClick={handleSubmit} className="w-full">
+        <Button onClick={handleSubmit} className="w-full" style={accentStyle}>
           Continue
         </Button>
       </div>
@@ -208,7 +217,19 @@ export default function ChatWidgetNeutral({
   fullPage = false,
   agentId = null,
   contextListingId = null,
+  settings = DEFAULT_WIDGET_SETTINGS,
 }: Props) {
+  const title = settings.display_name?.trim() || businessName
+  const accent = settings.accent_color
+  const onAccent = foregroundFor(accent)
+  const isDark = settings.theme === 'dark'
+  const sharp = settings.corner_style === 'sharp'
+  // The widget carries its own light/dark, independent of the host page and
+  // of the dashboard theme. Scoping `.dark` here rather than on <html> keeps
+  // the two from fighting.
+  const surface = isDark ? 'dark bg-neutral-950 text-neutral-50' : 'bg-white text-neutral-900'
+  const panelRadius = sharp ? 'rounded-none' : 'rounded-xl'
+  const controlRadius = sharp ? 'rounded-none' : 'rounded-lg'
   const [open, setOpen] = useState(fullPage || defaultOpen)
   const [visitorEmail, setVisitorEmail] = useState<string | null>(() =>
     getStoredEmail(businessSlug)
@@ -287,19 +308,26 @@ export default function ChatWidgetNeutral({
   const showChat = Boolean(visitorEmail)
 
   const panel = (
-    <div className="flex h-full flex-col overflow-hidden bg-background">
-      {/* Header — plain title and subtitle, matching the stock example. */}
-      <div className="flex items-start justify-between gap-3 px-4 py-3">
-        <div className="min-w-0">
-          <p className="truncate font-semibold">{businessName}</p>
-          <p className="text-sm text-muted-foreground">How can I help you today?</p>
-        </div>
+    <div className={cn('flex h-full flex-col overflow-hidden', surface)}>
+      {/* Header. `items-center` keeps the close and reset buttons on the
+          title's optical centre — they previously used items-start and sat
+          against the top edge. */}
+      <div
+        className="flex items-center justify-between gap-3 px-4 py-3"
+        style={
+          settings.tinted_header
+            ? { background: accent, color: onAccent }
+            : undefined
+        }
+      >
+        <p className="min-w-0 truncate font-semibold">{title}</p>
         <div className="flex shrink-0 items-center gap-1">
           {showChat && messages.length > 0 && (
             <Button
               variant="ghost"
               size="icon"
-              className="size-8"
+              className={cn('size-8', controlRadius, settings.tinted_header && 'hover:bg-black/10')}
+              style={settings.tinted_header ? { color: onAccent } : undefined}
               onClick={clearMessages}
               aria-label="Start a new chat"
             >
@@ -310,7 +338,8 @@ export default function ChatWidgetNeutral({
             <Button
               variant="ghost"
               size="icon"
-              className="size-8"
+              className={cn('size-8', controlRadius, settings.tinted_header && 'hover:bg-black/10')}
+              style={settings.tinted_header ? { color: onAccent } : undefined}
               onClick={() => setOpen(false)}
               aria-label="Close chat"
             >
@@ -319,19 +348,25 @@ export default function ChatWidgetNeutral({
           )}
         </div>
       </div>
-      <Separator />
+      {!settings.tinted_header && <Separator />}
 
       {showEmailGate && !showChat ? (
-        <EmailGate onEmailSubmit={handleEmailSubmit} businessName={businessName} />
+        <EmailGate
+          onEmailSubmit={handleEmailSubmit}
+          businessName={title}
+          accentStyle={{ background: accent, color: onAccent }}
+        />
       ) : (
         <>
           <ScrollArea className="min-h-0 flex-1">
             <div className="space-y-4 p-4">
-              {messages.length === 0 && (
-                <p className="py-8 text-center text-sm text-muted-foreground">
-                  Ask about listings, pricing, or book a viewing.
-                </p>
-              )}
+              {/* The greeting is a real assistant turn, not a subheading under
+                  the title — a visitor should see the conversation already
+                  started rather than an empty thread. It is presentational
+                  only: it never enters the model's history. */}
+              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+                {settings.welcome_message}
+              </p>
 
               {messages.map((message, index) => {
                 const isUser = message.role === 'user'
@@ -340,7 +375,13 @@ export default function ChatWidgetNeutral({
                 // sides makes a long AI answer read as a wall of colour.
                 return isUser ? (
                   <div key={index} className="flex justify-end">
-                    <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg bg-muted px-3 py-2 text-sm leading-relaxed">
+                    <div
+                      className={cn(
+                        'max-w-[85%] whitespace-pre-wrap break-words px-3 py-2 text-sm leading-relaxed',
+                        controlRadius
+                      )}
+                      style={{ background: accent, color: onAccent }}
+                    >
                       {formatMessage(message.parts)}
                     </div>
                   </div>
@@ -387,7 +428,7 @@ export default function ChatWidgetNeutral({
 
           {/* Composer */}
           <div className="p-3">
-            <div className="flex items-center gap-2 rounded-lg border p-1.5">
+            <div className={cn('flex items-center gap-2 border p-1.5', controlRadius)}>
               <Input
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
@@ -407,7 +448,8 @@ export default function ChatWidgetNeutral({
                 onClick={handleSend}
                 disabled={!input.trim() || isLoading}
                 aria-label="Send message"
-                className="size-8 shrink-0 rounded-full"
+                className={cn('size-8 shrink-0', sharp ? 'rounded-none' : 'rounded-full')}
+                style={{ background: accent, color: onAccent }}
               >
                 <ArrowUp className="size-4" />
               </Button>
@@ -419,13 +461,21 @@ export default function ChatWidgetNeutral({
   )
 
   if (fullPage) {
-    return <div className="fixed inset-0 z-[2147483647]">{panel}</div>
+    return <div className={cn('fixed inset-0 z-[2147483647]', surface)}>{panel}</div>
   }
 
+  const side = settings.placement === 'bottom-left' ? 'left-6' : 'right-6'
+
   return (
-    <div className="fixed bottom-6 right-6 z-[2147483647]">
+    <div className={cn('fixed bottom-6 z-[2147483647]', side)}>
       {open ? (
-        <div className="h-[560px] w-[380px] max-w-[calc(100vw-3rem)] overflow-hidden rounded-xl border bg-background shadow-lg">
+        <div
+          className={cn(
+            'flex h-[560px] w-[380px] max-w-[calc(100vw-3rem)] flex-col overflow-hidden border shadow-lg',
+            panelRadius,
+            surface
+          )}
+        >
           {panel}
         </div>
       ) : (
@@ -435,8 +485,9 @@ export default function ChatWidgetNeutral({
             if (!visitorEmail) setShowEmailGate(true)
             setOpen(true)
           }}
-          className="size-14 rounded-full shadow-lg"
-          aria-label={`Chat with ${businessName}`}
+          className={cn('size-14 shadow-lg', sharp ? 'rounded-none' : 'rounded-full')}
+          style={{ background: accent, color: onAccent }}
+          aria-label={`Chat with ${title}`}
         >
           <MessageCircle className="size-6" />
         </Button>

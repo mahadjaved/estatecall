@@ -13,6 +13,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useDeepLinkTab } from '@/hooks/use-deep-link-action'
 import { useWebsiteEnabled } from '@/hooks/use-website-enabled'
 import { getAccessibleBusiness } from '@/lib/business/access'
+import { WidgetAppearance } from './widget-appearance'
 
 type Framework = 'html' | 'react' | 'nextjs' | 'vue'
 
@@ -200,6 +201,7 @@ export default function ChatWidget() {
 <script setup>
 import { ref } from 'vue';
 import { getAccessibleBusiness } from '@/lib/business/access'
+import { WidgetAppearance } from './widget-appearance'
 const isOpen = ref(false);
 </script>`
   }
@@ -356,6 +358,8 @@ export default function WidgetPage() {
           Get the code to embed the AI chatbot on your website
         </p>
       </div>
+
+      <WidgetAppearance businessName={business.name} />
 
       {!websiteEnabled && (
         <div
