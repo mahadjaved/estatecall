@@ -3,8 +3,26 @@
 import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
 import ChatWidget from '@/components/public-site/pages/chat-widget'
+import ChatWidgetNeutral from '@/components/public-site/pages/chat-widget-neutral'
 
 function ChatPageClient({ business, website }: { business: { name: string; slug: string }; website: any }) {
+  // Two chrome states. With the builder published the concierge inherits the
+  // site template's design language so it looks native to that site. With the
+  // builder off there is no template to inherit — falling back to Atelier
+  // dropped a serif, sand-coloured panel onto whatever site the realtor
+  // actually runs — so the neutral shadcn variant is used instead.
+  if (website?.is_published === false) {
+    return (
+      <ChatWidgetNeutral
+        businessName={business.name}
+        businessSlug={business.slug}
+        agentId={website?.agent_id || null}
+        defaultOpen
+        fullPage
+      />
+    )
+  }
+
   const template = website?.template || 'atelier'
   const dark = template === 'noir' || template === 'pulse'
   const bg = dark ? '#121110' : '#FAFAF8'

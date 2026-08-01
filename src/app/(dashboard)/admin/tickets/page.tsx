@@ -24,7 +24,6 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 interface Ticket {
   id: string
@@ -258,17 +257,20 @@ export default function TicketsPage() {
               />
             </div>
 
-            {/* Tabs rather than hand-rolled pill buttons, so the selected
-                state and keyboard behaviour come from the primitive. */}
-            <Tabs value={filter} onValueChange={(v) => setFilter(v as FilterTab)}>
-              <TabsList className="w-full">
-                {filterTabs.map((tab) => (
-                  <TabsTrigger key={tab} value={tab} className="flex-1 text-xs capitalize">
-                    {tab === 'all' ? 'All' : statusLabels[tab] ?? tab}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
+            {/* A five-item TabsList needs ~315px of label and padding, but this
+                column is 340px wide — the triggers overflowed their rounded
+                container. A select holds the same five options in fixed width,
+                and matches how Clients and Appointments filter by status. */}
+            <SelectMenu
+              className="w-full"
+              aria-label="Filter by status"
+              value={filter}
+              onChange={(v) => setFilter(v as FilterTab)}
+              options={filterTabs.map((tab) => ({
+                value: tab,
+                label: tab === 'all' ? 'All statuses' : statusLabels[tab] ?? tab,
+              }))}
+            />
           </div>
 
           <ScrollArea className="min-h-0 flex-1">
