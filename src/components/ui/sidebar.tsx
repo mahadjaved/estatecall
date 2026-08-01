@@ -151,7 +151,7 @@ export const Sidebar = React.forwardRef<
         <Sheet open={openMobile} onOpenChange={setOpenMobile}>
           <SheetContent
             side={side}
-            className="w-[--sidebar-width-mobile] bg-background p-0 border-r [&>button]:hidden"
+            className="w-[--sidebar-width-mobile] bg-sidebar p-0 border-r border-sidebar-border text-sidebar-foreground [&>button]:hidden"
             style={{ '--sidebar-width-mobile': SIDEBAR_WIDTH_MOBILE } as React.CSSProperties}
           >
             <SheetTitle className="sr-only">Navigation</SheetTitle>
@@ -189,18 +189,18 @@ export const Sidebar = React.forwardRef<
         'transition-[width] duration-300 ease-in-out',
         state === 'collapsed' ? 'w-[--sidebar-width-icon]' : 'w-[--sidebar-width]',
         sticky
-          ? 'my-0 h-screen border-r border-border bg-background'
+          ? 'my-0 h-screen border-r border-sidebar-border bg-sidebar text-sidebar-foreground'
           : cn('my-3 h-[calc(100vh-1.5rem)]', side === 'left' ? 'ml-3' : 'mr-3'),
         className
       )}
       {...props}
     >
-      {/* Inner surface: floating card in default mode, plain full-height panel in sticky mode. */}
+      {/* Inner surface: floating card in default mode, plain full-height panel in sticky mode that matches the reference photo (normal sidebar with border-r, flush to edge). */}
       <div
         className={cn(
           'flex h-full flex-col overflow-hidden',
           sticky
-            ? 'bg-background'
+            ? 'bg-sidebar'
             : 'rounded-2xl border border-border bg-background shadow-soft'
         )}
       >
@@ -248,13 +248,15 @@ SidebarFooter.displayName = 'SidebarFooter'
  * Carries the app's scroll fades: links dissolve into the panel background as
  * they pass under the header and footer. The fades are only shown when content
  * is genuinely hidden in that direction, so the first link is never covered at
- * rest. `--background` is used so it tracks light, dark and monochrome.
+ * rest. Uses `from-background` in floating mode and `from-sidebar` in sticky
+ * mode (photo reference is the normal sidebar variant with bg-sidebar).
  */
 export const SidebarContent = React.forwardRef<HTMLDivElement, React.ComponentProps<'div'>>(
   ({ className, children, ...props }, ref) => {
     const viewportRef = React.useRef<HTMLDivElement>(null)
     const [canScrollUp, setCanScrollUp] = React.useState(false)
     const [canScrollDown, setCanScrollDown] = React.useState(false)
+    const sticky = useStickySidebar()
 
     React.useEffect(() => {
       const viewport = viewportRef.current
@@ -289,14 +291,16 @@ export const SidebarContent = React.forwardRef<HTMLDivElement, React.ComponentPr
         <div
           aria-hidden
           className={cn(
-            'pointer-events-none absolute inset-x-0 top-0 h-8 bg-gradient-to-b from-background to-transparent transition-opacity duration-200',
+            'pointer-events-none absolute inset-x-0 top-0 h-8 bg-gradient-to-b to-transparent transition-opacity duration-200',
+            sticky ? 'from-sidebar' : 'from-background',
             canScrollUp ? 'opacity-100' : 'opacity-0'
           )}
         />
         <div
           aria-hidden
           className={cn(
-            'pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-background to-transparent transition-opacity duration-200',
+            'pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t to-transparent transition-opacity duration-200',
+            sticky ? 'from-sidebar' : 'from-background',
             canScrollDown ? 'opacity-100' : 'opacity-0'
           )}
         />
@@ -412,13 +416,26 @@ export const SidebarMenuButton = React.forwardRef<
 >(({ asChild = false, isActive = false, tooltip, className, ...props }, ref) => {
   const Comp = asChild ? Slot : 'button'
   const { state, isMobile } = useSidebar()
+  const sticky = useStickySidebar()
+
+  // In sticky (normal sidebar) mode, match shadcn's default sidebar styling from reference photo:
+  // bg-sidebar-accent / text-sidebar-accent-foreground for active, hover same.
+  const stickyActive = sticky
+    ? isActive
+      ? 'bg-sidebar-accent text-sidebar-accent-foreground shadow-xs'
+      : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
+    : undefined
 
   const button = (
     <Comp
       ref={ref}
       data-slot="sidebar-menu-button"
       data-active={isActive}
-      className={cn(sidebarMenuButtonVariants({ isActive }), className)}
+      className={cn(
+        sidebarMenuButtonVariants({ isActive: sticky ? false : isActive }),
+        stickyActive,
+        className
+      )}
       {...props}
     />
   )
@@ -441,26 +458,32 @@ SidebarMenuButton.displayName = 'SidebarMenuButton'
  * 40px square without overlapping the icon.
  */
 export const SidebarMenuBadge = React.forwardRef<HTMLDivElement, React.ComponentProps<'div'>>(
-  ({ className, children, ...props }, ref) => (
-    <>
-      <div
-        ref={ref}
-        data-slot="sidebar-menu-badge"
-        className={cn(
-          'ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-semibold tabular-nums text-primary-foreground',
-          'group-data-[state=collapsed]/sidebar:hidden',
-          className
-        )}
-        {...props}
-      >
-        {children}
-      </div>
-      <span
-        aria-hidden
-        className="pointer-events-none absolute right-1.5 top-1.5 hidden size-2.5 rounded-full bg-primary ring-2 ring-background group-data-[state=collapsed]/sidebar:block"
-      />
-    </>
-  )
+  ({ className, children, ...props }, ref) => {
+    const sticky = useStickySidebar()
+    return (
+      <>
+        <div
+          ref={ref}
+          data-slot="sidebar-menu-badge"
+          className={cn(
+            'ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-semibold tabular-nums text-primary-foreground',
+            'group-data-[state=collapsed]/sidebar:hidden',
+            className
+          )}
+          {...props}
+        >
+          {children}
+        </div>
+        <span
+          aria-hidden
+          className={cn(
+            'pointer-events-none absolute right-1.5 top-1.5 hidden size-2.5 rounded-full bg-primary ring-2 group-data-[state=collapsed]/sidebar:block',
+            sticky ? 'ring-sidebar' : 'ring-background'
+          )}
+        />
+      </>
+    )
+  }
 )
 SidebarMenuBadge.displayName = 'SidebarMenuBadge'
 
