@@ -83,6 +83,8 @@ export interface ColumnActions {
   onStatusChange: (lead: Lead, status: string) => void
   onDelete: (lead: Lead) => void
   onViewDetails: (lead: Lead) => void
+  /** Inline edit of a built-in column. Resolves false to roll the cell back. */
+  onFieldChange?: (lead: Lead, field: 'name' | 'email' | 'phone', value: string | null) => Promise<boolean>
   /** Field catalogue — one editable column is appended per entry. */
   customFields?: CustomField[]
   /** `${leadId}:${fieldId}` → stored value. */
@@ -95,6 +97,7 @@ export function createColumns({
   onStatusChange,
   onDelete,
   onViewDetails,
+  onFieldChange,
   customFields = [],
   customValues = {},
   onCustomValueChange,
@@ -110,7 +113,20 @@ export function createColumns({
           onToggle={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         />
       ),
-      cell: ({ row }) => <span className="font-medium">{row.original.name}</span>,
+      cell: ({ row }) => (
+        <EditableCell
+          value={row.original.name}
+          type="text"
+          // A client with no name is not useful, so the name cell refuses to
+          // clear rather than silently writing an empty record.
+          allowEmpty={false}
+          className="font-medium"
+          disabled={!canEdit || !onFieldChange}
+          onCommit={async (next) =>
+            onFieldChange ? onFieldChange(row.original, 'name', next) : false
+          }
+        />
+      ),
     },
     {
       accessorKey: 'email',
@@ -122,14 +138,28 @@ export function createColumns({
         />
       ),
       cell: ({ row }) => (
-        <span className="text-muted-foreground">{row.original.email || '—'}</span>
+        <EditableCell
+          value={row.original.email}
+          type="email"
+          disabled={!canEdit || !onFieldChange}
+          onCommit={async (next) =>
+            onFieldChange ? onFieldChange(row.original, 'email', next) : false
+          }
+        />
       ),
     },
     {
       accessorKey: 'phone',
       header: 'Phone',
       cell: ({ row }) => (
-        <span className="text-muted-foreground">{row.original.phone || '—'}</span>
+        <EditableCell
+          value={row.original.phone}
+          type="tel"
+          disabled={!canEdit || !onFieldChange}
+          onCommit={async (next) =>
+            onFieldChange ? onFieldChange(row.original, 'phone', next) : false
+          }
+        />
       ),
     },
     {

@@ -18,7 +18,14 @@ import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { SelectMenu } from '@/components/ui/select-menu'
 
-export type EditableFieldType = 'text' | 'number' | 'date' | 'select' | 'boolean'
+export type EditableFieldType =
+  | 'text'
+  | 'number'
+  | 'date'
+  | 'select'
+  | 'boolean'
+  | 'email'
+  | 'tel'
 
 interface EditableCellProps {
   value: string | null
@@ -26,6 +33,9 @@ interface EditableCellProps {
   options?: string[]
   disabled?: boolean
   placeholder?: string
+  /** When false, clearing the field is rejected and the value reverts. */
+  allowEmpty?: boolean
+  className?: string
   onCommit: (next: string | null) => Promise<boolean>
 }
 
@@ -45,6 +55,8 @@ export function EditableCell({
   options = [],
   disabled = false,
   placeholder = '—',
+  allowEmpty = true,
+  className,
   onCommit,
 }: EditableCellProps) {
   const [editing, setEditing] = React.useState(false)
@@ -64,6 +76,13 @@ export function EditableCell({
       setEditing(false)
       if (normalised === shown) return
 
+      // Reject rather than write a value the row cannot represent. Caught here
+      // so the cell reverts instantly instead of round-tripping to a failure.
+      if (!allowEmpty && normalised === null) return
+      if (type === 'email' && normalised !== null && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalised)) {
+        return
+      }
+
       const previous = shown
       setShown(normalised) // optimistic
       setSaving(true)
@@ -71,7 +90,7 @@ export function EditableCell({
       setSaving(false)
       if (!ok) setShown(previous)
     },
-    [shown, onCommit]
+    [shown, onCommit, allowEmpty, type]
   )
 
   const startEditing = () => {
@@ -119,7 +138,17 @@ export function EditableCell({
         <Input
           ref={inputRef}
           autoFocus
-          type={type === 'number' ? 'number' : type === 'date' ? 'date' : 'text'}
+          type={
+            type === 'number'
+              ? 'number'
+              : type === 'date'
+                ? 'date'
+                : type === 'email'
+                  ? 'email'
+                  : type === 'tel'
+                    ? 'tel'
+                    : 'text'
+          }
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={() => void commit(draft)}
@@ -147,7 +176,8 @@ export function EditableCell({
       className={cn(
         'group flex h-8 w-full min-w-[80px] items-center gap-1.5 rounded-md px-2 text-left text-sm transition-colors',
         !disabled && 'hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-        disabled && 'cursor-default'
+        disabled && 'cursor-default',
+        className
       )}
     >
       <span className={cn('truncate', shown === null && 'text-muted-foreground')}>

@@ -4,10 +4,11 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Plus, Loader2, Calendar, MessageCircle, Trash2, Tag, SlidersHorizontal } from 'lucide-react'
+import { Plus, Loader2, Calendar, MessageCircle, Trash2, Tag, SlidersHorizontal, Bot, User } from 'lucide-react'
 import { addToast } from '@/lib/toast-store'
 import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
+import { cn } from '@/lib/utils'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
@@ -15,7 +16,14 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
@@ -35,23 +43,42 @@ const leadSchema = z.object({
 
 type LeadForm = z.infer<typeof leadSchema>
 
+/**
+ * These two mirror the real table columns.
+ *
+ * They previously described fields that do not exist — `date`/`time` on
+ * appointments (the column is a single `scheduled_at` timestamptz) and
+ * `transcript`/`message_count` on chat logs (the column is a `messages`
+ * JSONB array). Both compiled fine and both silently rendered blank: the
+ * viewing rows showed only a status, and "View transcript" opened an empty
+ * dialog.
+ */
 interface Appointment {
   id: string
   lead_name: string
   lead_email: string | null
-  date: string
-  time: string
+  scheduled_at: string
   status: string
+  notes: string | null
+}
+
+interface ChatMessage {
+  role: 'user' | 'model'
+  parts: string
 }
 
 interface ChatLog {
   id: string
-  visitor_name: string
+  visitor_name: string | null
   visitor_email: string | null
   visitor_phone: string | null
   created_at: string
-  message_count: number
-  transcript: string | null
+  messages: ChatMessage[]
+}
+
+/** Chat logs store a JSONB array; guard against a malformed row. */
+function messageCount(log: ChatLog) {
+  return Array.isArray(log.messages) ? log.messages.length : 0
 }
 
 const STATUS_OPTIONS = [
@@ -76,8 +103,7 @@ export default function LeadsPage() {
   const [customFields, setCustomFields] = useState<CustomField[]>([])
   // Keyed `${leadId}:${fieldId}` so a lookup is O(1) from a table cell.
   const [customValues, setCustomValues] = useState<Record<string, string | null>>({})
-  const [transcriptOpen, setTranscriptOpen] = useState(false)
-  const [transcriptContent, setTranscriptContent] = useState<string>('')
+  const [transcriptLog, setTranscriptLog] = useState<ChatLog | null>(null)
 
   const {
     register,
@@ -210,6 +236,7 @@ export default function LeadsPage() {
         .select('*')
         .eq('business_id', business.id)
         .or(apptFilters.join(','))
+        .order('scheduled_at', { ascending: false })
       setAppointments(prev => ({ ...prev, [lead.id]: apptData ?? [] }))
     }
 
@@ -289,9 +316,8 @@ export default function LeadsPage() {
     addToast({ title: 'Client deleted', type: 'success', variant: 'compact' })
   }, [canEdit])
 
-  const openTranscript = (transcript: string) => {
-    setTranscriptContent(transcript || 'No transcript available')
-    setTranscriptOpen(true)
+  const openTranscript = (log: ChatLog) => {
+    setTranscriptLog(log)
   }
 
   /**
@@ -356,6 +382,36 @@ export default function LeadsPage() {
     ]
   }, [canEdit, bulkUpdateStatus, bulkDelete])
 
+  /**
+   * Inline edit of a built-in column (name / email / phone).
+   *
+   * Optimistic: the row updates immediately and rolls back if the write fails,
+   * so the cell never sits waiting on the network.
+   */
+  const saveField = useCallback(
+    async (lead: Lead, field: 'name' | 'email' | 'phone', value: string | null) => {
+      if (!canEdit) return false
+      const previous = lead[field] ?? null
+      if (previous === value) return true
+
+      setLeads((current) =>
+        current.map((item) => (item.id === lead.id ? { ...item, [field]: value } : item))
+      )
+
+      const supabase = createClient()
+      const { error } = await supabase.from('leads').update({ [field]: value }).eq('id', lead.id)
+      if (error) {
+        setLeads((current) =>
+          current.map((item) => (item.id === lead.id ? { ...item, [field]: previous } : item))
+        )
+        addToast({ title: error.message, type: 'error', variant: 'compact' })
+        return false
+      }
+      return true
+    },
+    [canEdit]
+  )
+
   /** Persist the internal note. No-ops when nothing actually changed. */
   const saveNotes = useCallback(
     async (lead: Lead, raw: string) => {
@@ -384,11 +440,12 @@ export default function LeadsPage() {
         onStatusChange: updateStatus,
         onDelete: deleteClient,
         onViewDetails: toggleExpand,
+        onFieldChange: saveField,
         customFields,
         customValues,
         onCustomValueChange: saveCustomValue,
       }),
-    [canEdit, updateStatus, deleteClient, toggleExpand, customFields, customValues, saveCustomValue]
+    [canEdit, updateStatus, deleteClient, toggleExpand, saveField, customFields, customValues, saveCustomValue]
   )
 
   /**
@@ -515,11 +572,20 @@ export default function LeadsPage() {
                 key={appointment.id}
                 className="flex items-center justify-between rounded-md border bg-background p-3"
               >
-                <div className="text-sm">
-                  <p className="font-medium">{appointment.date}</p>
-                  <p className="text-muted-foreground">{appointment.time}</p>
+                <div className="min-w-0 text-sm">
+                  <p className="font-medium">
+                    {format(new Date(appointment.scheduled_at), 'EEEE, MMM d, yyyy')}
+                  </p>
+                  <p className="text-muted-foreground">
+                    {format(new Date(appointment.scheduled_at), 'h:mm a')}
+                  </p>
+                  {appointment.notes && (
+                    <p className="mt-1 truncate text-muted-foreground">{appointment.notes}</p>
+                  )}
                 </div>
-                <Badge variant="outline">{appointment.status}</Badge>
+                <Badge variant="outline" className="shrink-0 capitalize">
+                  {appointment.status}
+                </Badge>
               </div>
             ))
           ) : (
@@ -535,7 +601,9 @@ export default function LeadsPage() {
                 className="flex items-center justify-between rounded-md border bg-background p-3"
               >
                 <div className="text-sm">
-                  <p className="font-medium">{log.message_count} messages</p>
+                  <p className="font-medium">
+                    {messageCount(log)} {messageCount(log) === 1 ? 'message' : 'messages'}
+                  </p>
                   <p className="text-muted-foreground">
                     {format(new Date(log.created_at), 'MMM d, yyyy')}
                   </p>
@@ -543,7 +611,7 @@ export default function LeadsPage() {
                 <Button
                   variant="link"
                   size="sm"
-                  onClick={() => openTranscript(log.transcript || '')}
+                  onClick={() => openTranscript(log)}
                   className="h-auto p-0"
                 >
                   View transcript
@@ -666,13 +734,50 @@ export default function LeadsPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={transcriptOpen} onOpenChange={setTranscriptOpen}>
-        <DialogContent className="sm:max-w-2xl max-h-[80vh] flex flex-col">
+      <Dialog open={Boolean(transcriptLog)} onOpenChange={(open) => !open && setTranscriptLog(null)}>
+        <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col">
           <DialogHeader>
-            <DialogTitle>Interaction Transcript</DialogTitle>
+            <DialogTitle>Conversation</DialogTitle>
+            {transcriptLog && (
+              <DialogDescription>
+                {transcriptLog.visitor_name || 'Anonymous visitor'} ·{' '}
+                {format(new Date(transcriptLog.created_at), 'MMMM d, yyyy h:mm a')}
+              </DialogDescription>
+            )}
           </DialogHeader>
-          <div className="flex-1 overflow-y-auto rounded-md bg-muted/30 p-3 text-sm leading-relaxed whitespace-pre-wrap">
-            {transcriptContent}
+          <div className="flex-1 space-y-4 overflow-y-auto rounded-md bg-muted/30 p-4">
+            {transcriptLog?.messages?.length ? (
+              transcriptLog.messages.map((message, index) => (
+                <div
+                  key={index}
+                  className={cn(
+                    'flex items-start gap-3',
+                    message.role === 'user' && 'flex-row-reverse'
+                  )}
+                >
+                  <div
+                    className={cn(
+                      'flex size-8 shrink-0 items-center justify-center rounded-full border',
+                      message.role === 'model'
+                        ? 'bg-primary text-primary-foreground'
+                        : 'bg-background text-muted-foreground'
+                    )}
+                  >
+                    {message.role === 'model' ? <Bot className="size-4" /> : <User className="size-4" />}
+                  </div>
+                  <div
+                    className={cn(
+                      'max-w-[80%] rounded-lg border bg-background p-3 text-sm leading-relaxed',
+                      message.role === 'user' && 'bg-accent'
+                    )}
+                  >
+                    {message.parts}
+                  </div>
+                </div>
+              ))
+            ) : (
+              <p className="text-sm text-muted-foreground">No messages in this conversation.</p>
+            )}
           </div>
         </DialogContent>
       </Dialog>
