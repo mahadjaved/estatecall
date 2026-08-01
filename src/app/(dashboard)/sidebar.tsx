@@ -392,14 +392,16 @@ function SidebarBody({ user }: DashboardSidebarProps) {
 
   return (
     <>
-      <Button
-        size="icon"
-        onClick={() => setOpenMobile(true)}
-        className="fixed bottom-6 right-6 z-50 size-12 rounded-full shadow-lg lg:hidden"
-        aria-label="Open navigation"
-      >
-        <Menu className="size-6" />
-      </Button>
+      {isMobile && (
+        <Button
+          size="icon"
+          onClick={() => setOpenMobile(true)}
+          className="fixed bottom-6 right-6 z-50 size-12 rounded-full shadow-lg lg:hidden"
+          aria-label="Open navigation"
+        >
+          <Menu className="size-6" />
+        </Button>
+      )}
 
       <Sidebar>
         <SidebarHeader>

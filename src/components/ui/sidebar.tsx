@@ -51,15 +51,28 @@ export function useSidebar() {
   return context
 }
 
-/** Matches Tailwind's `lg` breakpoint, which the layout already switches on. */
+/** Matches Tailwind's `lg` breakpoint, which the layout already switches on.
+ *  Also respects Chrome's "Desktop site" on mobile: when UA says desktop (no Mobi/Android),
+ *  treat as desktop even on small viewport, so phone in desktop mode gets true desktop layout.
+ */
 function useIsMobile() {
   const [isMobile, setIsMobile] = React.useState(false)
   React.useEffect(() => {
-    const query = window.matchMedia('(max-width: 1023px)')
-    const update = () => setIsMobile(query.matches)
-    update()
-    query.addEventListener('change', update)
-    return () => query.removeEventListener('change', update)
+    const check = () => {
+      const viewportMobile = window.matchMedia('(max-width: 1023px)').matches
+      const ua = navigator.userAgent || ''
+      const isMobileUA = /Mobi|Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua)
+      setIsMobile(viewportMobile && isMobileUA)
+    }
+    check()
+    const mq = window.matchMedia('(max-width: 1023px)')
+    const onChange = () => check()
+    mq.addEventListener('change', onChange)
+    window.addEventListener('resize', check)
+    return () => {
+      mq.removeEventListener('change', onChange)
+      window.removeEventListener('resize', check)
+    }
   }, [])
   return isMobile
 }
