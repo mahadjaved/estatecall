@@ -8,6 +8,7 @@ import {
   Globe,
   ExternalLink,
   HelpCircle,
+  RotateCcw,
   Terminal,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
@@ -232,6 +233,7 @@ export default function WidgetPage() {
   useDeepLinkTab<Framework>(FRAMEWORK_IDS, setActiveTab)
   const [copied, setCopied] = useState(false)
   const [widgetOrigin, setWidgetOrigin] = useState('')
+  const [previewKey, setPreviewKey] = useState(0)
 
   useEffect(() => {
     setWidgetOrigin(window.location.origin)
@@ -391,20 +393,57 @@ export default function WidgetPage() {
     </div>
   )
 
+  // Live preview. The widget is framed rather than described: it is the real
+  // /chat route in floating mode, so the launcher, the panel and the saved
+  // appearance are exactly what a visitor gets. Same-origin framing is allowed
+  // by the X-Frame-Options: SAMEORIGIN header in next.config.mjs.
+  //
+  // `previewKey` remounts the frame so a fresh load picks up settings saved in
+  // the Customize tab — the iframe has its own document and will not re-render
+  // when this page's state changes.
   const previewPanel = (
-    <div className="flex flex-col items-start gap-4 rounded-xl border p-6">
-      <div className="space-y-1">
-        <p className="font-medium">Preview your widget</p>
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          Opens in a new tab with the launcher in the corner, exactly as a visitor sees it.
+          The real widget, with your saved appearance. Click the launcher to open it.
         </p>
+        <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setPreviewKey((n) => n + 1)}
+            className="gap-1.5"
+          >
+            <RotateCcw className="size-3.5" />
+            Reload
+          </Button>
+          <Button variant="ghost" size="sm" asChild className="gap-1.5">
+            <a href={previewUrl} target="_blank" rel="noopener noreferrer">
+              <ExternalLink className="size-3.5" />
+              Open in new tab
+            </a>
+          </Button>
+        </div>
       </div>
-      <Button asChild className="gap-2">
-        <a href={previewUrl} target="_blank" rel="noopener noreferrer">
-          <ExternalLink className="size-4" />
-          Open widget preview
-        </a>
-      </Button>
+
+      {/* The chequerboard reads as "your site goes here", so the floating
+          launcher is legible against it in both widget themes. */}
+      <div
+        className="relative h-[620px] overflow-hidden rounded-xl border"
+        style={{
+          backgroundImage:
+            'linear-gradient(45deg, hsl(var(--muted)) 25%, transparent 25%), linear-gradient(-45deg, hsl(var(--muted)) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, hsl(var(--muted)) 75%), linear-gradient(-45deg, transparent 75%, hsl(var(--muted)) 75%)',
+          backgroundSize: '24px 24px',
+          backgroundPosition: '0 0, 0 12px, 12px -12px, -12px 0px',
+        }}
+      >
+        <iframe
+          key={previewKey}
+          src={previewUrl}
+          title="Widget preview"
+          className="size-full border-0 bg-transparent"
+        />
+      </div>
     </div>
   )
 

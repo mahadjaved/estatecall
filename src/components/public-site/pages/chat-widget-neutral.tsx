@@ -476,7 +476,9 @@ export default function ChatWidgetNeutral({
       {open ? (
         <div
           className={cn(
-            'flex h-[560px] w-[380px] max-w-[calc(100vw-3rem)] flex-col overflow-hidden border shadow-lg',
+            // max-h keeps the panel inside short viewports — notably the
+            // admin's embedded preview frame — instead of overflowing it.
+            'flex h-[560px] max-h-[calc(100vh-3rem)] w-[380px] max-w-[calc(100vw-3rem)] flex-col overflow-hidden border shadow-lg',
             panelRadius,
             surface
           )}
