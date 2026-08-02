@@ -26,6 +26,7 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useStickySidebar } from '@/hooks/use-sticky-sidebar'
 
 const SIDEBAR_WIDTH = '16rem'
 const SIDEBAR_WIDTH_ICON = '4rem'
@@ -50,15 +51,28 @@ export function useSidebar() {
   return context
 }
 
-/** Matches Tailwind's `lg` breakpoint, which the layout already switches on. */
+/** Matches Tailwind's `lg` breakpoint, which the layout already switches on.
+ *  Also respects Chrome's "Desktop site" on mobile: when UA says desktop (no Mobi/Android),
+ *  treat as desktop even on small viewport, so phone in desktop mode gets true desktop layout.
+ */
 function useIsMobile() {
   const [isMobile, setIsMobile] = React.useState(false)
   React.useEffect(() => {
-    const query = window.matchMedia('(max-width: 1023px)')
-    const update = () => setIsMobile(query.matches)
-    update()
-    query.addEventListener('change', update)
-    return () => query.removeEventListener('change', update)
+    const check = () => {
+      const viewportMobile = window.matchMedia('(max-width: 1023px)').matches
+      const ua = navigator.userAgent || ''
+      const isMobileUA = /Mobi|Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua)
+      setIsMobile(viewportMobile && isMobileUA)
+    }
+    check()
+    const mq = window.matchMedia('(max-width: 1023px)')
+    const onChange = () => check()
+    mq.addEventListener('change', onChange)
+    window.addEventListener('resize', check)
+    return () => {
+      mq.removeEventListener('change', onChange)
+      window.removeEventListener('resize', check)
+    }
   }, [])
   return isMobile
 }
@@ -140,10 +154,25 @@ export const Sidebar = React.forwardRef<
   React.ComponentProps<'div'> & { side?: 'left' | 'right' }
 >(({ side = 'left', className, children, ...props }, ref) => {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
+  const sticky = useStickySidebar()
 
   // Mobile renders in a Sheet, so the panel is an overlay rather than a
   // permanently reserved column.
   if (isMobile) {
+    if (sticky) {
+      return (
+        <Sheet open={openMobile} onOpenChange={setOpenMobile}>
+          <SheetContent
+            side={side}
+            className="w-[--sidebar-width-mobile] bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
+            style={{ '--sidebar-width-mobile': SIDEBAR_WIDTH_MOBILE } as React.CSSProperties}
+          >
+            <SheetTitle className="sr-only">Navigation</SheetTitle>
+            <div className="flex h-full w-full flex-col">{children}</div>
+          </SheetContent>
+        </Sheet>
+      )
+    }
     return (
       <Sheet open={openMobile} onOpenChange={setOpenMobile}>
         <SheetContent
@@ -163,22 +192,29 @@ export const Sidebar = React.forwardRef<
       ref={ref}
       data-state={state}
       data-slot="sidebar"
+      data-sticky={sticky ? 'true' : 'false'}
       className={cn(
         'group/sidebar hidden shrink-0 lg:flex',
-        // z-20 keeps the panel above the header's fixed scroll-fade overlay,
-        // which is z-10 and spans the full viewport width. Without it the fade
-        // paints over the top of the sidebar as the page scrolls.
-        'relative z-20',
-        'my-3 h-[calc(100vh-1.5rem)] flex-col',
-        side === 'left' ? 'ml-3' : 'mr-3',
+        // z-30 keeps panel above header's scroll-fade (z-10) and its pills (z-20)
+        'relative z-30 flex-col',
         'transition-[width] duration-300 ease-in-out',
         state === 'collapsed' ? 'w-[--sidebar-width-icon]' : 'w-[--sidebar-width]',
+        sticky
+          ? 'my-0 h-screen bg-sidebar text-sidebar-foreground'
+          : cn('my-3 h-[calc(100vh-1.5rem)]', side === 'left' ? 'ml-3' : 'mr-3'),
         className
       )}
       {...props}
     >
-      {/* Inner surface: the floating card the app is built around. */}
-      <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-soft">
+      {/* Inner surface: floating card (no shadow) vs sticky full-height no border/outline */}
+      <div
+        className={cn(
+          'flex h-full flex-col overflow-hidden',
+          sticky
+            ? 'bg-sidebar'
+            : 'rounded-2xl border border-border bg-background'
+        )}
+      >
         {children}
       </div>
     </aside>
@@ -223,13 +259,15 @@ SidebarFooter.displayName = 'SidebarFooter'
  * Carries the app's scroll fades: links dissolve into the panel background as
  * they pass under the header and footer. The fades are only shown when content
  * is genuinely hidden in that direction, so the first link is never covered at
- * rest. `--background` is used so it tracks light, dark and monochrome.
+ * rest. Uses `from-background` in floating mode and `from-sidebar` in sticky
+ * mode (photo reference is the normal sidebar variant with bg-sidebar).
  */
 export const SidebarContent = React.forwardRef<HTMLDivElement, React.ComponentProps<'div'>>(
   ({ className, children, ...props }, ref) => {
     const viewportRef = React.useRef<HTMLDivElement>(null)
     const [canScrollUp, setCanScrollUp] = React.useState(false)
     const [canScrollDown, setCanScrollDown] = React.useState(false)
+    const sticky = useStickySidebar()
 
     React.useEffect(() => {
       const viewport = viewportRef.current
@@ -264,14 +302,16 @@ export const SidebarContent = React.forwardRef<HTMLDivElement, React.ComponentPr
         <div
           aria-hidden
           className={cn(
-            'pointer-events-none absolute inset-x-0 top-0 h-8 bg-gradient-to-b from-background to-transparent transition-opacity duration-200',
+            'pointer-events-none absolute inset-x-0 top-0 h-8 bg-gradient-to-b to-transparent transition-opacity duration-200',
+            sticky ? 'from-sidebar' : 'from-background',
             canScrollUp ? 'opacity-100' : 'opacity-0'
           )}
         />
         <div
           aria-hidden
           className={cn(
-            'pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-background to-transparent transition-opacity duration-200',
+            'pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t to-transparent transition-opacity duration-200',
+            sticky ? 'from-sidebar' : 'from-background',
             canScrollDown ? 'opacity-100' : 'opacity-0'
           )}
         />
@@ -387,13 +427,30 @@ export const SidebarMenuButton = React.forwardRef<
 >(({ asChild = false, isActive = false, tooltip, className, ...props }, ref) => {
   const Comp = asChild ? Slot : 'button'
   const { state, isMobile } = useSidebar()
+  const sticky = useStickySidebar()
+
+  // Compact styling in sticky mode per request, but keep active tint same as floating (bg-primary/10 text-primary)
+  const compact = sticky
+    ? 'px-2.5 py-1.5 gap-2 text-[13px] rounded-lg [&>svg]:size-3.5 group-data-[state=collapsed]/sidebar:!p-0'
+    : ''
+
+  const stickyColors = sticky
+    ? isActive
+      ? 'bg-primary/10 text-primary shadow-xs'
+      : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
+    : undefined
 
   const button = (
     <Comp
       ref={ref}
       data-slot="sidebar-menu-button"
       data-active={isActive}
-      className={cn(sidebarMenuButtonVariants({ isActive }), className)}
+      className={cn(
+        sidebarMenuButtonVariants({ isActive }),
+        compact,
+        stickyColors,
+        className
+      )}
       {...props}
     />
   )
@@ -416,26 +473,32 @@ SidebarMenuButton.displayName = 'SidebarMenuButton'
  * 40px square without overlapping the icon.
  */
 export const SidebarMenuBadge = React.forwardRef<HTMLDivElement, React.ComponentProps<'div'>>(
-  ({ className, children, ...props }, ref) => (
-    <>
-      <div
-        ref={ref}
-        data-slot="sidebar-menu-badge"
-        className={cn(
-          'ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-semibold tabular-nums text-primary-foreground',
-          'group-data-[state=collapsed]/sidebar:hidden',
-          className
-        )}
-        {...props}
-      >
-        {children}
-      </div>
-      <span
-        aria-hidden
-        className="pointer-events-none absolute right-1.5 top-1.5 hidden size-2.5 rounded-full bg-primary ring-2 ring-background group-data-[state=collapsed]/sidebar:block"
-      />
-    </>
-  )
+  ({ className, children, ...props }, ref) => {
+    const sticky = useStickySidebar()
+    return (
+      <>
+        <div
+          ref={ref}
+          data-slot="sidebar-menu-badge"
+          className={cn(
+            'ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-semibold tabular-nums text-primary-foreground',
+            'group-data-[state=collapsed]/sidebar:hidden',
+            className
+          )}
+          {...props}
+        >
+          {children}
+        </div>
+        <span
+          aria-hidden
+          className={cn(
+            'pointer-events-none absolute right-1.5 top-1.5 hidden size-2.5 rounded-full bg-primary ring-2 group-data-[state=collapsed]/sidebar:block',
+            sticky ? 'ring-sidebar' : 'ring-background'
+          )}
+        />
+      </>
+    )
+  }
 )
 SidebarMenuBadge.displayName = 'SidebarMenuBadge'
 

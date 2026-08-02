@@ -6,22 +6,16 @@
  * Built on the shadcn Sidebar primitives in `@/components/ui/sidebar`. Three
  * things are preserved deliberately from the previous hand-rolled version:
  *
- *  - the panel floats (inset margin, rounded, bordered, soft shadow),
+ *  - the panel floats (inset margin, rounded, bordered, no shadow),
  *  - the scroll fades at the top and bottom of the link list,
  *  - the collapse control stays in the header next to the brand, and collapsed
  *    state still round-trips through `estatecall_sidebar_collapsed` +
  *    `estatecall:sidebar-preference` so the header and content column follow.
- *
- * The group headings changed: they were uppercase, letter-spaced, and each one
- * was a button that collapsed its own section. Three collapsible groups inside
- * an already-collapsible sidebar is a lot of state for eleven links, and the
- * uppercase treatment is not how shadcn labels groups. They are now plain
- * sentence-case headings.
  */
 
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import {
   Bot,
   LayoutDashboard,
@@ -43,6 +37,12 @@ import {
   MoreVertical,
   Sun,
   Moon,
+  ChevronRight,
+  Settings2,
+  Sparkles,
+  BookOpen,
+  BarChart3,
+  Globe2,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { getAccessibleBusiness } from '@/lib/business/access'
@@ -52,6 +52,7 @@ import { cn } from '@/lib/utils'
 import { useBusinessAccess } from '@/hooks/use-business-access'
 import { useWebsiteEnabled } from '@/hooks/use-website-enabled'
 import { useUnreadNotifications } from '@/hooks/use-unread-notifications'
+import { useStickySidebar } from '@/hooks/use-sticky-sidebar'
 import type { PermissionKey } from '@/lib/permissions'
 import { saveDashboardPreference } from '@/components/dashboard-preferences-sync'
 import { Button } from '@/components/ui/button'
@@ -82,12 +83,19 @@ import {
 
 const STORAGE_KEY = 'estatecall_sidebar_collapsed'
 
+interface SubNavLink {
+  label: string
+  href: string
+  icon?: React.ElementType
+}
+
 interface NavLink {
   href: string
   label: string
   icon: React.ElementType
   permission: PermissionKey
   badge?: number
+  subLinks?: SubNavLink[]
 }
 
 interface NavSection {
@@ -110,10 +118,47 @@ const getSections = (unreadCount: number): NavSection[] => [
   {
     label: 'Tools',
     links: [
-      { href: '/admin/agents', label: 'AI Agent', icon: Bot, permission: 'ai_agent' },
-      { href: '/admin/whatsapp', label: 'WhatsApp', icon: MessageCircle, permission: 'whatsapp' },
+      {
+        href: '/admin/agents',
+        label: 'AI Agent',
+        icon: Bot,
+        permission: 'ai_agent',
+        subLinks: [
+          { label: 'Setup', href: '/admin/agents?tab=setup', icon: Settings2 },
+          { label: 'Playground', href: '/admin/agents?tab=playground', icon: Sparkles },
+          { label: 'Knowledge', href: '/admin/agents?tab=knowledge', icon: BookOpen },
+          { label: 'Website Import', href: '/admin/agents?tab=website-import', icon: Globe2 },
+          { label: 'Usage', href: '/admin/agents?tab=usage', icon: BarChart3 },
+          { label: 'Saved Agents', href: '/admin/agents?tab=agents', icon: Bot },
+        ],
+      },
+      {
+        href: '/admin/whatsapp',
+        label: 'WhatsApp',
+        icon: MessageCircle,
+        permission: 'whatsapp',
+        subLinks: [
+          { label: 'Inbox', href: '/admin/whatsapp' },
+          { label: 'New chat', href: '/admin/whatsapp?action=compose' },
+          { label: 'Settings', href: '/admin/whatsapp?action=settings' },
+        ],
+      },
       { href: '/admin/flows', label: 'Flows', icon: Workflow, permission: 'flows' },
-      { href: '/admin/widget', label: 'Widget', icon: Code, permission: 'widget' },
+      {
+        href: '/admin/widget',
+        label: 'Widget',
+        icon: Code,
+        permission: 'widget',
+        subLinks: [
+          { label: 'Customize', href: '/admin/widget' },
+          { label: 'Code', href: '/admin/widget?tab=html' },
+          { label: 'HTML', href: '/admin/widget?tab=html' },
+          { label: 'React', href: '/admin/widget?tab=react' },
+          { label: 'Next.js', href: '/admin/widget?tab=nextjs' },
+          { label: 'Vue', href: '/admin/widget?tab=vue' },
+          { label: 'Preview', href: '/admin/widget?tab=preview' },
+        ],
+      },
       { href: '/admin/website', label: 'Website', icon: Globe, permission: 'website' },
       { href: '/admin/tickets', label: 'Tickets', icon: MessageSquare, permission: 'tickets' },
     ],
@@ -122,7 +167,24 @@ const getSections = (unreadCount: number): NavSection[] => [
     label: 'Administration',
     links: [
       { href: '/admin/sales-agents', label: 'Sales Agents', icon: UsersRound, permission: 'sales_agents' },
-      { href: '/admin/settings', label: 'Settings', icon: Settings, permission: 'settings' },
+      {
+        href: '/admin/settings',
+        label: 'Settings',
+        icon: Settings,
+        permission: 'settings',
+        subLinks: [
+          { label: 'Overview', href: '/admin/settings?tab=overview' },
+          { label: 'Your profile', href: '/admin/settings?tab=profile' },
+          { label: 'Login & security', href: '/admin/settings?tab=security' },
+          { label: 'Appearance', href: '/admin/settings?tab=appearance' },
+          { label: 'Branding', href: '/admin/settings?tab=branding' },
+          { label: 'WhatsApp', href: '/admin/settings?tab=whatsapp' },
+          { label: 'Fields & tags', href: '/admin/settings?tab=fields' },
+          { label: 'Team members', href: '/admin/settings?tab=members' },
+          { label: 'Created accounts', href: '/admin/settings?tab=accounts' },
+          { label: 'Experimental', href: '/admin/settings?tab=experimental' },
+        ],
+      },
     ],
   },
 ]
@@ -132,8 +194,6 @@ interface DashboardSidebarProps {
 }
 
 export default function DashboardSidebar({ user }: DashboardSidebarProps) {
-  // Collapsed state is read once here and mirrored to localStorage + a window
-  // event, which is the contract `useSidebarCollapsed()` consumers rely on.
   const [open, setOpenState] = useState(true)
 
   useEffect(() => {
@@ -164,11 +224,7 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
   }, [])
 
   return (
-    <SidebarProvider
-      open={open}
-      onOpenChange={handleOpenChange}
-      className="contents"
-    >
+    <SidebarProvider open={open} onOpenChange={handleOpenChange} className="contents">
       <SidebarBody user={user} />
     </SidebarProvider>
   )
@@ -177,14 +233,17 @@ export default function DashboardSidebar({ user }: DashboardSidebarProps) {
 /** Split out so it can call `useSidebar()` from inside the provider. */
 function SidebarBody({ user }: DashboardSidebarProps) {
   const pathname = usePathname()
+  const searchParams = useSearchParams()
   const router = useRouter()
   const { can } = useBusinessAccess()
   const { websiteEnabled } = useWebsiteEnabled()
   const { resolvedTheme, setTheme } = useTheme()
   const unreadCount = useUnreadNotifications()
+  const sticky = useStickySidebar()
   const [brandName, setBrandName] = useState('')
   const { state, isMobile, setOpen, setOpenMobile } = useSidebar()
   const collapsed = state === 'collapsed'
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
 
   const fetchBusinessData = useCallback(async () => {
     try {
@@ -225,6 +284,42 @@ function SidebarBody({ user }: DashboardSidebarProps) {
 
   const isActive = (href: string) =>
     href === '/admin' ? pathname === '/admin' : pathname.startsWith(href)
+
+  const isSubActive = useCallback((href: string) => {
+    try {
+      const url = new URL(href, 'http://dummy')
+      const base = url.pathname
+      if (!pathname.startsWith(base)) return false
+      const tab = url.searchParams.get('tab')
+      const action = url.searchParams.get('action')
+      if (tab) return searchParams.get('tab') === tab
+      if (action) return searchParams.get('action') === action
+      if (!url.search) {
+        const curTab = searchParams.get('tab')
+        const curAction = searchParams.get('action')
+        if (curTab || curAction) return false
+        return pathname === base
+      }
+      return false
+    } catch {
+      return pathname === href
+    }
+  }, [pathname, searchParams])
+
+  const isExpanded = useCallback((href: string, hasSub: boolean, subLinks?: SubNavLink[]) => {
+    if (!hasSub) return false
+    if (expanded[href] !== undefined) return expanded[href]
+    if (isActive(href)) return true
+    if (subLinks?.some(sl => isSubActive(sl.href))) return true
+    return false
+  }, [expanded, isActive, isSubActive])
+
+  const toggleExpanded = (href: string) => {
+    setExpanded(prev => {
+      const currently = prev[href] ?? isActive(href)
+      return { ...prev, [href]: !currently }
+    })
+  }
 
   const displayName = brandName || 'Dashboard'
   const sections = getSections(unreadCount)
@@ -297,15 +392,16 @@ function SidebarBody({ user }: DashboardSidebarProps) {
 
   return (
     <>
-      {/* Mobile launcher. The sidebar itself renders as a Sheet below `lg`. */}
-      <Button
-        size="icon"
-        onClick={() => setOpenMobile(true)}
-        className="fixed bottom-6 right-6 z-50 size-12 rounded-full shadow-lg lg:hidden"
-        aria-label="Open navigation"
-      >
-        <Menu className="size-6" />
-      </Button>
+      {isMobile && (
+        <Button
+          size="icon"
+          onClick={() => setOpenMobile(true)}
+          className="fixed bottom-6 right-6 z-50 size-12 rounded-full shadow-lg lg:hidden"
+          aria-label="Open navigation"
+        >
+          <Menu className="size-6" />
+        </Button>
+      )}
 
       <Sidebar>
         <SidebarHeader>
@@ -327,14 +423,13 @@ function SidebarBody({ user }: DashboardSidebarProps) {
           ) : (
             <div className="flex w-full items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2.5">
-                <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary shadow-soft">
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary">
                   <Bot className="size-5 text-primary-foreground" />
                 </div>
                 <span className="truncate text-base font-bold tracking-tight text-foreground">
                   {displayName}
                 </span>
               </div>
-              {/* Collapse control stays here, beside the brand. */}
               <Button
                 variant="ghost"
                 size="icon"
@@ -358,9 +453,99 @@ function SidebarBody({ user }: DashboardSidebarProps) {
                     {section.links.map((link) => {
                       const Icon = link.icon
                       const active = isActive(link.href)
+                      const hasSub = !!link.subLinks && link.subLinks.length > 0
+                      const expandedState = isExpanded(link.href, hasSub, link.subLinks)
+
+                      if (hasSub && !collapsed) {
+                        return (
+                          <SidebarMenuItem key={link.href}>
+                            <div
+                              className={cn(
+                                'group flex w-full items-center rounded-xl text-sm font-medium transition-colors',
+                                'overflow-hidden',
+                                active
+                                  ? 'bg-primary/10 text-primary'
+                                  : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                                sticky
+                                  ? active
+                                    ? 'bg-primary/10 text-primary'
+                                    : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
+                                  : '',
+                                sticky ? 'px-2.5 py-1.5 gap-1 text-[13px] rounded-lg' : 'px-3 py-2 gap-2',
+                                'focus-visible:ring-2 focus-visible:ring-ring'
+                              )}
+                            >
+                              <Link
+                                href={link.href}
+                                onClick={() => setOpenMobile(false)}
+                                aria-current={active ? 'page' : undefined}
+                                className="flex flex-1 items-center gap-3 min-w-0"
+                              >
+                                <Icon className={cn(sticky ? 'size-3.5' : 'size-4', 'shrink-0')} />
+                                <span className="flex-1 truncate">{link.label}</span>
+                                {link.badge !== undefined && link.badge > 0 && (
+                                  <SidebarMenuBadge>{link.badge > 99 ? '99+' : link.badge}</SidebarMenuBadge>
+                                )}
+                              </Link>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.preventDefault()
+                                  toggleExpanded(link.href)
+                                }}
+                                aria-label={`Toggle ${link.label} sub menu`}
+                                className={cn(
+                                  'flex size-6 shrink-0 items-center justify-center rounded-md transition-colors',
+                                  'hover:bg-transparent focus-visible:outline-none',
+                                  'text-muted-foreground/60 hover:text-foreground',
+                                  sticky && 'size-5'
+                                )}
+                              >
+                                <ChevronRight
+                                  className={cn(
+                                    'size-3.5 transition-transform',
+                                    expandedState && 'rotate-90',
+                                    sticky && 'size-3'
+                                  )}
+                                />
+                              </button>
+                            </div>
+                            {expandedState ? (
+                              <div className={cn('mt-1 space-y-1 border-l pl-2', sticky ? 'ml-3.5 border-sidebar-border' : 'ml-3.5 border-border')}>
+                                {link.subLinks!.map((sub) => {
+                                  const SubIcon = sub.icon
+                                  const subActive = isSubActive(sub.href)
+                                  return (
+                                    <SidebarMenuButton
+                                      key={sub.href}
+                                      asChild
+                                      isActive={subActive}
+                                      className={cn(
+                                        'h-7 px-2 text-[13px] gap-2 rounded-md',
+                                        sticky && 'h-6 text-[12px] px-2'
+                                      )}
+                                    >
+                                      <Link href={sub.href} onClick={() => setOpenMobile(false)}>
+                                        {SubIcon ? <SubIcon className="size-3.5" /> : <span className="size-3.5" />}
+                                        <span className="truncate">{sub.label}</span>
+                                      </Link>
+                                    </SidebarMenuButton>
+                                  )
+                                })}
+                              </div>
+                            ) : null}
+                          </SidebarMenuItem>
+                        )
+                      }
+
                       return (
                         <SidebarMenuItem key={link.href}>
-                          <SidebarMenuButton asChild isActive={active} tooltip={link.label}>
+                          <SidebarMenuButton
+                            asChild
+                            isActive={active}
+                            tooltip={link.label}
+                            className={cn(sticky && 'h-8')}
+                          >
                             <Link
                               href={link.href}
                               onClick={() => setOpenMobile(false)}
@@ -371,9 +556,7 @@ function SidebarBody({ user }: DashboardSidebarProps) {
                                 {link.label}
                               </span>
                               {link.badge !== undefined && link.badge > 0 && (
-                                <SidebarMenuBadge>
-                                  {link.badge > 99 ? '99+' : link.badge}
-                                </SidebarMenuBadge>
+                                <SidebarMenuBadge>{link.badge > 99 ? '99+' : link.badge}</SidebarMenuBadge>
                               )}
                             </Link>
                           </SidebarMenuButton>
@@ -398,12 +581,7 @@ function SidebarBody({ user }: DashboardSidebarProps) {
               </div>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-9 rounded-full"
-                    aria-label="Open menu"
-                  >
+                  <Button variant="ghost" size="icon" className="size-9 rounded-full" aria-label="Open menu">
                     <MoreVertical className="size-4" />
                   </Button>
                 </DropdownMenuTrigger>

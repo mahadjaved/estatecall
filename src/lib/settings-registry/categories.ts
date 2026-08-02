@@ -1,5 +1,6 @@
 import {
   FileText,
+  FlaskConical,
   KeyRound,
   MessageCircle,
   Palette,
@@ -41,6 +42,14 @@ export const CATEGORY = {
   members: { id: 'members', label: 'Team members', icon: UsersRound, group: 'workspace', order: 4 } as SettingCategory,
   accounts: { id: 'accounts', label: 'Created accounts', icon: Users, group: 'workspace', order: 5 } as SettingCategory,
   api: { id: 'api', label: 'API keys', icon: KeyRound, group: 'workspace', order: 6 } as SettingCategory,
+
+  experimental: {
+    id: 'experimental',
+    label: 'Experimental',
+    icon: FlaskConical,
+    group: 'experimental',
+    order: 1,
+  } as SettingCategory,
 } as const
 
 /** Rail group display order + labels. `top` has no header, matching wacrm's
@@ -51,4 +60,5 @@ export const GROUP_ORDER: { id: string; label: string | null }[] = [
   { id: 'top', label: null },
   { id: 'account', label: 'Account' },
   { id: 'workspace', label: 'Workspace' },
+  { id: 'experimental', label: 'Experimental' },
 ]

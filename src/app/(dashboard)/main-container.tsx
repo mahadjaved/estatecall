@@ -2,6 +2,7 @@
 
 import { usePathname } from 'next/navigation'
 import { useSidebarCollapsed } from '@/hooks/use-sidebar-collapsed'
+import { useStickySidebar } from '@/hooks/use-sticky-sidebar'
 
 /**
  * Routes that render their own full-viewport chrome and must not sit inside
@@ -22,6 +23,7 @@ const NO_HEADER_ROUTES = ['/admin/whatsapp']
 export default function DashboardMain({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const collapsed = useSidebarCollapsed()
+  const sticky = useStickySidebar()
   const fullBleed = FULL_BLEED_ROUTES.some((route) => pathname.startsWith(route))
   const headerless = NO_HEADER_ROUTES.some((route) => pathname.startsWith(route))
 
@@ -46,9 +48,13 @@ export default function DashboardMain({ children }: { children: React.ReactNode 
   //
   // The floating header pills occupy the top ~3rem (pt-3 + h-9); pt-16 keeps
   // content clear of them while it scrolls underneath.
+  // In sticky mode the sidebar is flush (no outer margin), so the
+  // 12px left gutter used for the floating panel is not needed.
+  const useFloatingGutter = collapsed && !sticky
+
   return (
     <main className="flex-1 overflow-y-auto">
-      {collapsed ? (
+      {useFloatingGutter ? (
         <div className="w-full max-w-[1400px] mx-auto pl-3 pr-4 pb-4 pt-20 lg:pr-8 lg:pb-8">
           {children}
         </div>

@@ -29,6 +29,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useSidebarCollapsed } from '@/hooks/use-sidebar-collapsed'
+import { useStickySidebar } from '@/hooks/use-sticky-sidebar'
 
 interface PageInfo {
   label: string
@@ -123,6 +124,7 @@ function getPageInfo(pathname: string): PageInfo {
 export default function DashboardHeader() {
   const pathname = usePathname()
   const collapsed = useSidebarCollapsed()
+  const sticky = useStickySidebar()
   const [scrolled, setScrolled] = useState(false)
 
   useEffect(() => {
@@ -154,7 +156,7 @@ export default function DashboardHeader() {
         )}
       />
 
-      <div className={cn("relative z-20 flex items-start gap-3 pt-3", collapsed ? "pl-3 pr-4 lg:pr-8" : "px-4 lg:px-8")}>
+      <div className={cn("relative z-20 flex items-start gap-3 pt-3", sticky ? "px-4 lg:px-8" : collapsed ? "pl-3 pr-4 lg:pr-8" : "px-4 lg:px-8")}>
         {/* Floating page pill — kept as floating element but built with shadcn Card */}
         <div className="group pointer-events-auto relative z-10 hidden w-44 shrink-0 md:block" tabIndex={0}>
           <Card className="overflow-hidden shadow-soft transition-shadow duration-200 group-hover:shadow-card rounded-xl">
