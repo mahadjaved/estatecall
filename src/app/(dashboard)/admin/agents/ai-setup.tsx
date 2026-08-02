@@ -154,7 +154,7 @@ export default function AiSetup({ config, providers, onSaved }: Props) {
            </div>
         </div>
         
-        <div className="rounded-xl border bg-card p-6 space-y-8">
+        <div className="space-y-8 pt-2">
           <div className="space-y-3">
             <Label>Provider</Label>
             <Select value={provider} onValueChange={(v) => setProvider(v as AiProvider)}>
