@@ -15,6 +15,10 @@ import {
 import { addToast } from '@/lib/toast-store'
 import { cn } from '@/lib/utils'
 
+import { Input } from '@/components/ui/input'
+import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+
 type ImportStatus = 'idle' | 'queued' | 'crawling' | 'processing' | 'importing' | 'completed' | 'failed'
 
 interface RecentPage {
@@ -138,80 +142,84 @@ export default function WebsiteKnowledgeImport() {
 
   return (
     <div className="max-w-4xl space-y-8 pb-20">
-      <section className="bg-card border rounded-xl overflow-hidden shadow-sm">
-        <div className="p-6 border-b bg-muted/20 flex items-start justify-between gap-4">
+      <section className="space-y-4">
+        <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="font-semibold flex items-center gap-2">
-              <Globe2 className="w-4 h-4 text-primary" /> Website Knowledge Import
+            <h2 className="text-lg font-semibold tracking-tight flex items-center gap-2">
+              <Globe2 className="w-5 h-5" /> Website Knowledge Import
             </h2>
-            <p className="text-xs text-muted-foreground mt-1 max-w-2xl">
+            <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
               Enter your public website once. EstateCall discovers useful pages, extracts clean business information, and imports it into the existing AI Knowledge Base. Use Re-import whenever your website changes.
             </p>
           </div>
-          <span className={cn('inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border', meta.tone)}>
+          <span className={cn('inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border', meta.tone)}>
             <StatusIcon className={cn('w-3.5 h-3.5', running && 'animate-spin')} />
             {meta.label}
           </span>
         </div>
 
-        <div className="p-6 space-y-6">
+        <div className="space-y-6 pt-2">
           {loading ? (
             <div className="flex justify-center py-10">
               <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
             </div>
           ) : (
             <>
-              <div className="grid gap-4 md:grid-cols-[1fr_auto]">
-                <div className="space-y-2">
-                  <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Website URL</label>
-                  <input
-                    className="input-field"
+              <div className="flex items-end gap-3 max-w-xl">
+                <div className="space-y-3 flex-1">
+                  <Label>Website URL</Label>
+                  <Input
                     placeholder="https://www.yourrealty.com"
                     value={url}
                     onChange={(event) => setUrl(event.target.value)}
                     disabled={running}
                   />
                 </div>
-                <div className="flex items-end gap-2">
-                  <button onClick={startImport} disabled={starting || running || !url.trim()} className="btn-primary h-11 min-w-[150px]">
-                    {starting || running ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : importState ? <RefreshCw className="w-4 h-4 mr-2" /> : <FileSearch className="w-4 h-4 mr-2" />}
-                    {importState ? 'Re-import' : 'Import Website'}
-                  </button>
-                </div>
+                <Button onClick={startImport} disabled={starting || running || !url.trim()} className="min-w-[120px]">
+                  {starting || running ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : importState ? <RefreshCw className="w-4 h-4 mr-2" /> : <FileSearch className="w-4 h-4 mr-2" />}
+                  {importState ? 'Re-import' : 'Import'}
+                </Button>
               </div>
 
-              <div className="grid gap-4 md:grid-cols-4">
-                <Metric label="Last crawl" value={formatDate(importState?.last_crawl_at)} />
-                <Metric label="Pages discovered" value={String(importState?.pages_discovered ?? 0)} />
-                <Metric label="Pages imported" value={String(importState?.pages_imported ?? 0)} />
-                <Metric label="Crawl version" value={importState ? `v${importState.crawl_version}` : '—'} />
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs text-muted-foreground">
-                  <span>
-                    {running
-                      ? `${importState?.progress_current ?? 0} of ${importState?.progress_total ?? 0} pages processed`
-                      : importState?.status === 'completed'
-                        ? 'Latest import completed'
-                        : 'Progress'}
-                  </span>
-                  <span>{progress}%</span>
+              {importState && (
+                <div className="text-sm text-muted-foreground pt-4">
+                  <div className="flex items-center gap-1.5 mb-1">
+                     <CheckCircle2 className="w-4 h-4 text-[hsl(var(--success))]" />
+                     <span className="font-medium text-foreground">Last imported {formatDate(importState.last_crawl_at)}</span>
+                  </div>
+                  <p>{importState.pages_imported} {importState.pages_imported === 1 ? 'page' : 'pages'} imported</p>
+                  {importState.pages_failed > 0 && (
+                    <p className="text-destructive mt-1">
+                      {importState.pages_failed === 1 ? '1 page failed to import' : `${importState.pages_failed} pages failed to import`} 
+                      {importState.last_error ? ` [ ${importState.last_error} ]` : ''}
+                    </p>
+                  )}
                 </div>
-                <div className="h-2 rounded-full bg-muted overflow-hidden">
-                  <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${progress}%` }} />
-                </div>
-              </div>
+              )}
 
-              {importState?.last_error && (
-                <div className="p-4 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-sm flex gap-3">
+              {running && (
+                <div className="space-y-2 max-w-xl">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>
+                      {`${importState?.progress_current ?? 0} of ${importState?.progress_total ?? 0} pages processed`}
+                    </span>
+                    <span>{progress}%</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-muted overflow-hidden">
+                    <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${progress}%` }} />
+                  </div>
+                </div>
+              )}
+
+              {!running && importState?.last_error && importState.pages_failed === 0 && (
+                <div className="p-4 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-sm flex gap-3 max-w-xl">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                   <p>{importState.last_error}</p>
                 </div>
               )}
 
               {importState?.is_stale && (
-                <div className="p-4 rounded-lg bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-900/30 text-amber-800 dark:text-amber-300 text-sm flex gap-3">
+                <div className="p-4 rounded-lg bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-900/30 text-amber-800 dark:text-amber-300 text-sm flex gap-3 max-w-xl">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                   <p>The previous run was interrupted. Click Re-import to recover; unchanged pages will be skipped automatically.</p>
                 </div>
@@ -222,27 +230,29 @@ export default function WebsiteKnowledgeImport() {
       </section>
 
       {importState && (importState.recent_pages?.length || 0) > 0 && (
-        <section className="bg-card border rounded-xl overflow-hidden shadow-sm">
-          <div className="p-6 border-b bg-muted/20">
-            <h2 className="font-semibold flex items-center gap-2"><FileSearch className="w-4 h-4 text-primary" /> Recent Pages</h2>
-            <p className="text-xs text-muted-foreground mt-1">A quick view of pages from the latest crawl.</p>
+        <section className="space-y-4 pt-6">
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight flex items-center gap-2">
+              <FileSearch className="w-5 h-5" /> Recent Pages
+            </h2>
+            <p className="text-sm text-muted-foreground mt-1">A quick view of pages from the latest crawl.</p>
           </div>
-          <div className="divide-y">
-            {importState.recent_pages!.map((page) => (
-              <div key={page.url} className="p-4 flex items-start gap-3">
-                <div className="w-9 h-9 rounded-lg bg-muted flex items-center justify-center shrink-0">
-                  <FileSearch className="w-4 h-4 text-muted-foreground" />
+          <div className="grid gap-4 pt-2">
+            {importState.recent_pages!.filter(p => p.status !== 'skipped' && p.status !== 'unchanged').map((page) => (
+              <div key={page.url} className="p-4 flex items-start gap-4 rounded-xl border bg-card">
+                <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center shrink-0">
+                  <FileSearch className="w-5 h-5 text-muted-foreground" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="text-sm font-semibold truncate max-w-full">{page.page_title || page.url}</p>
-                    <span className="text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded bg-muted text-muted-foreground">{page.status}</span>
+                    <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-muted text-muted-foreground capitalize">{page.status}</span>
                   </div>
                   <a href={page.url} target="_blank" rel="noreferrer" className="text-xs text-primary hover:underline flex items-center gap-1 truncate mt-1">
                     {page.url} <ExternalLink className="w-3 h-3 shrink-0" />
                   </a>
                   {(page.error_message || page.skipped_reason) && (
-                    <p className="text-xs text-muted-foreground mt-1">{page.error_message || page.skipped_reason}</p>
+                    <p className="text-xs text-destructive mt-1">{page.error_message || page.skipped_reason}</p>
                   )}
                 </div>
               </div>
@@ -254,19 +264,10 @@ export default function WebsiteKnowledgeImport() {
   )
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-xl border bg-muted/20 p-4">
-      <p className="text-[11px] uppercase tracking-wider font-bold text-muted-foreground">{label}</p>
-      <p className="text-lg font-semibold mt-1">{value}</p>
-    </div>
-  )
-}
-
 function formatDate(value: string | null | undefined): string {
   if (!value) return '—'
   try {
-    return format(new Date(value), 'MMM d, yyyy h:mm a')
+    return format(new Date(value), 'MMM d, yyyy • h:mm a')
   } catch {
     return '—'
   }

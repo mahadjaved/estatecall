@@ -221,8 +221,8 @@ export default function AiKnowledge() {
            ) : (
              <div className="grid gap-4">
                 {docs.map((doc) => (
-                  <div key={doc.id} className="flex items-start gap-4 p-4 rounded-xl border bg-card hover:border-primary/50 transition-colors group">
-                     <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center text-muted-foreground group-hover:bg-primary/10 group-hover:text-primary transition-colors">
+                  <div key={doc.id} className="flex items-start gap-4 p-4 rounded-xl border bg-card transition-colors">
+                     <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center text-muted-foreground transition-colors">
                         <FileText className="w-5 h-5" />
                      </div>
                      <div className="flex-1 min-w-0">
