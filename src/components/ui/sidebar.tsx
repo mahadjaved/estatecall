@@ -164,7 +164,7 @@ export const Sidebar = React.forwardRef<
         <Sheet open={openMobile} onOpenChange={setOpenMobile}>
           <SheetContent
             side={side}
-            className="w-[--sidebar-width-mobile] bg-sidebar p-0 border-r border-sidebar-border text-sidebar-foreground [&>button]:hidden"
+            className="w-[--sidebar-width-mobile] bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
             style={{ '--sidebar-width-mobile': SIDEBAR_WIDTH_MOBILE } as React.CSSProperties}
           >
             <SheetTitle className="sr-only">Navigation</SheetTitle>
@@ -195,20 +195,18 @@ export const Sidebar = React.forwardRef<
       data-sticky={sticky ? 'true' : 'false'}
       className={cn(
         'group/sidebar hidden shrink-0 lg:flex',
-        // z-20 keeps the panel above the header's fixed scroll-fade overlay,
-        // which is z-10 and spans the full viewport width. Without it the fade
-        // paints over the top of the sidebar as the page scrolls.
-        'relative z-20 flex-col',
+        // z-30 keeps panel above header's scroll-fade (z-10) and its pills (z-20)
+        'relative z-30 flex-col',
         'transition-[width] duration-300 ease-in-out',
         state === 'collapsed' ? 'w-[--sidebar-width-icon]' : 'w-[--sidebar-width]',
         sticky
-          ? 'my-0 h-screen border-r border-sidebar-border bg-sidebar text-sidebar-foreground'
+          ? 'my-0 h-screen bg-sidebar text-sidebar-foreground'
           : cn('my-3 h-[calc(100vh-1.5rem)]', side === 'left' ? 'ml-3' : 'mr-3'),
         className
       )}
       {...props}
     >
-      {/* Inner surface: floating card in default mode (no shadow per request), plain full-height panel in sticky mode that matches the reference photo (normal sidebar with border-r, flush to edge). */}
+      {/* Inner surface: floating card (no shadow) vs sticky full-height no border/outline */}
       <div
         className={cn(
           'flex h-full flex-col overflow-hidden',
