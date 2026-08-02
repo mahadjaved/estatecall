@@ -24,7 +24,7 @@ export interface AiProviderMeta {
 export const AI_PROVIDER_META: Record<AiProvider, AiProviderMeta> = {
   google: {
     id: 'google',
-    label: 'Google Gemini',
+    label: 'Google',
     defaultModel: 'gemini-2.0-flash',
     models: ['gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-pro', 'gemini-1.5-flash'],
     keyPlaceholder: 'AIza…',

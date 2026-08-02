@@ -17,6 +17,13 @@ import { addToast } from '@/lib/toast-store'
 import type { AiProviderMeta, PublicAiConfig } from './ai-types'
 import { cn } from '@/lib/utils'
 
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Slider } from '@/components/ui/slider'
+import { Switch } from '@/components/ui/switch'
+
 interface Props {
   config: PublicAiConfig
   providers: Record<string, AiProviderMeta>
@@ -94,84 +101,80 @@ export default function AiSetup({ config, providers, onSaved }: Props) {
   return (
     <div className="max-w-4xl space-y-6">
       {/* Master Switches */}
-      <section className="bg-card border rounded-xl overflow-hidden shadow-sm">
-        <div className="p-6 border-b bg-muted/20">
-           <h2 className="font-semibold flex items-center gap-2"><Zap className="w-4 h-4 text-primary" /> Core Behavior</h2>
-        </div>
-        <div className="divide-y">
-          <div className="p-6 flex items-center justify-between">
+      <section className="space-y-4">
+        <h2 className="text-lg font-semibold tracking-tight">Core Behavior</h2>
+        <div className="space-y-4">
+          <div className="rounded-xl border bg-card p-4 flex items-center justify-between gap-6">
             <div>
               <p className="text-sm font-semibold">Master AI Assistant</p>
-              <p className="text-xs text-muted-foreground">Global toggle for all AI interactions.</p>
+              <p className="text-sm text-muted-foreground mt-1">Global toggle for all AI interactions.</p>
             </div>
-            <Toggle value={config.is_active} onChange={(v) => patch({ is_active: v }, true)} />
+            <Switch checked={config.is_active} onCheckedChange={(v) => patch({ is_active: v }, true)} />
           </div>
-          <div className="p-6 flex items-center justify-between">
+          <div className="rounded-xl border bg-card p-4 flex items-center justify-between gap-6">
             <div>
               <p className="text-sm font-semibold">WhatsApp Automation</p>
-              <p className="text-xs text-muted-foreground">Automatically reply to inbound customer messages.</p>
+              <p className="text-sm text-muted-foreground mt-1">Automatically reply to inbound customer messages.</p>
             </div>
-            <Toggle value={config.auto_reply_enabled} onChange={(v) => patch({ auto_reply_enabled: v }, true)} />
+            <Switch checked={config.auto_reply_enabled} onCheckedChange={(v) => patch({ auto_reply_enabled: v }, true)} />
           </div>
-          <div className="p-6 flex items-center justify-between">
+          <div className="rounded-xl border bg-card p-4 flex items-center justify-between gap-6">
             <div>
               <p className="text-sm font-semibold">Knowledge Grounding</p>
-              <p className="text-xs text-muted-foreground">Force AI to use your uploaded documents as truth.</p>
+              <p className="text-sm text-muted-foreground mt-1">Force AI to use your uploaded documents as truth.</p>
             </div>
-            <Toggle value={config.use_knowledge_base} onChange={(v) => patch({ use_knowledge_base: v }, true)} />
+            <Switch checked={config.use_knowledge_base} onCheckedChange={(v) => patch({ use_knowledge_base: v }, true)} />
           </div>
         </div>
       </section>
 
+      <div className="h-4" />
+
       {/* Model Settings */}
-      <section className="bg-card border rounded-xl shadow-sm overflow-hidden">
-        <div className="p-6 border-b bg-muted/20 flex items-center justify-between">
-           <h2 className="font-semibold">Model Configuration</h2>
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+           <h2 className="text-lg font-semibold tracking-tight">Model Configuration</h2>
            <div className="flex items-center gap-2">
               <button
                 onClick={runTest}
                 disabled={testing}
-                className="btn-secondary h-8 px-3 text-xs"
+                className="btn-secondary h-9 px-4 text-sm"
               >
-                {testing ? <Loader2 className="w-3 h-3 animate-spin mr-2" /> : <RefreshCw className="w-3 h-3 mr-2" />}
+                {testing ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <RefreshCw className="w-4 h-4 mr-2" />}
                 Test Endpoint
               </button>
               <button
                 onClick={save}
                 disabled={saving}
-                className="btn-primary h-8 px-3 text-xs"
+                className="btn-primary h-9 px-4 text-sm"
               >
-                {saving ? <Loader2 className="w-3 h-3 animate-spin mr-2" /> : <Save className="w-3 h-3 mr-2" />}
+                {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />}
                 Save Changes
               </button>
            </div>
         </div>
         
-        <div className="p-6 space-y-8">
+        <div className="rounded-xl border bg-card p-6 space-y-8">
           <div className="space-y-3">
             <Label>Provider</Label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {Object.values(providers).map((p) => (
-                <button
-                  key={p.id}
-                  onClick={() => setProvider(p.id)}
-                  className={cn(
-                    "flex flex-col items-center justify-center p-4 rounded-lg border-2 transition-all",
-                    provider === p.id 
-                      ? "border-primary bg-primary/5 ring-1 ring-primary" 
-                      : "border-muted bg-card hover:bg-muted/50"
-                  )}
-                >
-                  <span className={cn("text-sm font-bold", provider === p.id ? "text-primary" : "text-muted-foreground")}>{p.label}</span>
-                </button>
-              ))}
-            </div>
+            <Select value={provider} onValueChange={setProvider}>
+              <SelectTrigger>
+                <SelectValue placeholder="Select provider" />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.values(providers).map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-            <div className="space-y-2">
+            <div className="space-y-3">
               <Label>Model ID</Label>
-              <input className="input-field" value={model} onChange={(e) => setModel(e.target.value)} list="ai-models" />
+              <Input value={model} onChange={(e) => setModel(e.target.value)} list="ai-models" />
               <datalist id="ai-models">
                 {(meta?.models || []).map((m) => (
                   <option key={m} value={m} />
@@ -180,10 +183,9 @@ export default function AiSetup({ config, providers, onSaved }: Props) {
               <Hint>Identifier for the underlying LLM.</Hint>
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-3">
               <Label>API Key</Label>
-              <input
-                className="input-field"
+              <Input
                 type="password"
                 placeholder={config.has_api_key ? '•••••••••• (Saved)' : meta?.keyPlaceholder}
                 value={apiKey}
@@ -202,19 +204,18 @@ export default function AiSetup({ config, providers, onSaved }: Props) {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-            <div className="space-y-2">
+            <div className="space-y-4">
                <div className="flex justify-between items-center">
                   <Label>Creativity (Temperature)</Label>
                   <span className="text-xs font-mono bg-muted px-1.5 py-0.5 rounded">{temperature.toFixed(1)}</span>
                </div>
-               <input
-                 type="range"
+               <Slider
                  min={0}
                  max={2}
                  step={0.1}
-                 value={temperature}
-                 onChange={(e) => setTemperature(Number(e.target.value))}
-                 className="w-full accent-primary"
+                 value={[temperature]}
+                 onValueChange={([val]) => setTemperature(val)}
+                 className="pt-2 pb-1"
                />
                <div className="flex justify-between text-[10px] text-muted-foreground uppercase font-medium">
                   <span>Precise</span>
@@ -222,10 +223,9 @@ export default function AiSetup({ config, providers, onSaved }: Props) {
                </div>
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-3">
               <Label>Handoff Threshold</Label>
-              <input
-                className="input-field"
+              <Input
                 type="number"
                 min={1}
                 max={50}
@@ -236,10 +236,10 @@ export default function AiSetup({ config, providers, onSaved }: Props) {
             </div>
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-3">
             <Label>System Directives</Label>
-            <textarea
-              className="input-field min-h-[160px] resize-y"
+            <Textarea
+              className="min-h-[160px] resize-y"
               placeholder="You are a helpful real estate assistant..."
               value={systemPrompt}
               onChange={(e) => setSystemPrompt(e.target.value)}
@@ -269,43 +269,11 @@ export default function AiSetup({ config, providers, onSaved }: Props) {
           )}
         </div>
       </section>
-
-      <div className="p-6 bg-primary/5 border border-primary/10 rounded-xl flex gap-4">
-        <Sparkles className="w-5 h-5 text-primary shrink-0" />
-        <div className="text-sm text-muted-foreground leading-relaxed">
-          The assistant uses your <strong className="text-foreground">Listings</strong>, <strong className="text-foreground">System Directives</strong>, and <strong className="text-foreground">Knowledge Base</strong> to interact with customers. It automatically transitions to human agents when it detects complex queries or reaches the handoff threshold.
-        </div>
-      </div>
     </div>
   )
 }
 
-function Label({ children }: { children: React.ReactNode }) {
-  return <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{children}</label>
-}
-
 function Hint({ children }: { children: React.ReactNode }) {
-  return <div className="text-xs text-muted-foreground mt-1.5">{children}</div>
+  return <div className="text-sm text-muted-foreground mt-1.5">{children}</div>
 }
 
-function Toggle({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={value}
-      onClick={() => onChange(!value)}
-      className={cn(
-        "relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 bg-muted",
-        value && "bg-primary"
-      )}
-    >
-      <span
-        className={cn(
-          "pointer-events-none inline-block h-5 w-5 transform rounded-full bg-background shadow ring-0 transition duration-200 ease-in-out",
-          value ? "translate-x-5" : "translate-x-0"
-        )}
-      />
-    </button>
-  )
-}
