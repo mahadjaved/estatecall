@@ -134,27 +134,28 @@ export default function AiKnowledge() {
   return (
     <div className="max-w-4xl space-y-8 pb-20">
       {/* Search/Test Section */}
-      <section className="bg-card border rounded-xl overflow-hidden shadow-sm">
-        <div className="p-6 border-b bg-muted/20">
-           <h2 className="font-semibold flex items-center gap-2"><Search className="w-4 h-4 text-primary" /> Retrieval Testing</h2>
-           <p className="text-xs text-muted-foreground mt-1">Verify exactly which documentation the AI will reference for specific queries.</p>
+      <section className="space-y-4">
+        <div>
+           <h2 className="text-lg font-semibold tracking-tight flex items-center gap-2">
+             <Search className="w-5 h-5" /> Retrieval Testing
+           </h2>
+           <p className="text-sm text-muted-foreground mt-1">Verify exactly which documentation the AI will reference for specific queries.</p>
         </div>
-        <div className="p-6 space-y-4">
+        <div className="space-y-4 pt-2">
            <div className="flex gap-2">
-              <input
-                className="input-field"
+              <Input
                 placeholder="Ask a test question..."
                 value={probe}
                 onChange={(e) => setProbe(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && runProbe()}
               />
-              <button
+              <Button
                 onClick={runProbe}
                 disabled={probing || !probe.trim()}
-                className="btn-primary min-w-[100px]"
+                className="min-w-[100px]"
               >
                 {probing ? <Loader2 className="w-4 h-4 animate-spin" /> : "Search"}
-              </button>
+              </Button>
            </div>
 
            {hits && (
@@ -187,18 +188,22 @@ export default function AiKnowledge() {
       </section>
 
       {/* Documents List */}
-      <section className="bg-card border rounded-xl overflow-hidden shadow-sm">
-        <div className="p-6 border-b bg-muted/20 flex items-center justify-between">
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
            <div>
-              <h2 className="font-semibold flex items-center gap-2"><FileText className="w-4 h-4 text-primary" /> Knowledge Repository</h2>
-              <p className="text-xs text-muted-foreground mt-1">Manage documents that ground the AI's responses. These are available to all AI agents. Bot-specific knowledge can be added when editing individual agents.</p>
+              <h2 className="text-lg font-semibold tracking-tight flex items-center gap-2">
+                <FileText className="w-5 h-5" /> Knowledge Repository
+              </h2>
+              <p className="text-sm text-muted-foreground mt-1 max-w-xl">
+                Manage documents that ground the AI's responses. These are available to all AI agents. Bot-specific knowledge can be added when editing individual agents.
+              </p>
            </div>
-           <button onClick={openNew} className="btn-primary h-9 px-4 text-xs">
+           <Button onClick={openNew} className="h-9 px-4 text-sm shrink-0">
               <Plus className="w-4 h-4 mr-2" /> Add Document
-           </button>
+           </Button>
         </div>
 
-        <div className="p-6">
+        <div className="pt-2">
            {loading ? (
              <div className="flex justify-center py-12">
                 <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
@@ -216,34 +221,16 @@ export default function AiKnowledge() {
            ) : (
              <div className="grid gap-4">
                 {docs.map((doc) => (
-                  <div key={doc.id} className="flex items-start gap-4 p-4 rounded-xl border bg-card hover:border-primary/50 transition-colors group">
-                     <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center text-muted-foreground group-hover:bg-primary/10 group-hover:text-primary transition-colors">
+                  <div key={doc.id} className="flex items-start gap-4 p-4 rounded-xl border bg-card transition-colors">
+                     <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center text-muted-foreground transition-colors">
                         <FileText className="w-5 h-5" />
                      </div>
                      <div className="flex-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                            <h3 className="text-sm font-bold truncate">{doc.title}</h3>
-                           {doc.source_type === 'website_import' && (
-                             <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-primary bg-primary/10 px-2 py-0.5 rounded">
-                               <Globe2 className="w-3 h-3" /> Website
-                             </span>
-                           )}
                         </div>
                         <p className="text-xs text-muted-foreground line-clamp-1 mt-1">{doc.content}</p>
-                        {doc.source_url && (
-                          <a href={doc.source_url} target="_blank" rel="noreferrer" className="text-[11px] text-primary hover:underline flex items-center gap-1 truncate mt-2">
-                            {doc.source_url} <ExternalLink className="w-3 h-3 shrink-0" />
-                          </a>
-                        )}
                         <div className="flex flex-wrap items-center gap-3 mt-3">
-                           <span className="text-[10px] font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded">
-                              {doc.chunk_count} Chunks
-                           </span>
-                           {doc.crawl_version ? (
-                             <span className="text-[10px] font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded">
-                                Crawl v{doc.crawl_version}
-                             </span>
-                           ) : null}
                            {doc.imported_at ? (
                              <span className="text-[10px] text-muted-foreground">
                                 Imported {format(new Date(doc.imported_at), 'MMM d, yyyy')}
@@ -254,13 +241,13 @@ export default function AiKnowledge() {
                            </span>
                         </div>
                      </div>
-                     <div className="flex gap-1">
-                        <button onClick={() => openEdit(doc)} className="p-2 hover:bg-muted rounded-md text-muted-foreground transition-colors">
+                     <div className="flex gap-1 shrink-0">
+                        <Button variant="ghost" size="icon" onClick={() => openEdit(doc)} className="text-muted-foreground">
                            <Pencil className="w-4 h-4" />
-                        </button>
-                        <button onClick={() => remove(doc)} className="p-2 hover:bg-destructive/10 rounded-md text-destructive transition-colors">
+                        </Button>
+                        <Button variant="ghost" size="icon" onClick={() => remove(doc)} className="text-destructive hover:text-destructive hover:bg-destructive/10">
                            <Trash2 className="w-4 h-4" />
-                        </button>
+                        </Button>
                      </div>
                   </div>
                 ))}

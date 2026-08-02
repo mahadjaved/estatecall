@@ -509,3 +509,131 @@
     border-color: hsl(var(--divider));
   }
 }
+
+/* --- Compact Mode --- */
+/* Makes the interface denser by reducing spacing, padding, and fixed heights,
+   rather than shrinking the font size with zoom. */
+
+html[data-compact="true"] {
+  --compact-padding-xlarge: 1.25rem; /* Replaces p-8 */
+  --compact-padding-large: 1rem;     /* Replaces p-6 / p-5 */
+  --compact-padding-medium: 0.5rem;  /* Replaces p-4 */
+  --compact-padding-small: 0.25rem;  /* Replaces p-2 */
+  
+  --compact-height-input: 2rem;      /* Replaces h-10 */
+  --compact-height-table: 2.5rem;    /* Replaces h-12 */
+}
+
+/* Reduce heights of common inputs, buttons, and rows */
+html[data-compact="true"] main .h-10,
+html[data-compact="true"] [role="dialog"] .h-10,
+html[data-compact="true"] [data-radix-popper-content-wrapper] .h-10,
+html[data-compact="true"] .btn-primary,
+html[data-compact="true"] .btn-secondary,
+html[data-compact="true"] .input-field {
+  height: var(--compact-height-input) !important;
+}
+
+/* Icon button widths */
+html[data-compact="true"] main .w-10,
+html[data-compact="true"] [role="dialog"] .w-10,
+html[data-compact="true"] [data-radix-popper-content-wrapper] .w-10 {
+  width: var(--compact-height-input) !important;
+}
+
+/* Table headers and taller rows */
+html[data-compact="true"] main .h-12,
+html[data-compact="true"] [role="dialog"] .h-12,
+html[data-compact="true"] [data-radix-popper-content-wrapper] .h-12 {
+  height: var(--compact-height-table) !important;
+}
+
+/* Collapse extra-large paddings */
+html[data-compact="true"] main .p-8,
+html[data-compact="true"] [role="dialog"] .p-8 {
+  padding: var(--compact-padding-xlarge) !important;
+}
+html[data-compact="true"] main .px-8,
+html[data-compact="true"] [role="dialog"] .px-8 {
+  padding-left: var(--compact-padding-xlarge) !important;
+  padding-right: var(--compact-padding-xlarge) !important;
+}
+html[data-compact="true"] main .py-8,
+html[data-compact="true"] [role="dialog"] .py-8 {
+  padding-top: var(--compact-padding-xlarge) !important;
+  padding-bottom: var(--compact-padding-xlarge) !important;
+}
+
+/* Collapse large paddings (cards, tabs) */
+html[data-compact="true"] main .p-6,
+html[data-compact="true"] main .p-5,
+html[data-compact="true"] main .stat-card,
+html[data-compact="true"] [role="dialog"] .p-6,
+html[data-compact="true"] [role="dialog"] .p-5 {
+  padding: var(--compact-padding-large) !important;
+}
+
+html[data-compact="true"] main .py-6,
+html[data-compact="true"] [role="dialog"] .py-6 {
+  padding-top: var(--compact-padding-large) !important;
+  padding-bottom: var(--compact-padding-large) !important;
+}
+
+/* Collapse medium paddings (tables, cells, list items) */
+html[data-compact="true"] main .p-4,
+html[data-compact="true"] [role="dialog"] .p-4 {
+  padding: var(--compact-padding-medium) !important;
+}
+
+html[data-compact="true"] main .px-4,
+html[data-compact="true"] [role="dialog"] .px-4,
+html[data-compact="true"] .btn-primary,
+html[data-compact="true"] .btn-secondary {
+  padding-left: 0.75rem !important;
+  padding-right: 0.75rem !important;
+}
+
+html[data-compact="true"] main .py-4,
+html[data-compact="true"] [role="dialog"] .py-4 {
+  padding-top: var(--compact-padding-medium) !important;
+  padding-bottom: var(--compact-padding-medium) !important;
+}
+
+html[data-compact="true"] main .py-3,
+html[data-compact="true"] [role="dialog"] .py-3 {
+  padding-top: 0.375rem !important;
+  padding-bottom: 0.375rem !important;
+}
+
+html[data-compact="true"] main .py-2,
+html[data-compact="true"] [role="dialog"] .py-2,
+html[data-compact="true"] .btn-primary,
+html[data-compact="true"] .btn-secondary,
+html[data-compact="true"] .input-field {
+  padding-top: var(--compact-padding-small) !important;
+  padding-bottom: var(--compact-padding-small) !important;
+}
+
+/* Tighten gaps and space-y margins */
+html[data-compact="true"] main .gap-6,
+html[data-compact="true"] [role="dialog"] .gap-6 {
+  gap: var(--compact-padding-large) !important;
+}
+
+html[data-compact="true"] main .gap-4,
+html[data-compact="true"] [role="dialog"] .gap-4 {
+  gap: var(--compact-padding-medium) !important;
+}
+
+html[data-compact="true"] main .space-y-4 > :not([hidden]) ~ :not([hidden]),
+html[data-compact="true"] [role="dialog"] .space-y-4 > :not([hidden]) ~ :not([hidden]) {
+  margin-top: var(--compact-padding-medium) !important;
+}
+
+html[data-compact="true"] main .space-y-6 > :not([hidden]) ~ :not([hidden]),
+html[data-compact="true"] [role="dialog"] .space-y-6 > :not([hidden]) ~ :not([hidden]) {
+  margin-top: var(--compact-padding-large) !important;
+}
+
+
+

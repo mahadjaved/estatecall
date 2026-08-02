@@ -14,6 +14,9 @@ import { cn } from '@/lib/utils'
 import { useDeepLinkTab } from '@/hooks/use-deep-link-action'
 import { useModuleAccess } from '@/hooks/use-business-access'
 
+import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card'
+import { Info } from 'lucide-react'
+
 type Tab = 'setup' | 'playground' | 'knowledge' | 'website-import' | 'usage' | 'agents'
 
 const TABS: Array<{ id: Tab; label: string; icon: typeof Bot }> = [
@@ -72,26 +75,45 @@ export default function AgentsPage() {
       </div>
 
       {/* Segmented control — same pattern as Flows Canvas/List */}
-      <div className="inline-flex rounded-lg border p-0.5 overflow-x-auto no-scrollbar max-w-full">
-        {TABS.map(({ id, label, icon: Icon }) => {
-          const active = tab === id
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap',
-                active
-                  ? 'bg-muted text-foreground'
-                  : 'text-muted-foreground hover:text-foreground'
-              )}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {label}
+      <div className="flex items-center justify-between">
+        <div className="inline-flex rounded-lg border p-0.5 overflow-x-auto no-scrollbar max-w-full">
+          {TABS.map(({ id, label, icon: Icon }) => {
+            const active = tab === id
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap',
+                  active
+                    ? 'bg-muted text-foreground'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {label}
+              </button>
+            )
+          })}
+        </div>
+
+        <HoverCard>
+          <HoverCardTrigger asChild>
+            <button className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors hover:bg-muted/50">
+              <Info className="h-3.5 w-3.5" />
+              Help
             </button>
-          )
-        })}
+          </HoverCardTrigger>
+          <HoverCardContent align="end" className="w-80">
+            <div className="flex gap-4">
+              <Sparkles className="w-5 h-5 text-primary shrink-0" />
+              <div className="text-sm text-muted-foreground leading-relaxed">
+                The assistant uses your <strong className="text-foreground">Listings</strong>, <strong className="text-foreground">System Directives</strong>, and <strong className="text-foreground">Knowledge Base</strong> to interact with customers. It automatically transitions to human agents when it detects complex queries or reaches the handoff threshold.
+              </div>
+            </div>
+          </HoverCardContent>
+        </HoverCard>
       </div>
 
       <div className="mt-6">

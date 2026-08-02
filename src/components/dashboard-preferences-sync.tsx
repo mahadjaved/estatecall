@@ -109,6 +109,25 @@ export function DashboardPreferencesSync() {
             })
           )
         }
+
+        if (typeof preferences.compact_mode === 'boolean') {
+          try {
+            localStorage.setItem(
+              'estatecall_compact_mode',
+              String(preferences.compact_mode)
+            )
+          } catch {}
+          if (preferences.compact_mode) {
+            document.documentElement.setAttribute('data-compact', 'true')
+          } else {
+            document.documentElement.removeAttribute('data-compact')
+          }
+          window.dispatchEvent(
+            new CustomEvent('estatecall:compact-mode-preference', {
+              detail: preferences.compact_mode,
+            })
+          )
+        }
       })
       .catch(() => {})
     return () => {
