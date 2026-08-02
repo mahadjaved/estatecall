@@ -228,27 +228,9 @@ export default function AiKnowledge() {
                      <div className="flex-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                            <h3 className="text-sm font-bold truncate">{doc.title}</h3>
-                           {doc.source_type === 'website_import' && (
-                             <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-primary bg-primary/10 px-2 py-0.5 rounded">
-                               <Globe2 className="w-3 h-3" /> Website
-                             </span>
-                           )}
                         </div>
                         <p className="text-xs text-muted-foreground line-clamp-1 mt-1">{doc.content}</p>
-                        {doc.source_url && (
-                          <a href={doc.source_url} target="_blank" rel="noreferrer" className="text-[11px] text-primary hover:underline flex items-center gap-1 truncate mt-2">
-                            {doc.source_url} <ExternalLink className="w-3 h-3 shrink-0" />
-                          </a>
-                        )}
                         <div className="flex flex-wrap items-center gap-3 mt-3">
-                           <span className="text-[10px] font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded">
-                              {doc.chunk_count} Chunks
-                           </span>
-                           {doc.crawl_version ? (
-                             <span className="text-[10px] font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded">
-                                Crawl v{doc.crawl_version}
-                             </span>
-                           ) : null}
                            {doc.imported_at ? (
                              <span className="text-[10px] text-muted-foreground">
                                 Imported {format(new Date(doc.imported_at), 'MMM d, yyyy')}
