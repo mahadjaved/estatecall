@@ -14,7 +14,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { addToast } from '@/lib/toast-store'
-import type { AiProviderMeta, PublicAiConfig } from './ai-types'
+import type { AiProvider, AiProviderMeta, PublicAiConfig } from './ai-types'
 import { cn } from '@/lib/utils'
 
 import { Input } from '@/components/ui/input'
@@ -157,7 +157,7 @@ export default function AiSetup({ config, providers, onSaved }: Props) {
         <div className="rounded-xl border bg-card p-6 space-y-8">
           <div className="space-y-3">
             <Label>Provider</Label>
-            <Select value={provider} onValueChange={setProvider}>
+            <Select value={provider} onValueChange={(v) => setProvider(v as AiProvider)}>
               <SelectTrigger>
                 <SelectValue placeholder="Select provider" />
               </SelectTrigger>
