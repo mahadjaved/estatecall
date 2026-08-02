@@ -134,27 +134,28 @@ export default function AiKnowledge() {
   return (
     <div className="max-w-4xl space-y-8 pb-20">
       {/* Search/Test Section */}
-      <section className="bg-card border rounded-xl overflow-hidden shadow-sm">
-        <div className="p-6 border-b bg-muted/20">
-           <h2 className="font-semibold flex items-center gap-2"><Search className="w-4 h-4 text-primary" /> Retrieval Testing</h2>
-           <p className="text-xs text-muted-foreground mt-1">Verify exactly which documentation the AI will reference for specific queries.</p>
+      <section className="space-y-4">
+        <div>
+           <h2 className="text-lg font-semibold tracking-tight flex items-center gap-2">
+             <Search className="w-5 h-5" /> Retrieval Testing
+           </h2>
+           <p className="text-sm text-muted-foreground mt-1">Verify exactly which documentation the AI will reference for specific queries.</p>
         </div>
-        <div className="p-6 space-y-4">
+        <div className="space-y-4 pt-2">
            <div className="flex gap-2">
-              <input
-                className="input-field"
+              <Input
                 placeholder="Ask a test question..."
                 value={probe}
                 onChange={(e) => setProbe(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && runProbe()}
               />
-              <button
+              <Button
                 onClick={runProbe}
                 disabled={probing || !probe.trim()}
-                className="btn-primary min-w-[100px]"
+                className="min-w-[100px]"
               >
                 {probing ? <Loader2 className="w-4 h-4 animate-spin" /> : "Search"}
-              </button>
+              </Button>
            </div>
 
            {hits && (
@@ -187,18 +188,22 @@ export default function AiKnowledge() {
       </section>
 
       {/* Documents List */}
-      <section className="bg-card border rounded-xl overflow-hidden shadow-sm">
-        <div className="p-6 border-b bg-muted/20 flex items-center justify-between">
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
            <div>
-              <h2 className="font-semibold flex items-center gap-2"><FileText className="w-4 h-4 text-primary" /> Knowledge Repository</h2>
-              <p className="text-xs text-muted-foreground mt-1">Manage documents that ground the AI's responses. These are available to all AI agents. Bot-specific knowledge can be added when editing individual agents.</p>
+              <h2 className="text-lg font-semibold tracking-tight flex items-center gap-2">
+                <FileText className="w-5 h-5" /> Knowledge Repository
+              </h2>
+              <p className="text-sm text-muted-foreground mt-1 max-w-xl">
+                Manage documents that ground the AI's responses. These are available to all AI agents. Bot-specific knowledge can be added when editing individual agents.
+              </p>
            </div>
-           <button onClick={openNew} className="btn-primary h-9 px-4 text-xs">
+           <Button onClick={openNew} className="h-9 px-4 text-sm shrink-0">
               <Plus className="w-4 h-4 mr-2" /> Add Document
-           </button>
+           </Button>
         </div>
 
-        <div className="p-6">
+        <div className="pt-2">
            {loading ? (
              <div className="flex justify-center py-12">
                 <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
@@ -254,13 +259,13 @@ export default function AiKnowledge() {
                            </span>
                         </div>
                      </div>
-                     <div className="flex gap-1">
-                        <button onClick={() => openEdit(doc)} className="p-2 hover:bg-muted rounded-md text-muted-foreground transition-colors">
+                     <div className="flex gap-1 shrink-0">
+                        <Button variant="ghost" size="icon" onClick={() => openEdit(doc)} className="text-muted-foreground">
                            <Pencil className="w-4 h-4" />
-                        </button>
-                        <button onClick={() => remove(doc)} className="p-2 hover:bg-destructive/10 rounded-md text-destructive transition-colors">
+                        </Button>
+                        <Button variant="ghost" size="icon" onClick={() => remove(doc)} className="text-destructive hover:text-destructive hover:bg-destructive/10">
                            <Trash2 className="w-4 h-4" />
-                        </button>
+                        </Button>
                      </div>
                   </div>
                 ))}
