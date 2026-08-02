@@ -509,3 +509,13 @@
     border-color: hsl(var(--divider));
   }
 }
+
+/* --- Compact Mode --- */
+/* Scales down content in the main container and all dialogs/popovers by 10%.
+   The sidebar and header shell components are deliberately excluded. */
+html[data-compact="true"] main,
+html[data-compact="true"] [role="dialog"],
+html[data-compact="true"] [data-radix-popper-content-wrapper] {
+  zoom: 0.9;
+}
+

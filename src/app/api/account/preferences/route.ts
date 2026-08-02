@@ -19,6 +19,7 @@ const DEFAULT_PREFERENCES = {
   font: DEFAULT_FONT_ID,
   sidebar_collapsed: false,
   sidebar_sticky: false,
+  compact_mode: false,
 }
 
 /**
@@ -27,6 +28,7 @@ const DEFAULT_PREFERENCES = {
  * hand, so an instance that has not run them yet would 500 on an unknown
  * column — select them separately and fall back when missing.
  */
+const SELECT_WITH_COMPACT = 'theme, accent, font, sidebar_collapsed, sidebar_sticky, compact_mode'
 const SELECT_WITH_STICKY = 'theme, accent, font, sidebar_collapsed, sidebar_sticky'
 const SELECT_WITH_FONT = 'theme, accent, font, sidebar_collapsed'
 const SELECT_WITHOUT_FONT = 'theme, accent, sidebar_collapsed'
@@ -51,15 +53,20 @@ export async function GET() {
       .eq('user_id', id)
       .maybeSingle()
 
-  let { data, error } = await read(SELECT_WITH_STICKY)
+  let { data, error } = await read(SELECT_WITH_COMPACT)
   if (error) {
-    const second = await read(SELECT_WITH_FONT)
-    data = second.data
-    error = second.error
+    const sticky = await read(SELECT_WITH_STICKY)
+    data = sticky.data
+    error = sticky.error
     if (error) {
-      const third = await read(SELECT_WITHOUT_FONT)
-      data = third.data
-      error = third.error
+      const second = await read(SELECT_WITH_FONT)
+      data = second.data
+      error = second.error
+      if (error) {
+        const third = await read(SELECT_WITHOUT_FONT)
+        data = third.data
+        error = third.error
+      }
     }
   }
 
@@ -75,6 +82,7 @@ export async function PATCH(request: Request) {
     font?: unknown
     sidebar_collapsed?: unknown
     sidebar_sticky?: unknown
+    compact_mode?: unknown
   } | null
   if (!body) return NextResponse.json({ error: 'Invalid body' }, { status: 400 })
   const update: Record<string, unknown> = { user_id: id, updated_at: new Date().toISOString() }
@@ -97,6 +105,7 @@ export async function PATCH(request: Request) {
   }
   if (typeof body.sidebar_collapsed === 'boolean') update.sidebar_collapsed = body.sidebar_collapsed
   if (typeof body.sidebar_sticky === 'boolean') update.sidebar_sticky = body.sidebar_sticky
+  if (typeof body.compact_mode === 'boolean') update.compact_mode = body.compact_mode
   if (Object.keys(update).length === 2) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 })
 
   const supabase = createServiceClient()
@@ -109,50 +118,62 @@ export async function PATCH(request: Request) {
       .select(columns)
       .single()
 
-  // Try the fullest select first (with sticky + font), then degrade.
-  let { data, error } = await write(update, SELECT_WITH_STICKY)
+  // Try the fullest select first (with compact), then degrade.
+  let { data, error } = await write(update, SELECT_WITH_COMPACT)
 
   if (error) {
-    // If sticky column is missing, drop it and retry with font select.
-    const { sidebar_sticky: _sticky, ...withoutSticky } = update
-    const hasStickyOnly = update.sidebar_sticky !== undefined && Object.keys(withoutSticky).length <= 2
-    // If the only requested change was sticky and we can't save it, report as
-    // not yet available but don't hard-fail other prefs.
-    if (hasStickyOnly && Object.keys(update).length === 3 && update.sidebar_sticky !== undefined) {
-      // Try without sticky column entirely — if that also fails, return 503 for sticky-only.
-      // If there are other fields, continue below.
-    }
+    // If compact column is missing, drop it and retry with sticky select.
+    const { compact_mode: _compact, ...withoutCompact } = update
+    const hasCompactOnly = update.compact_mode !== undefined && Object.keys(withoutCompact).length <= 2
 
-    // First fallback: try without sticky (still with font)
-    let retryPayload: Record<string, unknown> = withoutSticky
-    let retryColumns = SELECT_WITH_FONT
+    let retryPayload: Record<string, unknown> = withoutCompact
+    let retryColumns = SELECT_WITH_STICKY
     let result = await write(retryPayload, retryColumns)
 
     if (result.error) {
-      // Second fallback: without font (and without sticky already)
-      const { font: _font, ...withoutFont } = retryPayload
-      const fontOnly = Object.keys(withoutFont).length <= 2
-      if (fontOnly) {
-        // If after removing font+sticky nothing left meaningful, check if original was sticky-only
-        if (hasStickyOnly) {
-          return NextResponse.json({ error: 'Sticky preference is not available yet' }, { status: 503 })
+      // If sticky column is missing, drop it and retry with font select.
+      const { sidebar_sticky: _sticky, ...withoutSticky } = retryPayload
+      const hasStickyOnly = retryPayload.sidebar_sticky !== undefined && Object.keys(withoutSticky).length <= 2
+      
+      let retryPayload2: Record<string, unknown> = withoutSticky
+      let retryColumns2 = SELECT_WITH_FONT
+      let result2 = await write(retryPayload2, retryColumns2)
+
+      if (result2.error) {
+        // Second fallback: without font (and without sticky already)
+        const { font: _font, ...withoutFont } = retryPayload2
+        const fontOnly = Object.keys(withoutFont).length <= 2
+        if (fontOnly) {
+          // If after removing font+sticky nothing left meaningful
+          if (hasStickyOnly) {
+            return NextResponse.json({ error: 'Sticky preference is not available yet' }, { status: 503 })
+          }
+          if (hasCompactOnly) {
+            return NextResponse.json({ error: 'Compact mode preference is not available yet' }, { status: 503 })
+          }
+          return NextResponse.json({ error: 'Font preference is not available yet' }, { status: 503 })
         }
-        return NextResponse.json({ error: 'Font preference is not available yet' }, { status: 503 })
+        const withoutFontResult = await write(withoutFont, SELECT_WITHOUT_FONT)
+        data = withoutFontResult.data
+        error = withoutFontResult.error
+      } else {
+        data = result2.data
+        error = result2.error
+        if (retryPayload.sidebar_sticky !== undefined && !hasStickyOnly) {
+          error = null
+        } else if (hasStickyOnly) {
+          error = null
+          data = data as any
+        }
       }
-      const withoutFontResult = await write(withoutFont, SELECT_WITHOUT_FONT)
-      data = withoutFontResult.data
-      error = withoutFontResult.error
     } else {
       data = result.data
       error = result.error
-      // If original also included sticky and we succeeded without it, it's ok —
-      // server doesn't have column yet, client still has localStorage.
-      if (update.sidebar_sticky !== undefined && !hasStickyOnly) {
+      // If original also included compact and we succeeded without it, it's ok
+      if (update.compact_mode !== undefined && !hasCompactOnly) {
         error = null
-      } else if (hasStickyOnly) {
-        // sticky-only request on instance without column — keep 503 semantics
-        // but don't error if we want graceful degradation. For now, treat as ok
-        // with local storage fallback.
+      } else if (hasCompactOnly) {
+        // compact-only request on instance without column
         error = null
         data = data as any
       }
