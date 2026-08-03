@@ -277,14 +277,18 @@ export default function WidgetPage() {
 
   // The embed snippets iframe this URL, so it stays the plain full-bleed
   // page — the host page supplies the launcher and the panel frame.
+  // A public widget is always tenant-scoped. The slug is intentionally part
+  // of the iframe URL rather than inferred from an anonymous request: an
+  // unpublished built-in site is not readable through public RLS, while the
+  // external-site widget must still work.
   const widgetUrl = business
-    ? `${widgetOrigin}/chat`
+    ? `${widgetOrigin}/chat/${encodeURIComponent(business.slug)}`
     : ''
 
   // The admin preview opens a real tab, so it asks for the floating variant
   // to show the launcher-and-panel a visitor would actually get.
   const previewUrl = business
-    ? `${widgetOrigin}/chat?mode=floating`
+    ? `${widgetOrigin}/chat/${encodeURIComponent(business.slug)}?mode=floating`
     : ''
 
   const currentCode = business
@@ -403,8 +407,8 @@ export default function WidgetPage() {
   )
 
   // Live preview. The widget is framed rather than described: it is the real
-  // /chat route in floating mode, so the launcher, the panel and the saved
-  // appearance are exactly what a visitor gets. /chat is frameable from any
+  // tenant-scoped /chat/[slug] route in floating mode, so the launcher, the
+  // panel and the saved appearance are exactly what a visitor gets. It is frameable from any
   // origin (X-Frame-Options is relaxed for it in next.config.mjs) so both the
   // same-origin preview here and external customer sites can embed it.
   //

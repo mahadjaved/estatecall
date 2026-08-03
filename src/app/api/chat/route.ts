@@ -209,6 +209,12 @@ export async function POST(request: Request) {
     if (aiConfig?.systemPrompt?.trim()) {
       systemExtra += `\n\nBUSINESS INSTRUCTIONS:\n${aiConfig.systemPrompt.trim()}`
     }
+    // The email gate is outside the model conversation. Make its value
+    // explicit so the required booking JSON contains it rather than relying
+    // on the model to infer an unavailable field.
+    if (visitorEmail) {
+      systemExtra += `\n\nBOOKING CONTEXT: The visitor's verified email is ${visitorEmail}. Include this exact value as lead_email in BOOKING_DATA; do not ask for it again.`
+    }
     if (!knowledgeBlock && aiConfig) {
       knowledgeBlock = await knowledgeContextFor(
         aiConfig,
