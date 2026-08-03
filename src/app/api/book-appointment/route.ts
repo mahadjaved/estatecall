@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { createServiceClient } from '@/lib/whatsapp/supabase'
 import { Resend } from 'resend'
 
 function getAppointmentEmailHTML(leadName: string, dateTime: string, businessName: string, timezone?: string) {
@@ -64,19 +63,14 @@ function getAppointmentEmailHTML(leadName: string, dateTime: string, businessNam
 
 export async function POST(request: Request) {
   try {
-    const { lead_name, lead_email, lead_phone, preferred_time, timezone, notes, businessSlug } = await request.json()
+    const { lead_name, lead_email, lead_phone, preferred_time, timezone, notes } = await request.json()
 
     if (!lead_name || !lead_email || !lead_phone || !preferred_time) {
       return NextResponse.json({ error: 'lead_name, lead_email, lead_phone, and preferred_time are required' }, { status: 400 })
     }
-    if (typeof businessSlug !== 'string' || !businessSlug.trim()) {
-      return NextResponse.json({ error: 'businessSlug is required' }, { status: 400 })
-    }
 
-    // Public widget requests have no dashboard session. Use the same
-    // privileged lookup as the public chat bootstrap, but resolve exactly the
-    // tenant named in the iframe URL — never an arbitrary first business.
-    const supabase = createServiceClient() || (await createClient())
+    const supabase = await createClient()
+
     if (!supabase) {
       return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
     }
@@ -84,11 +78,11 @@ export async function POST(request: Request) {
     const { data: business } = await supabase
       .from('businesses')
       .select('id, name')
-      .eq('slug', businessSlug.trim())
-      .maybeSingle()
+      .limit(1)
+      .single()
 
     if (!business) {
-      return NextResponse.json({ error: 'Business not found' }, { status: 404 })
+      return NextResponse.json({ error: 'No business found' }, { status: 404 })
     }
 
     const requestedTime = new Date(preferred_time)
