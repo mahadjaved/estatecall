@@ -51,7 +51,46 @@ function parseBookingData(text: string): { cleanText: string; bookingData: Booki
   const match = text.match(bookingRegex)
   if (match) {
     try {
-      const data = JSON.parse(match[1]) as BookingDraft
+      const raw = JSON.parse(match[1]) as Record<string, unknown>
+      const lead_name = typeof raw.lead_name === 'string' ? raw.lead_name : typeof raw.name === 'string' ? raw.name : typeof raw.fullName === 'string' ? raw.fullName : 'WhatsApp Lead'
+      let lead_email = typeof raw.lead_email === 'string' ? raw.lead_email : typeof raw.email === 'string' ? raw.email : null
+      if (lead_email && (
+        lead_email.toLowerCase() === 'optional@email.com' ||
+        lead_email.toLowerCase() === 'n/a' ||
+        lead_email.toLowerCase() === 'none' ||
+        lead_email.toLowerCase() === 'null' ||
+        !lead_email.includes('@')
+      )) {
+        lead_email = null
+      }
+      let lead_phone = typeof raw.lead_phone === 'string' ? raw.lead_phone : typeof raw.phone === 'string' ? raw.phone : typeof raw.phone_number === 'string' ? raw.phone_number : null
+      if (lead_phone && (
+        lead_phone.toLowerCase() === 'customer_phone_captured' ||
+        lead_phone.toLowerCase() === 'n/a' ||
+        lead_phone.toLowerCase() === 'none' ||
+        lead_phone.toLowerCase() === 'null'
+      )) {
+        lead_phone = null
+      }
+      let preferred_time = typeof raw.preferred_time === 'string' ? raw.preferred_time : typeof raw.scheduled_at === 'string' ? raw.scheduled_at : typeof raw.time === 'string' ? raw.time : typeof raw.datetime === 'string' ? raw.datetime : ''
+
+      if (!preferred_time && typeof raw.date === 'string' && typeof raw.time === 'string') {
+        try {
+          preferred_time = new Date(`${raw.date} ${raw.time}`).toISOString()
+        } catch {}
+      }
+
+      if (!preferred_time) {
+        return { cleanText: text, bookingData: null }
+      }
+
+      const data: BookingDraft = {
+        lead_name,
+        lead_email,
+        lead_phone,
+        preferred_time,
+        notes: typeof raw.notes === 'string' ? raw.notes : typeof raw.description === 'string' ? raw.description : null,
+      }
       const cleanText = text.replace(bookingRegex, '').trim()
       return { cleanText, bookingData: data }
     } catch {
@@ -454,11 +493,24 @@ export async function generateWhatsAppReply(params: {
           // For new flow, don't book immediately - treat as draft for YES/NO confirmation
           // But still support legacy: if model calls this tool, convert to bookingData
           const draftData: BookingDraft = {
-            lead_name: args.lead_name || 'WhatsApp Lead',
-            lead_email: args.lead_email || null,
-            lead_phone: args.lead_phone || params.customerPhone,
-            preferred_time: args.preferred_time || new Date().toISOString(),
-            notes: args.notes || null,
+            lead_name: args.lead_name || args.name || 'WhatsApp Lead',
+            lead_email: args.lead_email || args.email || null,
+            lead_phone: args.lead_phone || args.phone || params.customerPhone,
+            preferred_time: args.preferred_time || args.scheduled_at || args.time || new Date().toISOString(),
+            notes: args.notes || args.description || null,
+          }
+          if (draftData.lead_email && (
+            draftData.lead_email.toLowerCase() === 'optional@email.com' ||
+            draftData.lead_email.toLowerCase() === 'n/a' ||
+            !draftData.lead_email.includes('@')
+          )) {
+            draftData.lead_email = null
+          }
+          if (draftData.lead_phone && (
+            draftData.lead_phone.toLowerCase() === 'customer_phone_captured' ||
+            draftData.lead_phone.toLowerCase() === 'n/a'
+          )) {
+            draftData.lead_phone = params.customerPhone
           }
           // Store temporarily in reply so inbound can handle draft + buttons
           reply.bookingData = draftData

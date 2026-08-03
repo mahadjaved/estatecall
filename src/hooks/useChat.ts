@@ -64,8 +64,47 @@ function parseBookingData(text: string): { cleanText: string; bookingData: Booki
 
   if (match) {
     try {
-      const data = JSON.parse(match[1]) as BookingData
+      const raw = JSON.parse(match[1]) as Record<string, unknown>
+      const lead_name = typeof raw.lead_name === 'string' ? raw.lead_name : typeof raw.name === 'string' ? raw.name : typeof raw.fullName === 'string' ? raw.fullName : 'Guest'
+      let lead_email = typeof raw.lead_email === 'string' ? raw.lead_email : typeof raw.email === 'string' ? raw.email : ''
+      if (lead_email && (
+        lead_email.toLowerCase() === 'optional@email.com' ||
+        lead_email.toLowerCase() === 'n/a' ||
+        lead_email.toLowerCase() === 'none' ||
+        lead_email.toLowerCase() === 'null' ||
+        !lead_email.includes('@')
+      )) {
+        lead_email = ''
+      }
+      let lead_phone = typeof raw.lead_phone === 'string' ? raw.lead_phone : typeof raw.phone === 'string' ? raw.phone : typeof raw.phone_number === 'string' ? raw.phone_number : ''
+      if (lead_phone && (
+        lead_phone.toLowerCase() === 'customer_phone_captured' ||
+        lead_phone.toLowerCase() === 'n/a' ||
+        lead_phone.toLowerCase() === 'none' ||
+        lead_phone.toLowerCase() === 'null'
+      )) {
+        lead_phone = ''
+      }
+      let preferred_time = typeof raw.preferred_time === 'string' ? raw.preferred_time : typeof raw.scheduled_at === 'string' ? raw.scheduled_at : typeof raw.time === 'string' ? raw.time : typeof raw.datetime === 'string' ? raw.datetime : ''
+
+      if (!preferred_time && typeof raw.date === 'string' && typeof raw.time === 'string') {
+        try {
+          preferred_time = new Date(`${raw.date} ${raw.time}`).toISOString()
+        } catch {}
+      }
+
       const cleanText = text.replace(bookingRegex, '').trim()
+      if (!lead_name || !preferred_time) {
+        return { cleanText, bookingData: null }
+      }
+
+      const data: BookingData = {
+        lead_name,
+        lead_email,
+        lead_phone,
+        preferred_time,
+        notes: typeof raw.notes === 'string' ? raw.notes : typeof raw.description === 'string' ? raw.description : undefined,
+      }
       return { cleanText, bookingData: data }
     } catch {
       return { cleanText: text, bookingData: null }

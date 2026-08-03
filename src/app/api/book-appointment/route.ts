@@ -63,10 +63,40 @@ function getAppointmentEmailHTML(leadName: string, dateTime: string, businessNam
 
 export async function POST(request: Request) {
   try {
-    const { lead_name, lead_email, lead_phone, preferred_time, timezone, notes } = await request.json()
+    const body = await request.json()
+    const rawName = body.lead_name || body.name || body.fullName || body.client_name
+    const rawEmail = body.lead_email || body.email || body.client_email
+    const rawPhone = body.lead_phone || body.phone || body.phone_number || body.client_phone
+    const rawTime = body.preferred_time || body.scheduled_at || body.time || body.date_time || body.datetime
+    const timezone = body.timezone
+    const notes = body.notes || body.description || null
 
-    if (!lead_name || !lead_email || !lead_phone || !preferred_time) {
-      return NextResponse.json({ error: 'lead_name, lead_email, lead_phone, and preferred_time are required' }, { status: 400 })
+    const lead_name = typeof rawName === 'string' && rawName.trim() ? rawName.trim() : ''
+    let lead_email = typeof rawEmail === 'string' && rawEmail.trim() ? rawEmail.trim() : null
+    let lead_phone = typeof rawPhone === 'string' && rawPhone.trim() ? rawPhone.trim() : null
+    const preferred_time = typeof rawTime === 'string' ? rawTime.trim() : ''
+
+    if (lead_email && (
+      lead_email.toLowerCase() === 'optional@email.com' ||
+      lead_email.toLowerCase() === 'n/a' ||
+      lead_email.toLowerCase() === 'none' ||
+      lead_email.toLowerCase() === 'null' ||
+      !lead_email.includes('@')
+    )) {
+      lead_email = null
+    }
+
+    if (lead_phone && (
+      lead_phone.toLowerCase() === 'customer_phone_captured' ||
+      lead_phone.toLowerCase() === 'n/a' ||
+      lead_phone.toLowerCase() === 'none' ||
+      lead_phone.toLowerCase() === 'null'
+    )) {
+      lead_phone = null
+    }
+
+    if (!lead_name || !preferred_time) {
+      return NextResponse.json({ error: 'lead_name and preferred_time are required' }, { status: 400 })
     }
 
     const supabase = await createClient()
@@ -86,6 +116,9 @@ export async function POST(request: Request) {
     }
 
     const requestedTime = new Date(preferred_time)
+    if (isNaN(requestedTime.getTime())) {
+      return NextResponse.json({ error: 'Invalid preferred_time format. Please provide a valid ISO date time.' }, { status: 400 })
+    }
     // Enforce top-of-hour rule
     if (requestedTime.getMinutes() !== 0 || requestedTime.getSeconds() !== 0) {
       return NextResponse.json({
@@ -135,7 +168,7 @@ export async function POST(request: Request) {
       description: `${lead_name} booked an appointment`,
     })
 
-    if (process.env.RESEND_API_KEY) {
+    if (lead_email && process.env.RESEND_API_KEY) {
       try {
         await new Resend(process.env.RESEND_API_KEY).emails.send({
           from: `${business.name} <onboarding@resend.dev>`,
