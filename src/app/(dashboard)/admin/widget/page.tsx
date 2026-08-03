@@ -43,25 +43,34 @@ function getCode(
 <div id="estatecall-chatbot"></div>
 <script>
   (function() {
-    var iframe = document.createElement('iframe');
-    iframe.src = '${widgetUrl}';
-    iframe.style.cssText = 'position:fixed;bottom:20px;right:20px;width:400px;height:600px;border:none;border-radius:16px;box-shadow:0 8px 32px rgba(0,0,0,0.15);z-index:999999;display:none;';
-    iframe.allow = 'microphone';
-    iframe.title = '${businessName} AI Assistant';
+    function mount() {
+      var iframe = document.createElement('iframe');
+      iframe.src = '${widgetUrl}';
+      iframe.style.cssText = 'position:fixed;bottom:20px;right:20px;width:400px;height:600px;border:none;border-radius:16px;box-shadow:0 8px 32px rgba(0,0,0,0.15);z-index:999999;display:none;';
+      iframe.allow = 'microphone';
+      iframe.title = '${businessName} AI Assistant';
 
-    var toggle = document.createElement('button');
-    toggle.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>';
-    toggle.style.cssText = 'position:fixed;bottom:20px;right:20px;width:56px;height:56px;border-radius:50%;background:#1a3a2a;color:white;border:none;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.2);z-index:999998;display:flex;align-items:center;justify-content:center;transition:transform 0.2s;';
+      var toggle = document.createElement('button');
+      toggle.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>';
+      toggle.style.cssText = 'position:fixed;bottom:20px;right:20px;width:56px;height:56px;border-radius:50%;background:#1a3a2a;color:white;border:none;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.2);z-index:999998;display:flex;align-items:center;justify-content:center;transition:transform 0.2s;';
 
-    var isOpen = false;
-    toggle.onclick = function() {
-      isOpen = !isOpen;
-      iframe.style.display = isOpen ? 'block' : 'none';
-      toggle.style.transform = isOpen ? 'scale(0.9)' : 'scale(1)';
-    };
+      var isOpen = false;
+      toggle.onclick = function() {
+        isOpen = !isOpen;
+        iframe.style.display = isOpen ? 'block' : 'none';
+        toggle.style.transform = isOpen ? 'scale(0.9)' : 'scale(1)';
+      };
 
-    document.body.appendChild(iframe);
-    document.body.appendChild(toggle);
+      document.body.appendChild(iframe);
+      document.body.appendChild(toggle);
+    }
+
+    // Safe even if the snippet is injected before <body> exists.
+    if (document.body) {
+      mount();
+    } else {
+      document.addEventListener('DOMContentLoaded', mount);
+    }
   })();
 </script>`
     case 'react':
@@ -395,8 +404,9 @@ export default function WidgetPage() {
 
   // Live preview. The widget is framed rather than described: it is the real
   // /chat route in floating mode, so the launcher, the panel and the saved
-  // appearance are exactly what a visitor gets. Same-origin framing is allowed
-  // by the X-Frame-Options: SAMEORIGIN header in next.config.mjs.
+  // appearance are exactly what a visitor gets. /chat is frameable from any
+  // origin (X-Frame-Options is relaxed for it in next.config.mjs) so both the
+  // same-origin preview here and external customer sites can embed it.
   //
   // `previewKey` remounts the frame so a fresh load picks up settings saved in
   // the Customize tab — the iframe has its own document and will not re-render

@@ -46,6 +46,27 @@ const nextConfig = {
         ],
       },
       {
+        // The embeddable widget iframes these pages from *external* customer
+        // sites, so the blanket X-Frame-Options: SAMEORIGIN above must be
+        // relaxed for exactly these routes. Next.js merges matching header
+        // rules and the last rule wins for the same key, so these overrides
+        // take effect while /admin and everything else stays SAMEORIGIN.
+        // CSP frame-ancestors * is the modern equivalent; X-Frame-Options
+        // ALLOWALL covers browsers that only understand the legacy header.
+        source: '/chat',
+        headers: [
+          { key: 'X-Frame-Options', value: 'ALLOWALL' },
+          { key: 'Content-Security-Policy', value: "frame-ancestors *" },
+        ],
+      },
+      {
+        source: '/widget-demo',
+        headers: [
+          { key: 'X-Frame-Options', value: 'ALLOWALL' },
+          { key: 'Content-Security-Policy', value: "frame-ancestors *" },
+        ],
+      },
+      {
         // widget.js is embedded on external customer sites — must allow any origin
         source: '/widget.js',
         headers: [
