@@ -291,7 +291,14 @@ export default function ChatWidgetNeutral({
       const res = await fetch('/api/book-appointment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bookingData),
+        // The email gate owns the verified visitor email. The model may omit it
+        // from BOOKING_DATA because it is not a conversational turn, so merge
+        // it here before posting the tenant-scoped appointment request.
+        body: JSON.stringify({
+          ...bookingData,
+          lead_email: bookingData.lead_email || visitorEmail,
+          businessSlug,
+        }),
       })
       const body = await res.json()
       if (res.ok) {
