@@ -284,7 +284,11 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
     setBookingSubmitting(true)
     setBookingError('')
     try {
-      const res = await fetch('/api/book-appointment', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bookingData) })
+      const res = await fetch('/api/book-appointment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...bookingData, business_slug: businessSlug, businessSlug }),
+      })
       const body = await res.json()
       if (res.ok) {
         setBookingSuccess(true)

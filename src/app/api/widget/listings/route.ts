@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/whatsapp/supabase'
 
 export async function GET(request: Request) {
   try {
@@ -15,7 +16,9 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'slug parameter is required' }, { status: 400 })
     }
 
-    const supabase = await createClient()
+    const serviceClient = createServiceClient()
+    const anonClient = await createClient()
+    const supabase = serviceClient || anonClient
 
     if (!supabase) {
       return NextResponse.json({ listings: [] })
@@ -25,7 +28,7 @@ export async function GET(request: Request) {
       .from('businesses')
       .select('id')
       .eq('slug', slug)
-      .single()
+      .maybeSingle()
 
     if (bizError || !business) {
       return NextResponse.json({ error: 'Business not found' }, { status: 404 })
@@ -34,7 +37,7 @@ export async function GET(request: Request) {
     let q = supabase
       .from('listings')
       .select('*')
-      .eq('business_id', business.id)
+      .eq('business_id', (business as { id: string }).id)
       .eq('is_active', true)
       .order('is_featured', { ascending: false })
       .order('created_at', { ascending: false })
@@ -62,7 +65,8 @@ export async function GET(request: Request) {
     }
 
     return NextResponse.json({ listings: listings || [] })
-  } catch {
+  } catch (err) {
+    console.error('[widget/listings] error:', err)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

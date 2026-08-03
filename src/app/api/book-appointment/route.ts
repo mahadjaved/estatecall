@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/whatsapp/supabase'
 import { Resend } from 'resend'
 
 function getAppointmentEmailHTML(leadName: string, dateTime: string, businessName: string, timezone?: string) {
@@ -71,6 +72,10 @@ export async function POST(request: Request) {
     const timezone = body.timezone
     const notes = body.notes || body.description || null
 
+    // Business resolution: accept multiple possible keys from widget / client
+    const rawBusinessId = body.business_id || body.businessId || body.businessID || null
+    const rawBusinessSlug = body.business_slug || body.businessSlug || body.slug || body.business_slug_id || null
+
     const lead_name = typeof rawName === 'string' && rawName.trim() ? rawName.trim() : ''
     let lead_email = typeof rawEmail === 'string' && rawEmail.trim() ? rawEmail.trim() : null
     let lead_phone = typeof rawPhone === 'string' && rawPhone.trim() ? rawPhone.trim() : null
@@ -99,17 +104,82 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'lead_name and preferred_time are required' }, { status: 400 })
     }
 
-    const supabase = await createClient()
+    // Prefer service client to bypass RLS for public widget bookings
+    const serviceClient = createServiceClient()
+    const anonClient = await createClient()
+    const supabase = serviceClient || anonClient
 
     if (!supabase) {
       return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
     }
 
-    const { data: business } = await supabase
-      .from('businesses')
-      .select('id, name')
-      .limit(1)
-      .single()
+    // Resolve business id + name
+    let businessId: string | null = typeof rawBusinessId === 'string' && rawBusinessId.trim() ? rawBusinessId.trim() : null
+    let businessName = 'Your Team'
+    let businessEmail: string | null = null
+
+    if (businessId) {
+      // Try to resolve name/email via service client, but keep id even if lookup fails (allows booking when RLS blocks anon)
+      try {
+        const { data: biz } = await supabase
+          .from('businesses')
+          .select('id, name, email')
+          .eq('id', businessId)
+          .maybeSingle()
+        if (biz) {
+          businessId = (biz as { id: string }).id
+          businessName = (biz as { name?: string }).name || businessName
+          businessEmail = (biz as { email?: string }).email || null
+        }
+      } catch (e) {
+        console.warn('[book-appointment] business id lookup failed, keeping provided id:', businessId)
+      }
+    }
+
+    if (!businessId && rawBusinessSlug) {
+      const slug = typeof rawBusinessSlug === 'string' ? rawBusinessSlug.trim() : ''
+      if (slug) {
+        const { data: biz } = await supabase
+          .from('businesses')
+          .select('id, name, email')
+          .eq('slug', slug)
+          .maybeSingle()
+        if (biz) {
+          businessId = (biz as { id: string }).id
+          businessName = (biz as { name?: string }).name || businessName
+          businessEmail = (biz as { email?: string }).email || null
+        }
+      }
+    }
+
+    // Fallback to first business via service client (single-tenant backward compat)
+    if (!businessId) {
+      const { data: firstBusiness } = await supabase
+        .from('businesses')
+        .select('id, name, email')
+        .limit(1)
+        .maybeSingle()
+      if (firstBusiness) {
+        businessId = (firstBusiness as { id: string }).id
+        businessName = (firstBusiness as { name?: string }).name || businessName
+        businessEmail = (firstBusiness as { email?: string }).email || null
+      }
+    }
+
+    // If still no business, try anon client as last resort (should not happen)
+    if (!businessId && anonClient && anonClient !== supabase) {
+      const { data: firstBusiness } = await anonClient
+        .from('businesses')
+        .select('id, name')
+        .limit(1)
+        .maybeSingle()
+      if (firstBusiness) {
+        businessId = (firstBusiness as { id: string }).id
+        businessName = (firstBusiness as { name?: string }).name || businessName
+      }
+    }
+
+    const business = businessId ? { id: businessId, name: businessName } : null
 
     if (!business) {
       return NextResponse.json({ error: 'No business found' }, { status: 404 })

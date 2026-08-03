@@ -291,7 +291,7 @@ export default function ChatWidgetNeutral({
       const res = await fetch('/api/book-appointment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bookingData),
+        body: JSON.stringify({ ...bookingData, business_slug: businessSlug, businessSlug }),
       })
       const body = await res.json()
       if (res.ok) {

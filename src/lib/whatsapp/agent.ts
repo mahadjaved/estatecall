@@ -110,6 +110,61 @@ function isTopOfHour(isoString: string): boolean {
   }
 }
 
+async function getPendingDraftForAgent(
+  businessId: string,
+  contactId: string
+): Promise<{ data: Record<string, unknown>; createdAt: string } | null> {
+  const supabase = createServiceClient()
+  if (!supabase) return null
+  try {
+    const { data } = await supabase
+      .from('whatsapp_appointment_drafts')
+      .select('data, created_at')
+      .eq('business_id', businessId)
+      .eq('contact_id', contactId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    if (!data) return null
+    const row = data as { data: Record<string, unknown>; created_at: string }
+    return { data: row.data, createdAt: row.created_at }
+  } catch {
+    return null
+  }
+}
+
+function formatPendingDraftForPrompt(draftData: Record<string, unknown>): string {
+  try {
+    const name = (draftData.lead_name as string) || (draftData.name as string) || 'N/A'
+    const phone = (draftData.lead_phone as string) || 'N/A'
+    const preferred = (draftData.preferred_time as string) || (draftData.scheduled_at as string) || ''
+    let dateStr = 'N/A'
+    let timeStr = 'N/A'
+    if (preferred) {
+      const d = new Date(preferred)
+      if (!isNaN(d.getTime())) {
+        dateStr = d.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
+        timeStr = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
+      }
+    }
+    const notes = (draftData.notes as string) || ''
+    let msg = `Name: ${name}\nPhone: ${phone}\nDate: ${dateStr}\nTime: ${timeStr}`
+    if (notes) msg += `\nNotes: ${notes}`
+    if (preferred) msg += `\nISO Time: ${preferred}`
+    return msg
+  } catch {
+    return JSON.stringify(draftData)
+  }
+}
+
+function recentBookingInHistory(
+  history: Array<{ sender: MessageSender; content: string }>
+): boolean {
+  if (!history || history.length === 0) return false
+  const lastFew = history.slice(-6)
+  return lastFew.some((m) => m.sender !== 'user' && /your appointment has been booked/i.test(m.content))
+}
+
 interface ListingRow {
   id: string
   title: string
@@ -290,6 +345,10 @@ export async function generateWhatsAppReply(params: {
       reply.agentId = resolved.agentId
       reply.listingId = resolved.activeListing?.id || null
 
+      // Detect pending draft to avoid duplicate bookingData generation
+      const pendingDraftNonGoogle = await getPendingDraftForAgent(params.businessId, params.contactId)
+      const hasRecentBookingNonGoogle = recentBookingInHistory(history)
+
       // With the built-in website off, the imported website knowledge is the
       // only inventory source — mark it authoritative so the model trusts it
       // (same behavior as the website widget in this mode).
@@ -306,6 +365,14 @@ export async function generateWhatsAppReply(params: {
         listings: resolved.listings,
         autoReply: true,
       })
+
+      if (pendingDraftNonGoogle) {
+        systemPrompt += `\n\nPENDING APPOINTMENT DRAFT (CRITICAL):\nThere is already a pending appointment draft awaiting user confirmation:\n${formatPendingDraftForPrompt(pendingDraftNonGoogle.data)}\nDraft created at: ${pendingDraftNonGoogle.createdAt}\nThe user must reply YES to confirm or NO to cancel. Do NOT generate a new BOOKING_DATA block unless the user explicitly asks to change the date, time, or other details. If the user asks an unrelated question, answer it and remind them about the pending draft awaiting confirmation.`
+      }
+
+      if (hasRecentBookingNonGoogle) {
+        systemPrompt += `\n\nRECENT BOOKING CONFIRMED:\nThe conversation history shows that an appointment was just booked and confirmed (assistant said \"Your appointment has been booked\"). Do NOT generate BOOKING_DATA again unless the user explicitly asks to book another appointment or change the existing one. If user says thanks or asks other questions, answer normally without booking.`
+      }
 
       // When the website is disabled and there is no knowledge content available,
       // add an explicit fallback instruction so the model doesn't default to
@@ -391,6 +458,10 @@ export async function generateWhatsAppReply(params: {
     reply.agentId = resolved.agentId
     reply.listingId = resolved.activeListing?.id || null
 
+    // Detect pending draft to avoid loop where bot keeps sending draft confirmation
+    const pendingDraft = await getPendingDraftForAgent(params.businessId, params.contactId)
+    const hasRecentBooking = recentBookingInHistory(history)
+
     // Gemini requires the history to start with a user turn.
     const firstUserIdx = priorTurns.findIndex((m) => m.sender === 'user')
     const trimmed = firstUserIdx === -1 ? [] : priorTurns.slice(firstUserIdx)
@@ -425,6 +496,14 @@ export async function generateWhatsAppReply(params: {
         'Do NOT reference any properties from the conversation history. ' +
         'Tell the customer honestly that you do not have that specific information right now ' +
         'and offer to take their contact details so the team can follow up.'
+    }
+
+    if (pendingDraft) {
+      systemText += `\n\nPENDING APPOINTMENT DRAFT (CRITICAL):\nThere is already a pending appointment draft awaiting user confirmation:\n${formatPendingDraftForPrompt(pendingDraft.data)}\nDraft created at: ${pendingDraft.createdAt}\nThe user must reply YES to confirm or NO to cancel. Do NOT generate a new BOOKING_DATA block unless the user explicitly asks to change the date, time, or other details. If the user asks an unrelated question, answer it and remind them about the pending draft awaiting confirmation.`
+    }
+
+    if (hasRecentBooking) {
+      systemText += `\n\nRECENT BOOKING CONFIRMED:\nThe conversation history shows that an appointment was just booked and confirmed (assistant said \"Your appointment has been booked\"). Do NOT generate BOOKING_DATA again unless the user explicitly asks to book another appointment or change the existing one. If user says thanks or asks other questions, answer normally without booking.`
     }
 
     // The property-search tool queries the dashboard listings table, which is
