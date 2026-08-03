@@ -294,27 +294,40 @@ export async function POST(request: Request) {
         } else if (fc.name === 'schedule_appointment') {
           if (resolvedBusinessId) {
             const args = fc.args as Record<string, string | undefined>
+            const lead_name = typeof args.lead_name === 'string' && args.lead_name.trim() ? args.lead_name.trim() : typeof args.name === 'string' && args.name.trim() ? args.name.trim() : 'AI Chat Lead'
+            let lead_email = typeof args.lead_email === 'string' ? args.lead_email.trim() : typeof args.email === 'string' ? args.email.trim() : null
+            if (lead_email && (lead_email.toLowerCase() === 'optional@email.com' || lead_email.toLowerCase() === 'n/a' || !lead_email.includes('@'))) {
+              lead_email = null
+            }
+            let lead_phone = typeof args.lead_phone === 'string' ? args.lead_phone.trim() : typeof args.phone === 'string' ? args.phone.trim() : null
+            if (lead_phone && (lead_phone.toLowerCase() === 'customer_phone_captured' || lead_phone.toLowerCase() === 'n/a')) {
+              lead_phone = null
+            }
+            const scheduled_at = args.preferred_time || args.scheduled_at || args.time || new Date().toISOString()
+            const notes = args.notes || args.description || null
+
             const insertData: Record<string, unknown> = {
               business_id: resolvedBusinessId,
-              lead_name: args.lead_name || 'Unknown',
-              lead_email: args.lead_email || null,
-              lead_phone: args.lead_phone || null,
-              scheduled_at: args.preferred_time || new Date().toISOString(),
-              notes: args.notes || null,
+              lead_name,
+              lead_email,
+              lead_phone,
+              scheduled_at,
+              notes,
+              status: 'scheduled',
             }
             if (resolvedAgentId) insertData.agent_id = resolvedAgentId
             const { data: appointment } = await supabase.from('appointments').insert(insertData).select().single()
 
-            if (appointment && args.lead_email && process.env.RESEND_API_KEY) {
+            if (appointment && lead_email && process.env.RESEND_API_KEY) {
               const appointmentTimezone = args.timezone || timezone || undefined
               try {
                 await new Resend(process.env.RESEND_API_KEY).emails.send({
                   from: `${resolvedBusinessName} <onboarding@resend.dev>`,
-                  to: args.lead_email,
+                  to: lead_email,
                   subject: `Appointment Confirmed - ${resolvedBusinessName}`,
                   html: getAppointmentEmailHTML(
-                    args.lead_name || 'Guest',
-                    args.preferred_time || new Date().toISOString(),
+                    lead_name,
+                    scheduled_at,
                     resolvedBusinessName,
                     appointmentTimezone
                   ),

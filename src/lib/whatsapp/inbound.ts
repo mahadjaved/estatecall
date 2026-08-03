@@ -258,21 +258,45 @@ async function createAppointmentFromDraft(
   const supabase = createServiceClient()
   if (!supabase) return { ok: false, error: 'DB not configured' }
 
+  const lead_name = typeof draft.lead_name === 'string' && draft.lead_name.trim() ? draft.lead_name.trim() : typeof draft.name === 'string' && draft.name.trim() ? draft.name.trim() : 'WhatsApp Lead'
+  let lead_email = typeof draft.lead_email === 'string' ? draft.lead_email.trim() : typeof draft.email === 'string' ? draft.email.trim() : null
+  if (lead_email && (
+    lead_email.toLowerCase() === 'optional@email.com' ||
+    lead_email.toLowerCase() === 'n/a' ||
+    lead_email.toLowerCase() === 'none' ||
+    lead_email.toLowerCase() === 'null' ||
+    !lead_email.includes('@')
+  )) {
+    lead_email = null
+  }
+  let lead_phone = typeof draft.lead_phone === 'string' ? draft.lead_phone.trim() : typeof draft.phone === 'string' ? draft.phone.trim() : customerPhone
+  if (lead_phone && (
+    lead_phone.toLowerCase() === 'customer_phone_captured' ||
+    lead_phone.toLowerCase() === 'n/a' ||
+    lead_phone.toLowerCase() === 'none' ||
+    lead_phone.toLowerCase() === 'null'
+  )) {
+    lead_phone = customerPhone
+  }
+  lead_phone = normalizePhone(lead_phone || customerPhone)
+
   // Validate time is top of hour
-  const preferred = (draft.preferred_time as string) || ''
+  const preferred = (draft.preferred_time as string) || (draft.scheduled_at as string) || (draft.time as string) || ''
+  let scheduledAtDate = new Date()
   if (preferred) {
     try {
       const d = new Date(preferred)
-      if (d.getMinutes() !== 0 || d.getSeconds() !== 0) {
-        // Round to top of hour? For now, adjust to top of hour to enforce rule
+      if (!isNaN(d.getTime())) {
         d.setMinutes(0, 0, 0)
-        draft.preferred_time = d.toISOString()
+        scheduledAtDate = d
       }
     } catch {}
+  } else {
+    scheduledAtDate.setHours(scheduledAtDate.getHours() + 1, 0, 0, 0)
   }
+  const scheduledAt = scheduledAtDate.toISOString()
 
   // Check for 45-min window conflict
-  const scheduledAt = (draft.preferred_time as string) || new Date().toISOString()
   const start = new Date(scheduledAt)
   const windowStart = new Date(start.getTime() - 45 * 60 * 1000).toISOString()
   const windowEnd = new Date(start.getTime() + 45 * 60 * 1000).toISOString()
@@ -281,6 +305,7 @@ async function createAppointmentFromDraft(
     .from('appointments')
     .select('id')
     .eq('business_id', businessId)
+    .neq('status', 'cancelled')
     .gte('scheduled_at', windowStart)
     .lte('scheduled_at', windowEnd)
     .limit(1)
@@ -291,17 +316,20 @@ async function createAppointmentFromDraft(
 
   const payload: Record<string, unknown> = {
     business_id: businessId,
-    lead_name: (draft.lead_name as string) || 'WhatsApp Lead',
-    lead_email: (draft.lead_email as string) || null,
-    lead_phone: normalizePhone((draft.lead_phone as string) || customerPhone),
+    lead_name,
+    lead_email,
+    lead_phone,
     scheduled_at: scheduledAt,
-    notes: (draft.notes as string) || null,
+    notes: typeof draft.notes === 'string' ? draft.notes : null,
     status: 'scheduled',
   }
   if (agentId) payload.agent_id = agentId
 
   const { error } = await supabase.from('appointments').insert(payload)
-  if (error) return { ok: false, error: error.message }
+  if (error) {
+    console.error('[whatsapp] createAppointmentFromDraft error:', error.message)
+    return { ok: false, error: error.message }
+  }
 
   // Also create notification
   try {
@@ -406,76 +434,74 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
   summary.processed += 1
 
   // ------------------------------------------------------------------
-  // Appointment confirmation via YES/NO buttons (WhatsApp flow)
+  // Appointment confirmation via YES/NO buttons or natural text replies (WhatsApp flow)
   // ------------------------------------------------------------------
-  // Handle interactive button replies for appointment confirmation before flows/AI
-  if (interactiveReplyId === APPOINTMENT_YES || interactiveReplyId === APPOINTMENT_NO || text.trim().toLowerCase() === 'yes' || text.trim().toLowerCase() === 'no') {
-    const normalized = interactiveReplyId === APPOINTMENT_YES || text.trim().toLowerCase() === 'yes' ? 'yes' : interactiveReplyId === APPOINTMENT_NO || text.trim().toLowerCase() === 'no' ? 'no' : null
-    if (normalized) {
-      const draft = await getLatestDraft(config.business_id, contact.id)
-      if (draft) {
-        if (normalized === 'yes') {
-          // Need agentId for appointment - try to get from last AI config / resolved agent
-          let agentIdForAppointment: string | null = null
-          try {
-            const supabase = createServiceClient()
-            if (supabase) {
-              const { data: cfg } = await supabase
-                .from('whatsapp_config')
-                .select('ai_agent_id')
-                .eq('business_id', config.business_id)
-                .limit(1)
-                .maybeSingle()
-              agentIdForAppointment = ((cfg as { ai_agent_id?: string | null } | null)?.ai_agent_id) ?? null
-            }
-          } catch {}
-          const result = await createAppointmentFromDraft(config.business_id, contact.id, customerPhone, draft.data, agentIdForAppointment)
-          if (result.ok) {
-            await deleteDrafts(config.business_id, contact.id)
-            const confirmMsg = `✅ Your appointment has been booked!\n\n${formatDraftMessage(draft.data, customerPhone)}\n\nWe look forward to seeing you!`
-            const sent = await sendAndRecordText(config, {
-              contactId: contact.id,
-              to: customerPhone,
-              content: confirmMsg,
-              sender: 'bot',
-              replyToMessageId: message.id,
-            })
-            if (sent.ok) summary.replies += 1
-            else summary.errors.push(sent.error || 'Failed to send confirmation')
-          } else {
-            const errMsg = result.error || 'Could not book appointment.'
-            const sent = await sendAndRecordText(config, {
-              contactId: contact.id,
-              to: customerPhone,
-              content: `⚠️ ${errMsg}\n\nPlease choose a different date or time.`,
-              sender: 'bot',
-              replyToMessageId: message.id,
-            })
-            if (sent.ok) summary.replies += 1
-            // Keep draft so user can adjust? For conflict, keep draft but ask for new time
-            // Delete draft if generic error
-            if (!errMsg.includes('conflicts')) {
-              await deleteDrafts(config.business_id, contact.id)
-            }
+  const draft = await getLatestDraft(config.business_id, contact.id)
+  if (draft) {
+    const cleanedText = text.trim().toLowerCase()
+    const isYesButton = interactiveReplyId === APPOINTMENT_YES
+    const isNoButton = interactiveReplyId === APPOINTMENT_NO
+    const isAffirmative = isYesButton || /^(yes|yep|yeah|yup|confirm|confirmed|ok|okay|sure|looks good|correct|that works|yes please|yes confirm|y|confirm appointment)(\b|!|\.|,|$)/i.test(cleanedText)
+    const isNegative = isNoButton || /^(no|nope|nah|cancel|not right|change|incorrect|n|stop)(\b|!|\.|,|$)/i.test(cleanedText)
+
+    if (isAffirmative || isNegative) {
+      const normalized = isAffirmative ? 'yes' : 'no'
+      if (normalized === 'yes') {
+        let agentIdForAppointment: string | null = null
+        try {
+          const supabase = createServiceClient()
+          if (supabase) {
+            const { data: cfg } = await supabase
+              .from('whatsapp_config')
+              .select('ai_agent_id')
+              .eq('business_id', config.business_id)
+              .limit(1)
+              .maybeSingle()
+            agentIdForAppointment = ((cfg as { ai_agent_id?: string | null } | null)?.ai_agent_id) ?? null
           }
-        } else {
-          // NO - cancel draft
+        } catch {}
+        const result = await createAppointmentFromDraft(config.business_id, contact.id, customerPhone, draft.data, agentIdForAppointment)
+        if (result.ok) {
           await deleteDrafts(config.business_id, contact.id)
+          const confirmMsg = `✅ Your appointment has been booked!\n\n${formatDraftMessage(draft.data, customerPhone)}\n\nWe look forward to seeing you!`
           const sent = await sendAndRecordText(config, {
             contactId: contact.id,
             to: customerPhone,
-            content: `No problem! The draft has been cancelled.\n\nWhat would you like to change? You can tell me new date, time, or other details and I'll prepare a new draft.`,
+            content: confirmMsg,
             sender: 'bot',
             replyToMessageId: message.id,
           })
           if (sent.ok) summary.replies += 1
+          else summary.errors.push(sent.error || 'Failed to send confirmation')
+        } else {
+          const errMsg = result.error || 'Could not book appointment.'
+          const sent = await sendAndRecordText(config, {
+            contactId: contact.id,
+            to: customerPhone,
+            content: `⚠️ ${errMsg}\n\nPlease choose a different date or time.`,
+            sender: 'bot',
+            replyToMessageId: message.id,
+          })
+          if (sent.ok) summary.replies += 1
+          if (!errMsg.includes('conflicts')) {
+            await deleteDrafts(config.business_id, contact.id)
+          }
         }
-        // Mark read and skip AI
-        if (config.phone_number_id && config.access_token && message.id) {
-          void markMessageAsRead({ phoneNumberId: config.phone_number_id, accessToken: config.access_token }, message.id)
-        }
-        return
+      } else {
+        await deleteDrafts(config.business_id, contact.id)
+        const sent = await sendAndRecordText(config, {
+          contactId: contact.id,
+          to: customerPhone,
+          content: `No problem! The draft has been cancelled.\n\nWhat would you like to change? You can tell me new date, time, or other details and I'll prepare a new draft.`,
+          sender: 'bot',
+          replyToMessageId: message.id,
+        })
+        if (sent.ok) summary.replies += 1
       }
+      if (config.phone_number_id && config.access_token && message.id) {
+        void markMessageAsRead({ phoneNumberId: config.phone_number_id, accessToken: config.access_token }, message.id)
+      }
+      return
     }
   }
 

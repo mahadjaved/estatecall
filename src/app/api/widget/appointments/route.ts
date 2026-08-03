@@ -4,7 +4,36 @@ import { createClient } from '@/lib/supabase/server'
 export async function POST(request: Request) {
   try {
     const body = await request.json()
-    const { lead_name, lead_email, lead_phone, preferred_time, business_id, notes } = body
+    const rawName = body.lead_name || body.name || body.fullName || body.client_name
+    const rawEmail = body.lead_email || body.email || body.client_email
+    const rawPhone = body.lead_phone || body.phone || body.phone_number || body.client_phone
+    const rawTime = body.preferred_time || body.scheduled_at || body.time || body.date_time || body.datetime
+    const business_id = body.business_id
+    const notes = body.notes || body.description || null
+
+    const lead_name = typeof rawName === 'string' && rawName.trim() ? rawName.trim() : ''
+    let lead_email = typeof rawEmail === 'string' && rawEmail.trim() ? rawEmail.trim() : null
+    let lead_phone = typeof rawPhone === 'string' && rawPhone.trim() ? rawPhone.trim() : null
+    const preferred_time = typeof rawTime === 'string' ? rawTime.trim() : ''
+
+    if (lead_email && (
+      lead_email.toLowerCase() === 'optional@email.com' ||
+      lead_email.toLowerCase() === 'n/a' ||
+      lead_email.toLowerCase() === 'none' ||
+      lead_email.toLowerCase() === 'null' ||
+      !lead_email.includes('@')
+    )) {
+      lead_email = null
+    }
+
+    if (lead_phone && (
+      lead_phone.toLowerCase() === 'customer_phone_captured' ||
+      lead_phone.toLowerCase() === 'n/a' ||
+      lead_phone.toLowerCase() === 'none' ||
+      lead_phone.toLowerCase() === 'null'
+    )) {
+      lead_phone = null
+    }
 
     if (!lead_name) {
       return NextResponse.json({ error: 'lead_name is required' }, { status: 400 })
