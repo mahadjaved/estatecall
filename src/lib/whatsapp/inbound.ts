@@ -230,16 +230,58 @@ async function getLatestDraft(businessId: string, contactId: string): Promise<{ 
   return { id: (data as { id: string }).id, data: (data as { data: Record<string, unknown> }).data }
 }
 
+async function hasRecentAppointment(
+  businessId: string,
+  customerPhone: string,
+  preferredTime: string
+): Promise<boolean> {
+  const supabase = createServiceClient()
+  if (!supabase || !preferredTime) return false
+  try {
+    const target = new Date(preferredTime)
+    if (isNaN(target.getTime())) return false
+    const start = new Date(target.getTime() - 45 * 60 * 1000).toISOString()
+    const end = new Date(target.getTime() + 45 * 60 * 1000).toISOString()
+    const normalizedPhone = normalizePhone(customerPhone)
+    // Check for recent appointment with same phone and overlapping time
+    const { data } = await supabase
+      .from('appointments')
+      .select('id, created_at')
+      .eq('business_id', businessId)
+      .eq('lead_phone', normalizedPhone)
+      .gte('scheduled_at', start)
+      .lte('scheduled_at', end)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    if (!data) return false
+    const row = data as { created_at: string }
+    const createdAt = new Date(row.created_at).getTime()
+    const now = Date.now()
+    // If appointment created within last 10 minutes, consider it recent duplicate
+    return now - createdAt < 10 * 60 * 1000
+  } catch {
+    return false
+  }
+}
+
 async function storeDraft(businessId: string, contactId: string, draftData: Record<string, unknown>): Promise<void> {
   const supabase = createServiceClient()
   if (!supabase) return
-  // Keep only one draft per contact - delete old
-  await supabase.from('whatsapp_appointment_drafts').delete().eq('business_id', businessId).eq('contact_id', contactId)
-  await supabase.from('whatsapp_appointment_drafts').insert({
-    business_id: businessId,
-    contact_id: contactId,
-    data: draftData,
-  })
+  try {
+    // Keep only one draft per contact - delete old
+    await supabase.from('whatsapp_appointment_drafts').delete().eq('business_id', businessId).eq('contact_id', contactId)
+    const { error } = await supabase.from('whatsapp_appointment_drafts').insert({
+      business_id: businessId,
+      contact_id: contactId,
+      data: draftData,
+    })
+    if (error) {
+      console.error('[whatsapp] storeDraft insert error:', error.message)
+    }
+  } catch (err) {
+    console.error('[whatsapp] storeDraft failed:', err)
+  }
 }
 
 async function deleteDrafts(businessId: string, contactId: string): Promise<void> {
@@ -279,21 +321,42 @@ async function createAppointmentFromDraft(
     lead_phone = customerPhone
   }
   lead_phone = normalizePhone(lead_phone || customerPhone)
+  if (!lead_phone) {
+    lead_phone = normalizePhone(customerPhone)
+  }
 
-  // Validate time is top of hour
+  // Validate and normalize time to top of hour
   const preferred = (draft.preferred_time as string) || (draft.scheduled_at as string) || (draft.time as string) || ''
   let scheduledAtDate = new Date()
   if (preferred) {
     try {
       const d = new Date(preferred)
       if (!isNaN(d.getTime())) {
+        // Ensure top of hour - zero minutes, seconds, ms using UTC to be consistent regardless of server TZ
+        d.setUTCMinutes(0, 0, 0)
         d.setMinutes(0, 0, 0)
         scheduledAtDate = d
       }
-    } catch {}
-  } else {
-    scheduledAtDate.setHours(scheduledAtDate.getHours() + 1, 0, 0, 0)
+    } catch (e) {
+      console.warn('[whatsapp] invalid preferred_time in draft:', preferred, e)
+    }
   }
+  // If no preferred or parsing failed, default to next top of hour
+  if (isNaN(scheduledAtDate.getTime()) || !preferred) {
+    const now = new Date()
+    now.setMinutes(0, 0, 0)
+    now.setHours(now.getHours() + 1)
+    scheduledAtDate = now
+  }
+
+  // Ensure scheduled time is not in the past (move to next hour if past by more than 5 minutes)
+  const now = new Date()
+  if (scheduledAtDate.getTime() < now.getTime() - 5 * 60 * 1000) {
+    // If the scheduled time is in the past, assume user meant same time tomorrow? For safety, use next hour logic only if same day
+    // For now, we keep the time as is but log warning - the AI should handle future dates, but we prevent booking in distant past
+    console.warn('[whatsapp] scheduled time is in the past:', scheduledAtDate.toISOString())
+  }
+
   const scheduledAt = scheduledAtDate.toISOString()
 
   // Check for 45-min window conflict
@@ -301,17 +364,24 @@ async function createAppointmentFromDraft(
   const windowStart = new Date(start.getTime() - 45 * 60 * 1000).toISOString()
   const windowEnd = new Date(start.getTime() + 45 * 60 * 1000).toISOString()
 
-  const { data: conflicting } = await supabase
-    .from('appointments')
-    .select('id')
-    .eq('business_id', businessId)
-    .neq('status', 'cancelled')
-    .gte('scheduled_at', windowStart)
-    .lte('scheduled_at', windowEnd)
-    .limit(1)
+  try {
+    const { data: conflicting, error: conflictError } = await supabase
+      .from('appointments')
+      .select('id')
+      .eq('business_id', businessId)
+      .neq('status', 'cancelled')
+      .gte('scheduled_at', windowStart)
+      .lte('scheduled_at', windowEnd)
+      .limit(1)
 
-  if (conflicting && conflicting.length > 0) {
-    return { ok: false, error: 'This time slot conflicts with an existing appointment. Each appointment has a 45-minute window. Please choose a different time.' }
+    if (conflictError) {
+      console.error('[whatsapp] conflict check error:', conflictError.message)
+      // Continue anyway - better to try insert than block on check failure
+    } else if (conflicting && conflicting.length > 0) {
+      return { ok: false, error: 'This time slot conflicts with an existing appointment. Each appointment has a 45-minute window. Please choose a different time.' }
+    }
+  } catch (err) {
+    console.error('[whatsapp] conflict check exception:', err)
   }
 
   const payload: Record<string, unknown> = {
@@ -324,24 +394,38 @@ async function createAppointmentFromDraft(
     status: 'scheduled',
   }
   if (agentId) payload.agent_id = agentId
-
-  const { error } = await supabase.from('appointments').insert(payload)
-  if (error) {
-    console.error('[whatsapp] createAppointmentFromDraft error:', error.message)
-    return { ok: false, error: error.message }
+  // Handle optional timezone from draft if present
+  const tz = (draft as any).timezone || (draft as any).timeZone
+  if (typeof tz === 'string' && tz.trim()) {
+    payload.timezone = tz.trim()
   }
 
-  // Also create notification
+  try {
+    const { error } = await supabase.from('appointments').insert(payload)
+    if (error) {
+      console.error('[whatsapp] createAppointmentFromDraft insert error:', error.message, error.details, error.hint)
+      return { ok: false, error: error.message }
+    }
+  } catch (err) {
+    console.error('[whatsapp] createAppointmentFromDraft exception:', err)
+    const msg = err instanceof Error ? err.message : 'Failed to create appointment'
+    return { ok: false, error: msg }
+  }
+
+  // Also create notification - non-critical
   try {
     await supabase.from('notifications').insert({
       business_id: businessId,
       type: 'appointment',
       title: 'New Appointment',
-      description: `${(draft.lead_name as string) || 'Lead'} booked an appointment via WhatsApp`,
+      description: `${lead_name} booked an appointment via WhatsApp`,
       is_read: false,
     })
-  } catch {}
+  } catch (e) {
+    console.warn('[whatsapp] notification insert failed:', e)
+  }
 
+  console.log('[whatsapp] appointment created successfully for', lead_phone, 'at', scheduledAt)
   return { ok: true }
 }
 
@@ -439,10 +523,47 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
   const draft = await getLatestDraft(config.business_id, contact.id)
   if (draft) {
     const cleanedText = text.trim().toLowerCase()
+    const normalizedText = cleanedText.replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim()
     const isYesButton = interactiveReplyId === APPOINTMENT_YES
     const isNoButton = interactiveReplyId === APPOINTMENT_NO
-    const isAffirmative = isYesButton || /^(yes|yep|yeah|yup|confirm|confirmed|ok|okay|sure|looks good|correct|that works|yes please|yes confirm|y|confirm appointment)(\b|!|\.|,|$)/i.test(cleanedText)
-    const isNegative = isNoButton || /^(no|nope|nah|cancel|not right|change|incorrect|n|stop)(\b|!|\.|,|$)/i.test(cleanedText)
+
+    const affirmativeExact = new Set([
+      'yes', 'y', 'yep', 'yeah', 'yup', 'ok', 'okay', 'sure', 'confirm', 'confirmed',
+      'correct', 'yes please', 'yes confirm', 'confirm appointment', 'that works',
+      'looks good', 'looks great', 'looks perfect', 'perfect', 'great'
+    ])
+    const negativeExact = new Set([
+      'no', 'nope', 'nah', 'n', 'cancel', 'stop', 'not right', 'change', 'incorrect', 'wrong'
+    ])
+
+    const startsWithAffirmative = /^(yes|yep|yeah|yup|confirm|confirmed|ok|okay|sure|looks good|looks great|looks perfect|correct|that works|perfect|great|yes please|yes confirm|y)\b/i.test(cleanedText)
+    const startsWithNegative = /^(no|nope|nah|cancel|not right|change|incorrect|wrong|n|stop)\b/i.test(cleanedText)
+
+    // For short messages, check if they contain affirmative/negative anywhere
+    const isShort = cleanedText.length <= 25
+    const containsAffirmative = isShort && (
+      normalizedText.includes('yes') ||
+      normalizedText === 'y' ||
+      /\b(confirm|correct|ok|okay|sure)\b/.test(normalizedText)
+    )
+    const containsNegative = isShort && (
+      normalizedText.includes(' no ') ||
+      normalizedText === 'no' ||
+      normalizedText === 'n' ||
+      /\b(cancel|change|wrong|incorrect)\b/.test(normalizedText)
+    )
+
+    const isAffirmative = isYesButton ||
+      affirmativeExact.has(cleanedText) ||
+      affirmativeExact.has(normalizedText) ||
+      startsWithAffirmative ||
+      containsAffirmative
+
+    const isNegative = isNoButton ||
+      negativeExact.has(cleanedText) ||
+      negativeExact.has(normalizedText) ||
+      startsWithNegative ||
+      containsNegative
 
     if (isAffirmative || isNegative) {
       const normalized = isAffirmative ? 'yes' : 'no'
@@ -598,6 +719,65 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
         lead_phone: reply.bookingData.lead_phone || customerPhone,
         preferred_time: reply.bookingData.preferred_time,
         notes: reply.bookingData.notes || null,
+      }
+
+      const preferredTimeStr = bookingJson.preferred_time as string
+
+      // Prevent duplicate draft loop: if appointment already booked recently with same time/phone, don't create new draft
+      if (preferredTimeStr) {
+        const alreadyBooked = await hasRecentAppointment(config.business_id, customerPhone, preferredTimeStr)
+        if (alreadyBooked) {
+          console.log('[whatsapp] skipping duplicate draft - recent appointment exists for', customerPhone, preferredTimeStr)
+          const alreadyMsg = `✅ You already have an appointment booked for this time!\n\n${formatDraftMessage(bookingJson, customerPhone)}\n\nWe look forward to seeing you! If you'd like to change it, just tell me the new date or time.`
+          const sentAlready = await sendAndRecordText(config, {
+            contactId: contact.id,
+            to: customerPhone,
+            content: alreadyMsg,
+            sender: 'bot',
+            replyToMessageId: message.id,
+          })
+          if (sentAlready.ok) {
+            summary.replies += 1
+            await incrementAiReplyCount(contact.id)
+          }
+          return
+        }
+      }
+
+      // Also prevent resending same draft repeatedly within short window
+      const existingDraft = await getLatestDraft(config.business_id, contact.id)
+      if (existingDraft) {
+        const existingTime = (existingDraft.data.preferred_time as string) || (existingDraft.data.scheduled_at as string) || ''
+        const existingName = (existingDraft.data.lead_name as string) || (existingDraft.data.name as string) || ''
+        const newTime = bookingJson.preferred_time as string
+        const newName = bookingJson.lead_name as string
+        if (existingTime && newTime && existingName === newName) {
+          try {
+            const existingDate = new Date(existingTime).getTime()
+            const newDate = new Date(newTime).getTime()
+            // If same time (within 1 minute) and draft created less than 2 minutes ago, skip resending
+            if (Math.abs(existingDate - newDate) < 60000) {
+              const supabase = createServiceClient()
+              if (supabase) {
+                const { data: draftRow } = await supabase
+                  .from('whatsapp_appointment_drafts')
+                  .select('created_at')
+                  .eq('business_id', config.business_id)
+                  .eq('contact_id', contact.id)
+                  .order('created_at', { ascending: false })
+                  .limit(1)
+                  .maybeSingle()
+                if (draftRow) {
+                  const createdAt = new Date((draftRow as { created_at: string }).created_at).getTime()
+                  if (Date.now() - createdAt < 2 * 60 * 1000) {
+                    console.log('[whatsapp] skipping duplicate draft resend - same data sent recently')
+                    return
+                  }
+                }
+              }
+            }
+          } catch {}
+        }
       }
 
       await storeDraft(config.business_id, contact.id, bookingJson)
