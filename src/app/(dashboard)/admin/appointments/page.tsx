@@ -13,6 +13,7 @@ import {
   ArrowRight,
   Trash2,
   Tag,
+  CalendarClock,
 } from 'lucide-react'
 import { addToast } from '@/lib/toast-store'
 import { createClient } from '@/lib/supabase/client'
@@ -60,6 +61,14 @@ const STATUS_OPTIONS = [
   })),
 ]
 
+/** Format an ISO timestamp as a value for <input type="datetime-local">. */
+function toLocalInputValue(iso: string): string {
+  const d = new Date(iso)
+  if (isNaN(d.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
 export default function AppointmentsPage() {
   const confirm = useConfirm()
   const { canEdit } = useModuleAccess('viewings')
@@ -70,6 +79,10 @@ export default function AppointmentsPage() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [rescheduleTarget, setRescheduleTarget] = useState<Appointment | null>(null)
+  const [rescheduleTime, setRescheduleTime] = useState('')
+  const [rescheduleSubmitting, setRescheduleSubmitting] = useState(false)
+  const [rescheduleError, setRescheduleError] = useState('')
 
   const {
     register,
@@ -205,6 +218,70 @@ export default function AppointmentsPage() {
     addToast({ title: 'Appointment deleted', type: 'success', variant: 'compact' })
   }, [canEdit, confirm])
 
+  const openReschedule = useCallback((appointment: Appointment) => {
+    setRescheduleError('')
+    setRescheduleTarget(appointment)
+    setRescheduleTime(toLocalInputValue(appointment.scheduled_at))
+  }, [])
+
+  const submitReschedule = useCallback(async () => {
+    if (!canEdit || !rescheduleTarget || !rescheduleTime) return
+    const newTime = new Date(rescheduleTime)
+    if (isNaN(newTime.getTime())) {
+      setRescheduleError('Please choose a valid date and time.')
+      return
+    }
+    setRescheduleSubmitting(true)
+    setRescheduleError('')
+    try {
+      // Reuses the same API the client portal reschedules through: updates
+      // scheduled_at, resets status to scheduled, and emails the lead.
+      const res = await fetch('/api/appointments/manage', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: rescheduleTarget.id, scheduled_at: newTime.toISOString() }),
+      })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setRescheduleError(body.error || 'Reschedule failed. Please try again.')
+        return
+      }
+
+      const updatedAt = newTime.toISOString()
+      setAppointments((current) =>
+        current.map((item) =>
+          item.id === rescheduleTarget.id ? { ...item, scheduled_at: updatedAt, status: 'scheduled' } : item
+        )
+      )
+      addToast({
+        title: `Appointment with ${rescheduleTarget.lead_name} rescheduled`,
+        type: 'success',
+        variant: 'full',
+      })
+
+      const supabase = createClient()
+      const { data: { user } } = await supabase.auth.getUser()
+      if (user) {
+        const business = await getAccessibleBusiness(supabase, user, 'id')
+        if (business) {
+          await supabase.from('notifications').insert({
+            business_id: business.id,
+            type: 'appointment',
+            title: 'Appointment Rescheduled',
+            description: `Appointment with ${rescheduleTarget.lead_name} rescheduled to ${format(new Date(updatedAt), 'MMM d, h:mm a')}`,
+          })
+        }
+      }
+
+      setRescheduleTarget(null)
+      setRescheduleTime('')
+    } catch {
+      setRescheduleError('Network error. Please try again.')
+    } finally {
+      setRescheduleSubmitting(false)
+    }
+  }, [canEdit, rescheduleTarget, rescheduleTime])
+
   /** One request for the whole selection rather than a loop. */
   const bulkUpdateStatus = useCallback(async (rows: Appointment[], status: string) => {
     if (!canEdit || rows.length === 0) return
@@ -282,8 +359,9 @@ export default function AppointmentsPage() {
         onStatusChange: updateStatus,
         onDelete: deleteAppointment,
         onViewDetails: toggleExpand,
+        onReschedule: openReschedule,
       }),
-    [canEdit, updateStatus, deleteAppointment, toggleExpand]
+    [canEdit, updateStatus, deleteAppointment, toggleExpand, openReschedule]
   )
 
   const renderSubRow = useCallback(
@@ -454,6 +532,74 @@ export default function AppointmentsPage() {
         getRowId={(appointment) => appointment.id}
         emptyMessage="No appointments found."
       />
+
+      <Dialog
+        open={Boolean(rescheduleTarget) && canEdit}
+        onOpenChange={(open) => !rescheduleSubmitting && !open && setRescheduleTarget(null)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <CalendarClock className="size-4 text-muted-foreground" />
+              Reschedule appointment
+            </DialogTitle>
+          </DialogHeader>
+          {rescheduleTarget && (
+            <div className="space-y-4">
+              <div className="rounded-md border bg-muted/40 p-3 text-sm">
+                <p className="font-medium">{rescheduleTarget.lead_name}</p>
+                <div className="mt-0.5 flex items-center gap-2 text-muted-foreground">
+                  <span>{format(new Date(rescheduleTarget.scheduled_at), 'MMM d, yyyy h:mm a')}</span>
+                  <ArrowRight className="size-3" />
+                  <span className="font-medium text-foreground">
+                    {rescheduleTime
+                      ? format(new Date(rescheduleTime), 'MMM d, yyyy h:mm a')
+                      : '—'}
+                  </span>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label>New date &amp; time</Label>
+                <Input
+                  type="datetime-local"
+                  step="3600"
+                  value={rescheduleTime}
+                  onChange={(event) => {
+                    setRescheduleTime(event.target.value)
+                    setRescheduleError('')
+                  }}
+                />
+                {rescheduleError && (
+                  <p className="text-sm text-destructive">{rescheduleError}</p>
+                )}
+              </div>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => setRescheduleTarget(null)}
+                  disabled={rescheduleSubmitting}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  onClick={submitReschedule}
+                  disabled={rescheduleSubmitting || !rescheduleTime}
+                  className="min-w-[140px] gap-2"
+                >
+                  {rescheduleSubmitting ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <CalendarClock className="size-4" />
+                  )}
+                  Reschedule
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={dialogOpen && canEdit}

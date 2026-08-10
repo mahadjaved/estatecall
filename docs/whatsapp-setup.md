@@ -113,9 +113,16 @@ not paused) it:
 - injects your active, AI-visible listings into the system prompt,
 - can call `get_property_info` to run a live filtered listing search,
 - can call `collect_lead_info` to create/enrich the CRM lead,
-- can call `schedule_appointment` to book a viewing,
 - can call `transfer_to_agent`, which **pauses the bot on that conversation** so
   a human can take over from the inbox.
+
+**The bot never books appointments itself.** Any request to book a viewing or
+appointment is an immediate `transfer_to_agent` call (reason
+`appointment_request`): the conversation is assigned to a sales agent (listing
+rule → fixed → round-robin, per Settings → Sales Agents), the bot pauses on
+that thread, and the agent registers the appointment manually in **Viewings**.
+A stray legacy `schedule_appointment` call or `[BOOKING_DATA]` block in the
+reply is converted into the same handoff instead of being honoured.
 
 Replies longer than the WhatsApp 4096-character limit are split automatically on
 paragraph boundaries. Inbound images, audio, video, documents, locations,

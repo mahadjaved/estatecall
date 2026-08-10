@@ -47,7 +47,7 @@ masked preview. If no key is saved, Google falls back to the existing
 4. Relevant **knowledge chunks** are retrieved for the customer's question.
 5. Generation runs against the configured provider.
    - **Google** uses the Gemini tool-calling path, so it can still search
-     listings, capture leads and book appointments via function calls.
+     listings and capture leads via function calls.
    - **OpenAI / Anthropic** use the plain chat path with listings and knowledge
      injected into the system prompt.
    - If a non-Google provider fails, it falls back to the Gemini path rather
@@ -56,10 +56,23 @@ masked preview. If no key is saved, Google falls back to the existing
 
 ### Handoff
 
-The model is taught to emit `[[HANDOFF]]` when it cannot help confidently, when
-the customer asks for a person, or on a complaint / payment / legal issue. On
-handoff the conversation is set to **pending**, the bot is paused for that
-thread, and it appears in the inbox's Pending filter.
+The model is taught to emit `[[HANDOFF]]` (or call `transfer_to_agent`) when it
+cannot help confidently, when the customer asks for a person, on a complaint /
+payment / legal issue — and whenever the customer wants to **book a viewing or
+appointment**. The bot never books appointments itself; what happens next
+depends on the channel:
+
+- **Website widget / `/chat`** — the chat turns into a **self-service booking
+  form** (name, email, phone, preferred date/time on the hour, notes). The
+  visitor fills it in and hits *Book viewing*; the appointment is saved
+  automatically (with the usual 45-minute conflict check, notification and
+  confirmation email). The listing the visitor was discussing is prefilled
+  into the notes. Nothing is assigned to a sales agent — only *non-booking*
+  handoffs (asking for a person, complaints, etc.) are assigned and notified.
+- **WhatsApp** — the conversation is handed to a human sales agent (routed per
+  Settings → Sales Agents), who registers the appointment manually in the
+  dashboard's Viewings. The conversation is set to **pending**, the bot is
+  paused for that thread, and it appears in the inbox's Pending filter.
 
 ---
 

@@ -1,13 +1,14 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
-import { useChat } from '@/hooks/useChat'
+import { useChat, getBrowserTimezone, type BookingFormPayload } from '@/hooks/useChat'
 import { Send, X, Calendar, Loader2, CheckCircle2, Plus, Sparkles } from 'lucide-react'
 
 /**
  * AI Concierge — the chat widget, rendered in the Atelier design language.
  * Quiet, precise chrome: hairline borders, matte surfaces, a single accent.
- * All conversational logic (email gate, booking confirmation) is unchanged.
+ * All conversational logic (email gate, self-service booking form) is
+ * unchanged.
  */
 
 function formatMessage(text: string) {
@@ -133,67 +134,122 @@ function EmailGate({ onEmailSubmit, businessName, chrome }: { onEmailSubmit: (em
 }
 
 /* ------------------------------------------------------------------ */
-/* Booking confirmation card                                           */
+/* Booking form — the visitor books their own viewing                 */
 /* ------------------------------------------------------------------ */
 
-function BookingForm({ data, onConfirm, onCancel, isSubmitting, chrome }: {
-  data: { lead_name: string; lead_email: string; lead_phone: string; preferred_time: string; notes?: string }
-  onConfirm: () => void; onCancel: () => void; isSubmitting: boolean; chrome: ChromeTokens
+function BookingForm({ initialEmail, listingTitle, chrome, isSubmitting, serverError, onSubmit, onClose }: {
+  initialEmail?: string | null
+  listingTitle?: string | null
+  chrome: ChromeTokens
+  isSubmitting: boolean
+  serverError: string
+  onSubmit: (payload: BookingFormPayload) => void
+  onClose: () => void
 }) {
-  const date = new Date(data.preferred_time)
-  const rows: [string, string][] = [
-    ['Name', data.lead_name],
-    ['Email', data.lead_email],
-    ['Phone', data.lead_phone],
-    ['Date', date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })],
-    ['Time', date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })],
-  ]
-  if (data.notes) rows.push(['Notes', data.notes])
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState(initialEmail || '')
+  const [phone, setPhone] = useState('')
+  const [date, setDate] = useState('')
+  const [time, setTime] = useState('')
+  const [notes, setNotes] = useState(listingTitle ? `Interested in: ${listingTitle}` : '')
+  const [localError, setLocalError] = useState('')
+  const today = new Date().toISOString().split('T')[0]
+
+  const labelStyle: React.CSSProperties = {
+    fontSize: '9.5px', letterSpacing: '0.14em', textTransform: 'uppercase', color: chrome.faint, display: 'block',
+  }
+  const inputStyle: React.CSSProperties = {
+    width: '100%', boxSizing: 'border-box', fontSize: '12px', padding: '8px 10px', marginTop: '4px',
+    background: 'transparent', color: chrome.text, border: `1px solid ${chrome.hairline}`,
+    borderRadius: '2px', outline: 'none',
+  }
+
+  function submit() {
+    if (!name.trim()) { setLocalError('Please enter your full name'); return }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setLocalError('Please enter a valid email address'); return }
+    if (phone.replace(/\D/g, '').length < 7) { setLocalError('Please enter a valid phone number'); return }
+    if (!date) { setLocalError('Please choose a date for the viewing'); return }
+    if (!time) { setLocalError('Please choose a time for the viewing'); return }
+    if (time.split(':')[1] !== '00') { setLocalError('Viewings are booked on the hour — please pick e.g. 3:00 PM'); return }
+    const when = new Date(`${date}T${time}`)
+    if (isNaN(when.getTime())) { setLocalError('Please choose a valid date and time'); return }
+    if (when.getTime() < Date.now() - 60 * 1000) { setLocalError('Please choose a future date and time'); return }
+    setLocalError('')
+    onSubmit({
+      lead_name: name.trim(),
+      lead_email: email.trim(),
+      lead_phone: phone.trim(),
+      preferred_time: when.toISOString(),
+      notes: notes.trim() || undefined,
+      timezone: getBrowserTimezone(),
+    })
+  }
 
   return (
-    <div style={{ padding: '16px', maxWidth: '92%', borderRadius: '2px', background: chrome.panelBg, border: `1px solid ${chrome.hairline}`, boxShadow: '0 8px 30px -18px rgba(28,27,25,0.25)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', paddingBottom: '10px', borderBottom: `1px solid ${chrome.hairline}` }}>
+    <div style={{ padding: '14px', borderRadius: '2px', background: chrome.panelBg, border: `1px solid ${chrome.hairline}`, boxShadow: '0 8px 30px -18px rgba(28,27,25,0.25)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', paddingBottom: '10px', borderBottom: `1px solid ${chrome.hairline}` }}>
         <Calendar size={13} strokeWidth={1.5} color={chrome.accent} />
-        <span style={{ fontSize: '11px', fontWeight: 500, letterSpacing: '0.18em', textTransform: 'uppercase', color: chrome.accent }}>
-          Confirm your viewing
+        <span style={{ flex: 1, fontSize: '11px', fontWeight: 500, letterSpacing: '0.18em', textTransform: 'uppercase', color: chrome.accent }}>
+          Book your viewing
         </span>
-      </div>
-      <div style={{ marginBottom: '14px' }}>
-        {rows.map(([label, value]) => (
-          <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', padding: '4px 0', fontSize: '11.5px' }}>
-            <span style={{ color: chrome.faint, textTransform: 'uppercase', letterSpacing: '0.1em', fontSize: '9.5px' }}>{label}</span>
-            <span style={{ fontWeight: 500, color: chrome.text, textAlign: 'right', maxWidth: '62%', wordBreak: 'break-word' }}>{value}</span>
-          </div>
-        ))}
-      </div>
-      <div style={{ display: 'flex', gap: '8px' }}>
         <button
-          onClick={onConfirm}
+          onClick={onClose}
           disabled={isSubmitting}
-          style={{
-            flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
-            padding: '10px 0', borderRadius: '2px', fontSize: '10.5px', fontWeight: 500,
-            letterSpacing: '0.16em', textTransform: 'uppercase',
-            color: chrome.dark ? '#121110' : '#FAFAF8', background: chrome.dark ? '#F2EFE9' : '#1C1B19',
-            border: 'none', cursor: isSubmitting ? 'not-allowed' : 'pointer', opacity: isSubmitting ? 0.5 : 1,
-          }}
+          aria-label="Close booking form"
+          style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '2px', color: chrome.faint }}
         >
-          {isSubmitting ? <Loader2 size={13} style={{ animation: 'spin 1s linear infinite' }} /> : <CheckCircle2 size={13} strokeWidth={1.5} />}
-          Book viewing
-        </button>
-        <button
-          onClick={onCancel}
-          disabled={isSubmitting}
-          style={{
-            padding: '10px 14px', borderRadius: '2px', fontSize: '10.5px', fontWeight: 500,
-            letterSpacing: '0.16em', textTransform: 'uppercase',
-            color: chrome.muted, background: 'transparent', border: `1px solid ${chrome.hairline}`,
-            cursor: isSubmitting ? 'not-allowed' : 'pointer', opacity: isSubmitting ? 0.5 : 1,
-          }}
-        >
-          Cancel
+          <X size={13} strokeWidth={1.5} />
         </button>
       </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+        <div style={{ gridColumn: '1 / -1' }}>
+          <label style={labelStyle}>Full name</label>
+          <input style={inputStyle} value={name} onChange={(e) => setName(e.target.value)} placeholder="John Smith" disabled={isSubmitting} aria-label="Full name" />
+        </div>
+        <div style={{ gridColumn: '1 / -1' }}>
+          <label style={labelStyle}>Email</label>
+          <input style={inputStyle} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="john@email.com" disabled={isSubmitting} aria-label="Email" />
+        </div>
+        <div style={{ gridColumn: '1 / -1' }}>
+          <label style={labelStyle}>Phone</label>
+          <input style={inputStyle} type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+1 555 123 4567" disabled={isSubmitting} aria-label="Phone" />
+        </div>
+        <div>
+          <label style={labelStyle}>Date</label>
+          <input style={inputStyle} type="date" min={today} value={date} onChange={(e) => setDate(e.target.value)} disabled={isSubmitting} aria-label="Date" />
+        </div>
+        <div>
+          <label style={labelStyle}>Time (on the hour)</label>
+          <input style={inputStyle} type="time" step="3600" value={time} onChange={(e) => setTime(e.target.value)} disabled={isSubmitting} aria-label="Time" />
+        </div>
+        <div style={{ gridColumn: '1 / -1' }}>
+          <label style={labelStyle}>Notes (optional)</label>
+          <textarea
+            style={{ ...inputStyle, minHeight: '52px', resize: 'vertical' }}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Which property, questions…"
+            disabled={isSubmitting}
+            aria-label="Notes"
+          />
+        </div>
+      </div>
+      {(localError || serverError) && (
+        <p style={{ fontSize: '11px', color: '#B0655F', margin: '8px 0 0 0' }}>{localError || serverError}</p>
+      )}
+      <button
+        onClick={submit}
+        disabled={isSubmitting}
+        style={{
+          width: '100%', marginTop: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
+          padding: '11px 0', borderRadius: '2px', fontSize: '10.5px', fontWeight: 500, letterSpacing: '0.16em', textTransform: 'uppercase',
+          color: chrome.dark ? '#121110' : '#FAFAF8', background: chrome.dark ? '#F2EFE9' : '#1C1B19',
+          border: 'none', cursor: isSubmitting ? 'not-allowed' : 'pointer', opacity: isSubmitting ? 0.5 : 1,
+        }}
+      >
+        {isSubmitting ? <Loader2 size={13} style={{ animation: 'spin 1s linear infinite' }} /> : <CheckCircle2 size={13} strokeWidth={1.5} />}
+        {isSubmitting ? 'Booking…' : 'Book viewing'}
+      </button>
     </div>
   )
 }
@@ -235,7 +291,7 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
   const [open, setOpen] = useState(fullPage || defaultOpen)
   const [visitorEmail, setVisitorEmail] = useState<string | null>(() => getStoredEmail(businessSlug))
   const [showEmailGate, setShowEmailGate] = useState(false)
-  const { messages, isLoading, error, sendMessage, bookingData, clearBookingData, clearMessages } = useChat(
+  const { messages, isLoading, error, sendMessage, bookingForm, clearBookingForm, clearMessages } = useChat(
     businessName,
     businessSlug,
     visitorEmail || undefined,
@@ -248,7 +304,7 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const chrome = getChrome(isPulse, primaryColor, cardBg, textColor)
 
-  useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages, bookingData, bookingError, bookingSuccess])
+  useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages, bookingForm, bookingError, bookingSuccess])
   useEffect(() => { setBookingError('') }, [messages])
 
   useEffect(() => {
@@ -279,21 +335,20 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
     setInput('')
   }
 
-  async function handleBookingConfirm() {
-    if (!bookingData) return
+  async function handleBookingSubmit(payload: BookingFormPayload) {
     setBookingSubmitting(true)
     setBookingError('')
     try {
       const res = await fetch('/api/book-appointment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...bookingData, business_slug: businessSlug, businessSlug }),
+        body: JSON.stringify({ ...payload, business_slug: businessSlug, businessSlug }),
       })
       const body = await res.json()
       if (res.ok) {
         setBookingSuccess(true)
-        clearBookingData()
-        setTimeout(() => setBookingSuccess(false), 3500)
+        clearBookingForm()
+        setTimeout(() => setBookingSuccess(false), 4000)
       } else {
         setBookingError(body.error || 'Booking failed. Please try again.')
       }
@@ -420,27 +475,12 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
                   </div>
                 ))}
 
-                {bookingData && (
-                  <div style={{ display: 'flex', gap: '10px' }}>
-                    <div style={{ width: '26px', height: '26px', borderRadius: '2px', background: chrome.headerBg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      <Sparkles size={11} strokeWidth={1.25} color="#C2A878" />
-                    </div>
-                    <BookingForm data={bookingData} onConfirm={handleBookingConfirm} onCancel={() => clearBookingData()} isSubmitting={bookingSubmitting} chrome={chrome} />
-                  </div>
-                )}
-
                 {bookingSuccess && (
                   <div style={{ borderRadius: '2px', padding: '12px 14px', maxWidth: '82%', background: chrome.panelBg, border: `1px solid ${chrome.accent}55` }}>
                     <p style={{ fontSize: '12.5px', color: chrome.text, margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <CheckCircle2 size={14} strokeWidth={1.5} color={chrome.accent} />
-                      Your viewing is arranged. A confirmation has been sent to your email.
+                      Your viewing is booked. A confirmation has been sent to your email.
                     </p>
-                  </div>
-                )}
-
-                {bookingError && (
-                  <div style={{ borderRadius: '2px', padding: '12px 14px', maxWidth: '82%', background: chrome.panelBg, border: '1px solid #C98B8B' }}>
-                    <p style={{ fontSize: '12.5px', color: '#B0655F', margin: 0 }}>{bookingError}</p>
                   </div>
                 )}
 
@@ -466,30 +506,42 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
               </div>
 
               <div style={{ padding: '14px', borderTop: `1px solid ${chrome.hairline}`, background: chrome.panelBg }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <input
-                    style={{ flex: 1, fontSize: '12.5px', padding: '10px 2px', background: 'transparent', borderBottom: `1px solid ${chrome.hairline}`, outline: 'none', color: chrome.text }}
-                    placeholder="Write a message…"
-                    aria-label="Write a message"
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-                    disabled={isLoading}
+                {bookingForm ? (
+                  <BookingForm
+                    initialEmail={visitorEmail}
+                    listingTitle={bookingForm.listingTitle}
+                    chrome={chrome}
+                    isSubmitting={bookingSubmitting}
+                    serverError={bookingError}
+                    onSubmit={handleBookingSubmit}
+                    onClose={() => clearBookingForm()}
                   />
-                  <button
-                    onClick={handleSend}
-                    disabled={isLoading || !input.trim()}
-                    aria-label="Send message"
-                    style={{
-                      width: '38px', height: '38px', borderRadius: '2px',
-                      border: `1px solid ${chrome.hairline}`, background: input.trim() && !isLoading ? (chrome.dark ? '#F2EFE9' : '#1C1B19') : 'transparent',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
-                      opacity: isLoading || !input.trim() ? 0.4 : 1, flexShrink: 0, transition: 'background .3s ease, opacity .3s ease',
-                    }}
-                  >
-                    <Send size={14} strokeWidth={1.5} color={input.trim() && !isLoading ? (chrome.dark ? '#121110' : '#FAFAF8') : chrome.muted} />
-                  </button>
-                </div>
+                ) : (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <input
+                      style={{ flex: 1, fontSize: '12.5px', padding: '10px 2px', background: 'transparent', borderBottom: `1px solid ${chrome.hairline}`, outline: 'none', color: chrome.text }}
+                      placeholder="Write a message…"
+                      aria-label="Write a message"
+                      value={input}
+                      onChange={(e) => setInput(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && handleSend()}
+                      disabled={isLoading}
+                    />
+                    <button
+                      onClick={handleSend}
+                      disabled={isLoading || !input.trim()}
+                      aria-label="Send message"
+                      style={{
+                        width: '38px', height: '38px', borderRadius: '2px',
+                        border: `1px solid ${chrome.hairline}`, background: input.trim() && !isLoading ? (chrome.dark ? '#F2EFE9' : '#1C1B19') : 'transparent',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
+                        opacity: isLoading || !input.trim() ? 0.4 : 1, flexShrink: 0, transition: 'background .3s ease, opacity .3s ease',
+                      }}
+                    >
+                      <Send size={14} strokeWidth={1.5} color={input.trim() && !isLoading ? (chrome.dark ? '#121110' : '#FAFAF8') : chrome.muted} />
+                    </button>
+                  </div>
+                )}
                 <p style={{ margin: '10px 0 0 0', fontSize: '9.5px', letterSpacing: '0.14em', textTransform: 'uppercase', color: chrome.faint, textAlign: 'center' }}>
                   Powered by AI concierge
                 </p>

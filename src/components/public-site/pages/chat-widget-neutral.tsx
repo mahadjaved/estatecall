@@ -14,12 +14,12 @@
  * gradient header, no coloured status line. Customisation belongs in the
  * widget settings page, not baked in here.
  *
- * All conversational logic (email gate, booking confirmation, message send)
- * is identical to the themed widget; only the chrome differs.
+ * All conversational logic (email gate, self-service booking form, message
+ * send) is identical to the themed widget; only the chrome differs.
  */
 
 import { useState, useEffect, useRef } from 'react'
-import { useChat } from '@/hooks/useChat'
+import { useChat, getBrowserTimezone, type BookingFormPayload } from '@/hooks/useChat'
 import {
   ArrowUp,
   Calendar,
@@ -38,8 +38,10 @@ import {
 } from '@/lib/widget/settings'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
+import { Textarea } from '@/components/ui/textarea'
 
 /** Strips the markdown the model sometimes emits; plain text renders better. */
 function formatMessage(text: string) {
@@ -137,71 +139,121 @@ function EmailGate({
 }
 
 /* ------------------------------------------------------------------ */
-/* Booking confirmation                                                */
+/* Booking form — the visitor books their own viewing                 */
 /* ------------------------------------------------------------------ */
 
 function BookingForm({
-  data,
-  onConfirm,
-  onCancel,
+  initialEmail,
+  listingTitle,
   isSubmitting,
+  serverError,
+  accentStyle,
+  onSubmit,
+  onClose,
 }: {
-  data: {
-    lead_name: string
-    lead_email: string
-    lead_phone: string
-    preferred_time: string
-    notes?: string
-  }
-  onConfirm: () => void
-  onCancel: () => void
+  initialEmail?: string | null
+  listingTitle?: string | null
   isSubmitting: boolean
+  serverError: string
+  accentStyle?: React.CSSProperties
+  onSubmit: (payload: BookingFormPayload) => void
+  onClose: () => void
 }) {
-  const date = new Date(data.preferred_time)
-  const rows: [string, string][] = [
-    ['Name', data.lead_name],
-    ['Email', data.lead_email],
-    ['Phone', data.lead_phone],
-    [
-      'Date',
-      date.toLocaleDateString('en-US', {
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }),
-    ],
-    ['Time', date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })],
-  ]
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState(initialEmail || '')
+  const [phone, setPhone] = useState('')
+  const [date, setDate] = useState('')
+  const [time, setTime] = useState('')
+  const [notes, setNotes] = useState(listingTitle ? `Interested in: ${listingTitle}` : '')
+  const [localError, setLocalError] = useState('')
+  const today = new Date().toISOString().split('T')[0]
+
+  function submit() {
+    if (!name.trim()) { setLocalError('Please enter your full name'); return }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setLocalError('Please enter a valid email address'); return }
+    if (phone.replace(/\D/g, '').length < 7) { setLocalError('Please enter a valid phone number'); return }
+    if (!date) { setLocalError('Please choose a date for the viewing'); return }
+    if (!time) { setLocalError('Please choose a time for the viewing'); return }
+    if (time.split(':')[1] !== '00') { setLocalError('Viewings are booked on the hour — please pick e.g. 3:00 PM'); return }
+    const when = new Date(`${date}T${time}`)
+    if (isNaN(when.getTime())) { setLocalError('Please choose a valid date and time'); return }
+    if (when.getTime() < Date.now() - 60 * 1000) { setLocalError('Please choose a future date and time'); return }
+    setLocalError('')
+    onSubmit({
+      lead_name: name.trim(),
+      lead_email: email.trim(),
+      lead_phone: phone.trim(),
+      preferred_time: when.toISOString(),
+      notes: notes.trim() || undefined,
+      timezone: getBrowserTimezone(),
+    })
+  }
 
   return (
     <div className="rounded-lg border p-3">
       <div className="flex items-center gap-2">
         <Calendar className="size-4 text-muted-foreground" />
-        <span className="text-sm font-medium">Confirm your booking</span>
-      </div>
-      <Separator className="my-3" />
-      <dl className="space-y-1.5">
-        {rows.map(([label, value]) => (
-          <div key={label} className="flex justify-between gap-3 text-sm">
-            <dt className="text-muted-foreground">{label}</dt>
-            <dd className="truncate">{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <div className="mt-3 flex gap-2">
-        <Button size="sm" onClick={onConfirm} disabled={isSubmitting} className="flex-1 gap-1.5">
-          {isSubmitting ? (
-            <Loader2 className="size-3.5 animate-spin" />
-          ) : (
-            <CheckCircle2 className="size-3.5" />
-          )}
-          Confirm
-        </Button>
-        <Button size="sm" variant="outline" onClick={onCancel} disabled={isSubmitting}>
-          Cancel
+        <span className="flex-1 text-sm font-medium">Book your viewing</span>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-7"
+          onClick={onClose}
+          disabled={isSubmitting}
+          aria-label="Close booking form"
+        >
+          <X className="size-4" />
         </Button>
       </div>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <div className="col-span-2 space-y-1">
+          <Label className="text-xs text-muted-foreground">Full name</Label>
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="John Smith" disabled={isSubmitting} aria-label="Full name" />
+        </div>
+        <div className="col-span-2 space-y-1">
+          <Label className="text-xs text-muted-foreground">Email</Label>
+          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="john@email.com" disabled={isSubmitting} aria-label="Email" />
+        </div>
+        <div className="col-span-2 space-y-1">
+          <Label className="text-xs text-muted-foreground">Phone</Label>
+          <Input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+1 555 123 4567" disabled={isSubmitting} aria-label="Phone" />
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs text-muted-foreground">Date</Label>
+          <Input type="date" min={today} value={date} onChange={(e) => setDate(e.target.value)} disabled={isSubmitting} aria-label="Date" />
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs text-muted-foreground">Time (on the hour)</Label>
+          <Input type="time" step="3600" value={time} onChange={(e) => setTime(e.target.value)} disabled={isSubmitting} aria-label="Time" />
+        </div>
+        <div className="col-span-2 space-y-1">
+          <Label className="text-xs text-muted-foreground">Notes (optional)</Label>
+          <Textarea
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Which property, questions…"
+            disabled={isSubmitting}
+            aria-label="Notes"
+            className="min-h-[60px] resize-y text-sm"
+          />
+        </div>
+      </div>
+      {(localError || serverError) && (
+        <p className="mt-2 text-sm text-destructive">{localError || serverError}</p>
+      )}
+      <Button
+        className="mt-3 w-full gap-1.5"
+        onClick={submit}
+        disabled={isSubmitting}
+        style={accentStyle}
+      >
+        {isSubmitting ? (
+          <Loader2 className="size-4 animate-spin" />
+        ) : (
+          <CheckCircle2 className="size-4" />
+        )}
+        {isSubmitting ? 'Booking…' : 'Book viewing'}
+      </Button>
     </div>
   )
 }
@@ -237,7 +289,7 @@ export default function ChatWidgetNeutral({
     getStoredEmail(businessSlug)
   )
   const [showEmailGate, setShowEmailGate] = useState(false)
-  const { messages, isLoading, error, sendMessage, bookingData, clearBookingData, clearMessages } =
+  const { messages, isLoading, error, sendMessage, bookingForm, clearBookingForm, clearMessages } =
     useChat(businessName, businessSlug, visitorEmail || undefined, {
       channel: fullPage ? 'widget' : 'website',
       agentId,
@@ -251,7 +303,7 @@ export default function ChatWidgetNeutral({
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, bookingData, bookingError, bookingSuccess])
+  }, [messages, bookingForm, bookingError, bookingSuccess])
 
   useEffect(() => setBookingError(''), [messages])
 
@@ -283,21 +335,20 @@ export default function ChatWidgetNeutral({
     setInput('')
   }
 
-  async function handleBookingConfirm() {
-    if (!bookingData) return
+  async function handleBookingSubmit(payload: BookingFormPayload) {
     setBookingSubmitting(true)
     setBookingError('')
     try {
       const res = await fetch('/api/book-appointment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...bookingData, business_slug: businessSlug, businessSlug }),
+        body: JSON.stringify({ ...payload, business_slug: businessSlug, businessSlug }),
       })
       const body = await res.json()
       if (res.ok) {
         setBookingSuccess(true)
-        clearBookingData()
-        setTimeout(() => setBookingSuccess(false), 3500)
+        clearBookingForm()
+        setTimeout(() => setBookingSuccess(false), 4000)
       } else {
         setBookingError(body.error || 'Booking failed. Please try again.')
       }
@@ -407,58 +458,61 @@ export default function ChatWidgetNeutral({
                 </div>
               )}
 
-              {bookingData && (
-                <BookingForm
-                  data={bookingData}
-                  onConfirm={handleBookingConfirm}
-                  onCancel={clearBookingData}
-                  isSubmitting={bookingSubmitting}
-                />
-              )}
-
               {bookingSuccess && (
                 <p className="flex items-center gap-2 text-sm text-muted-foreground">
                   <CheckCircle2 className="size-4 text-[hsl(var(--success))]" />
-                  Your viewing is confirmed. Check your email for details.
+                  Your viewing is booked. Check your email for details.
                 </p>
               )}
 
-              {(bookingError || error) && (
-                <p className="text-sm text-destructive">{bookingError || error}</p>
+              {error && (
+                <p className="text-sm text-destructive">{error}</p>
               )}
 
               <div ref={messagesEndRef} />
             </div>
           </ScrollArea>
 
-          {/* Composer */}
+          {/* Composer — replaced by the self-service booking form while open */}
           <div className="p-3">
-            <div className={cn('flex items-center gap-2 border p-1.5', composerRadius)}>
-              <Input
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault()
-                    handleSend()
-                  }
-                }}
-                placeholder="Type a message…"
-                aria-label="Message"
-                disabled={isLoading}
-                className="h-8 border-0 bg-transparent px-2 shadow-none focus-visible:ring-0"
+            {bookingForm ? (
+              <BookingForm
+                initialEmail={visitorEmail}
+                listingTitle={bookingForm.listingTitle}
+                isSubmitting={bookingSubmitting}
+                serverError={bookingError}
+                accentStyle={{ background: accent, color: onAccent }}
+                onSubmit={handleBookingSubmit}
+                onClose={() => clearBookingForm()}
               />
-              <Button
-                size="icon"
-                onClick={handleSend}
-                disabled={!input.trim() || isLoading}
-                aria-label="Send message"
-                className={cn('size-8 shrink-0', sharp ? 'rounded-none' : 'rounded-full')}
-                style={{ background: accent, color: onAccent }}
-              >
-                <ArrowUp className="size-4" />
-              </Button>
-            </div>
+            ) : (
+              <div className={cn('flex items-center gap-2 border p-1.5', composerRadius)}>
+                <Input
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault()
+                      handleSend()
+                    }
+                  }}
+                  placeholder="Type a message…"
+                  aria-label="Message"
+                  disabled={isLoading}
+                  className="h-8 border-0 bg-transparent px-2 shadow-none focus-visible:ring-0"
+                />
+                <Button
+                  size="icon"
+                  onClick={handleSend}
+                  disabled={!input.trim() || isLoading}
+                  aria-label="Send message"
+                  className={cn('size-8 shrink-0', sharp ? 'rounded-none' : 'rounded-full')}
+                  style={{ background: accent, color: onAccent }}
+                >
+                  <ArrowUp className="size-4" />
+                </Button>
+              </div>
+            )}
           </div>
         </>
       )}

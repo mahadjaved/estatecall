@@ -8,7 +8,7 @@
  */
 
 import type { ColumnDef } from '@tanstack/react-table'
-import { ChevronRight, MoreHorizontal } from 'lucide-react'
+import { CalendarClock, ChevronRight, MoreHorizontal } from 'lucide-react'
 import { format } from 'date-fns'
 
 import { cn } from '@/lib/utils'
@@ -63,6 +63,7 @@ export interface ColumnActions {
   onStatusChange: (appointment: Appointment, status: string) => void
   onDelete: (appointment: Appointment) => void
   onViewDetails: (appointment: Appointment) => void
+  onReschedule: (appointment: Appointment) => void
 }
 
 export function createColumns({
@@ -70,6 +71,7 @@ export function createColumns({
   onStatusChange,
   onDelete,
   onViewDetails,
+  onReschedule,
 }: ColumnActions): ColumnDef<Appointment>[] {
   return [
     selectColumn<Appointment>((appointment) => appointment.lead_name),
@@ -145,6 +147,21 @@ export function createColumns({
               />
             </Button>
 
+            {canEdit && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-8"
+                aria-label={`Reschedule appointment with ${appointment.lead_name}`}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onReschedule(appointment)
+                }}
+              >
+                <CalendarClock className="size-4" />
+              </Button>
+            )}
+
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="icon" className="size-8">
@@ -178,6 +195,10 @@ export function createColumns({
                 {canEdit && (
                   <>
                     <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={() => onReschedule(appointment)}>
+                      <CalendarClock className="size-4" />
+                      Reschedule…
+                    </DropdownMenuItem>
                     <DropdownMenuSub>
                       <DropdownMenuSubTrigger>Set status</DropdownMenuSubTrigger>
                       <DropdownMenuSubContent>

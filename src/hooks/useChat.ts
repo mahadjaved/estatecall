@@ -7,13 +7,20 @@ export interface ChatMessage {
   parts: string
 }
 
-export interface BookingData {
+/** Server-provided signal that the widget should show the self-service booking form. */
+export interface BookingFormInfo {
+  /** The property the customer was discussing, when resolvable. */
+  listingTitle?: string | null
+}
+
+/** Payload the widget's booking form submits to /api/book-appointment. */
+export interface BookingFormPayload {
   lead_name: string
   lead_email: string
   lead_phone: string
   preferred_time: string
-  timezone?: string
   notes?: string
+  timezone?: string
 }
 
 interface PersistedChat {
@@ -25,7 +32,7 @@ interface ChatState {
   messages: ChatMessage[]
   isLoading: boolean
   error: string | null
-  bookingData: BookingData | null
+  bookingForm: BookingFormInfo | null
 }
 
 const EXPIRY_MS = 24 * 60 * 60 * 1000
@@ -58,62 +65,7 @@ function saveMessages(slug: string, messages: ChatMessage[]) {
   } catch { /* storage full or unavailable */ }
 }
 
-function parseBookingData(text: string): { cleanText: string; bookingData: BookingData | null } {
-  const bookingRegex = /\[BOOKING_DATA\]\s*(\{[\s\S]*?\})\s*\[\/BOOKING_DATA\]/
-  const match = text.match(bookingRegex)
-
-  if (match) {
-    try {
-      const raw = JSON.parse(match[1]) as Record<string, unknown>
-      const lead_name = typeof raw.lead_name === 'string' ? raw.lead_name : typeof raw.name === 'string' ? raw.name : typeof raw.fullName === 'string' ? raw.fullName : 'Guest'
-      let lead_email = typeof raw.lead_email === 'string' ? raw.lead_email : typeof raw.email === 'string' ? raw.email : ''
-      if (lead_email && (
-        lead_email.toLowerCase() === 'optional@email.com' ||
-        lead_email.toLowerCase() === 'n/a' ||
-        lead_email.toLowerCase() === 'none' ||
-        lead_email.toLowerCase() === 'null' ||
-        !lead_email.includes('@')
-      )) {
-        lead_email = ''
-      }
-      let lead_phone = typeof raw.lead_phone === 'string' ? raw.lead_phone : typeof raw.phone === 'string' ? raw.phone : typeof raw.phone_number === 'string' ? raw.phone_number : ''
-      if (lead_phone && (
-        lead_phone.toLowerCase() === 'customer_phone_captured' ||
-        lead_phone.toLowerCase() === 'n/a' ||
-        lead_phone.toLowerCase() === 'none' ||
-        lead_phone.toLowerCase() === 'null'
-      )) {
-        lead_phone = ''
-      }
-      let preferred_time = typeof raw.preferred_time === 'string' ? raw.preferred_time : typeof raw.scheduled_at === 'string' ? raw.scheduled_at : typeof raw.time === 'string' ? raw.time : typeof raw.datetime === 'string' ? raw.datetime : ''
-
-      if (!preferred_time && typeof raw.date === 'string' && typeof raw.time === 'string') {
-        try {
-          preferred_time = new Date(`${raw.date} ${raw.time}`).toISOString()
-        } catch {}
-      }
-
-      const cleanText = text.replace(bookingRegex, '').trim()
-      if (!lead_name || !preferred_time) {
-        return { cleanText, bookingData: null }
-      }
-
-      const data: BookingData = {
-        lead_name,
-        lead_email,
-        lead_phone,
-        preferred_time,
-        notes: typeof raw.notes === 'string' ? raw.notes : typeof raw.description === 'string' ? raw.description : undefined,
-      }
-      return { cleanText, bookingData: data }
-    } catch {
-      return { cleanText: text, bookingData: null }
-    }
-  }
-  return { cleanText: text, bookingData: null }
-}
-
-function getTimezone(): string | undefined {
+export function getBrowserTimezone(): string | undefined {
   if (typeof window === 'undefined') return undefined
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -159,7 +111,7 @@ export function useChat(businessName?: string, businessSlug?: string, visitorEma
       messages: saved,
       isLoading: false,
       error: null,
-      bookingData: null,
+      bookingForm: null,
     }
   })
   const messagesRef = useRef<ChatMessage[]>(state.messages)
@@ -190,7 +142,7 @@ export function useChat(businessName?: string, businessSlug?: string, visitorEma
       messages: [...prev.messages, userMsg],
       isLoading: true,
       error: null,
-      bookingData: null,
+      bookingForm: null,
     }))
 
     try {
@@ -202,7 +154,7 @@ export function useChat(businessName?: string, businessSlug?: string, visitorEma
           businessName,
           businessSlug,
           visitorEmail,
-          timezone: getTimezone(),
+          timezone: getBrowserTimezone(),
           channel: options?.channel || 'website',
           suggestedAgentId: options?.agentId || null,
           contextListingId: options?.contextListingId || null,
@@ -215,17 +167,17 @@ export function useChat(businessName?: string, businessSlug?: string, visitorEma
       }
 
       const data = await res.json()
-      const rawReply = data.text || 'I could not process that request.'
-      const { cleanText, bookingData: rawBookingData } = parseBookingData(rawReply)
-      const bookingData = rawBookingData ? { ...rawBookingData, timezone: getTimezone() } : null
-      const modelMsg: ChatMessage = { role: 'model', parts: cleanText }
+      const modelMsg: ChatMessage = {
+        role: 'model',
+        parts: data.text || 'I could not process that request.',
+      }
 
       messagesRef.current = [...messagesRef.current, modelMsg]
       setState((prev: ChatState) => ({
         ...prev,
         messages: [...prev.messages, modelMsg],
         isLoading: false,
-        bookingData,
+        bookingForm: data.bookingForm ?? null,
       }))
     } catch (err) {
       setState((prev: ChatState) => ({
@@ -236,8 +188,8 @@ export function useChat(businessName?: string, businessSlug?: string, visitorEma
     }
   }, [businessName, businessSlug, visitorEmail, options?.channel, options?.agentId, options?.contextListingId])
 
-  const clearBookingData = useCallback(() => {
-    setState((prev: ChatState) => ({ ...prev, bookingData: null }))
+  const clearBookingForm = useCallback(() => {
+    setState((prev: ChatState) => ({ ...prev, bookingForm: null }))
   }, [])
 
   const clearMessages = useCallback(() => {
@@ -245,13 +197,13 @@ export function useChat(businessName?: string, businessSlug?: string, visitorEma
     if (businessSlug && typeof window !== 'undefined') {
       localStorage.removeItem(getStorageKey(businessSlug))
     }
-    setState({ messages: [], isLoading: false, error: null, bookingData: null })
+    setState({ messages: [], isLoading: false, error: null, bookingForm: null })
   }, [businessSlug])
 
   return {
     ...state,
     sendMessage,
     clearMessages,
-    clearBookingData,
+    clearBookingForm,
   }
 }

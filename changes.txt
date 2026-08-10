@@ -1,3 +1,83 @@
+[2026-08-04] Widget - Self-Service Booking Form
+--------------------------------------------------------------------------
+Files Modified:
+  - src/hooks/useChat.ts
+  - src/app/api/chat/route.ts
+  - src/ai/tools.ts
+  - src/components/public-site/pages/chat-widget.tsx
+  - src/components/public-site/pages/chat-widget-neutral.tsx
+  - src/app/home-widget.tsx
+
+Changes:
+  a) Website widget / /chat flow upgraded: when the visitor shows booking
+     intent, the AI calls transfer_to_agent (reason appointment_request) and
+     the server replies with a `bookingForm` signal instead of creating any
+     appointment or notifying a sales agent. The widget then swaps the
+     composer for a self-service booking form.
+  b) The form collects full name, email (prefilled from the email gate),
+     phone, preferred date, time (top of hour enforced), and notes (prefilled
+     with the listing being discussed when resolvable). On "Book viewing" it
+     POSTs /api/book-appointment, which conflict-checks the 45-minute window,
+     saves the appointment, fires the dashboard notification, and emails the
+     lead. Success shows a confirmation bubble; errors show inline.
+  c) The lead row still gets a timestamped "Opened the booking form" note so
+     the team can follow up if the visitor abandons the form.
+  d) WhatsApp flow unchanged: booking intents still hand off to a sales
+     agent, who registers the appointment manually in Viewings.
+  e) useChat no longer parses [BOOKING_DATA] blocks; it exposes
+     bookingForm / clearBookingForm and a getBrowserTimezone helper. All old
+     confirmation-card code was removed from the three widget variants.
+
+
+[2026-08-04] AI Bot - No More Automatic Appointment Booking
+--------------------------------------------------------------------------
+Files Modified:
+  - src/ai/tools.ts
+  - src/app/api/chat/route.ts
+  - src/lib/whatsapp/agent.ts
+  - src/lib/whatsapp/inbound.ts
+
+Changes:
+  a) The AI assistant (website widget, /chat concierge, and WhatsApp bot) no
+     longer books appointments automatically. Any booking/viewing intent is
+     now an immediate transfer_to_agent call:
+     - Website widget / /chat: the chat route records the request on the CRM
+       lead (notes + last message), assigns it to an eligible sales agent when
+       one is configured, and fires a dashboard notification ("Viewing request
+       — needs a sales agent"). The widget never shows a booking confirmation
+       card anymore.
+     - WhatsApp: the bot calls transfer_to_agent with reason
+       "appointment_request"; the conversation is routed to a sales agent
+       (listing rule → fixed → round-robin), the bot pauses, and the thread
+       appears in the inbox's Pending filter. The agent registers the viewing
+       manually in the Viewings page.
+  b) Removed the entire WhatsApp draft flow: no more "Appointment Drafted"
+     summary, no YES/NO confirmation buttons, no whatsapp_appointment_drafts
+     inserts, and no automatic appointment creation on confirm.
+  c) Safety nets: a stray legacy schedule_appointment tool call or
+     [BOOKING_DATA] block in a reply is stripped and converted into a human
+     handoff instead of being honoured (chat route + WhatsApp agent).
+  d) System prompts rewritten: the "BOOKING FLOW - ONE BY ONE" and time-rule
+     instructions were replaced with an "APPOINTMENT & VIEWING REQUESTS"
+     section teaching the handoff protocol.
+
+
+[2026-08-04] Viewings - Reschedule Option in the List
+--------------------------------------------------------------------------
+Files Modified:
+  - src/app/(dashboard)/admin/appointments/columns.tsx
+  - src/app/(dashboard)/admin/appointments/page.tsx
+
+Changes:
+  a) Each row in the Viewings list now has a "Reschedule…" action (calendar
+     icon button in the row + dropdown menu item).
+  b) Opens a dialog showing the current date/time, a datetime-local picker
+     (hourly steps), and a Reschedule button.
+  c) Submits PATCH /api/appointments/manage (same endpoint the client portal
+     uses): updates scheduled_at, resets status to scheduled, emails the lead,
+     and records a dashboard notification.
+
+
 Changes Log
 ============
 
