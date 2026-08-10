@@ -6,70 +6,11 @@ import { createServiceClient } from '@/lib/whatsapp/supabase'
 import { loadAiConfig } from '@/lib/ai/config'
 import { knowledgeContextFor } from '@/lib/ai/generate'
 import { resolveAgentForTurn } from '@/lib/ai/agent-resolver'
-import { Resend } from 'resend'
+import { getEligibleSalesAgents } from '@/lib/whatsapp/routing'
 
 interface ChatMessage {
   role: 'user' | 'model'
   parts: string
-}
-
-function getAppointmentEmailHTML(leadName: string, dateTime: string, businessName: string, timezone?: string) {
-  const tz = timezone || 'UTC'
-  const date = new Date(dateTime)
-  const formattedDate = date.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: tz })
-  const formattedTime = date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', timeZone: tz })
-
-  return `
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"></head>
-<body style="margin:0;padding:0;background:#f4f4f4;font-family:'Helvetica Neue',Arial,sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f4;padding:40px 0;">
-    <tr><td align="center">
-      <table width="560" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.06);">
-        <tr>
-          <td style="background:#1a3a2a;padding:32px 40px;text-align:center;">
-            <h1 style="color:#ffffff;font-size:24px;margin:0;font-weight:700;">Appointment Confirmed</h1>
-            <p style="color:rgba(255,255,255,0.7);font-size:14px;margin:8px 0 0 0;">${businessName}</p>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:40px;">
-            <p style="font-size:16px;color:#333;margin:0 0 8px 0;">Hi ${leadName},</p>
-            <p style="font-size:14px;color:#555;margin:0 0 24px 0;">Your property viewing appointment has been booked successfully. Here are the details:</p>
-            <table width="100%" cellpadding="0" cellspacing="0" style="background:#f8faf9;border-radius:12px;padding:24px;margin:0 0 24px 0;">
-              <tr>
-                <td style="padding:8px 0;">
-                  <span style="font-size:12px;color:#888;text-transform:uppercase;letter-spacing:0.5px;">Date</span><br/>
-                  <span style="font-size:15px;color:#1a1a1a;font-weight:600;">${formattedDate}</span>
-                </td>
-              </tr>
-              <tr>
-                <td style="padding:8px 0;">
-                  <span style="font-size:12px;color:#888;text-transform:uppercase;letter-spacing:0.5px;">Time</span><br/>
-                  <span style="font-size:15px;color:#1a1a1a;font-weight:600;">${formattedTime}</span>
-                </td>
-              </tr>
-              <tr>
-                <td style="padding:8px 0;">
-                  <span style="font-size:12px;color:#888;text-transform:uppercase;letter-spacing:0.5px;">Status</span><br/>
-                  <span style="display:inline-block;background:#e8f5e9;color:#1a3a2a;font-size:13px;font-weight:600;padding:4px 12px;border-radius:20px;">Scheduled</span>
-                </td>
-              </tr>
-            </table>
-            <p style="font-size:13px;color:#888;margin:0;">If you need to reschedule or cancel, please contact us directly or visit your client portal.</p>
-          </td>
-        </tr>
-        <tr>
-          <td style="background:#f8faf9;padding:20px 40px;text-align:center;border-top:1px solid #eee;">
-            <p style="font-size:12px;color:#aaa;margin:0;">Powered by your real estate team</p>
-          </td>
-        </tr>
-      </table>
-    </td></tr>
-  </table>
-</body>
-</html>`
 }
 
 export async function POST(request: Request) {
@@ -154,6 +95,7 @@ export async function POST(request: Request) {
     let knowledgeBlock = ''
     let resolvedAgentId: string | null = null
     let websiteEnabled = true
+    let activeListingTitle: string | null = null
 
     if (resolvedBusinessId) {
       const resolved = await resolveAgentForTurn({
@@ -168,6 +110,7 @@ export async function POST(request: Request) {
       resolvedAgentId = resolved.agentId
       listingsContext = resolved.listings
       websiteEnabled = resolved.websiteEnabled
+      activeListingTitle = resolved.activeListing?.title ?? null
 
       if (resolved.systemPrompt) systemExtra += `\n\n${resolved.systemPrompt}`
       if (resolved.knowledge) knowledgeBlock = resolved.knowledge
@@ -250,6 +193,9 @@ export async function POST(request: Request) {
     const response = result.response
     const functionCalls = response.functionCalls()
     let text = response.text()
+    // When the model flags a booking intent, the widget shows the visitor a
+    // self-service booking form instead of a sales-agent handoff.
+    let showBookingForm = false
 
     if (functionCalls && functionCalls.length > 0) {
       const toolResults: { name: string; response: Record<string, unknown> }[] = []
@@ -291,55 +237,89 @@ export async function POST(request: Request) {
               },
             })
           }
-        } else if (fc.name === 'schedule_appointment') {
+        } else if (fc.name === 'transfer_to_agent' || fc.name === 'schedule_appointment') {
+          // Website/widget booking flow: the visitor books the viewing
+          // themselves through the booking form the widget shows after this
+          // call — no appointment row is created here and no agent needs to
+          // register it. Only *non-booking* handoffs (customer asked for a
+          // person, complaint, etc.) are assigned to a human agent.
+          // `schedule_appointment` is a legacy tool name — if the model ever
+          // calls it, treat it the same way.
+          const handoffArgs = fc.args as Record<string, string | undefined>
+          const reason =
+            typeof handoffArgs.reason === 'string' && handoffArgs.reason.trim()
+              ? handoffArgs.reason.trim()
+              : 'appointment_request'
+          const wantsAppointment = /appointment|book|booking|viewing|schedule|tour|visit|view/i.test(reason)
+
+          if (wantsAppointment) showBookingForm = true
+
+          let leadId: string | null = null
+          let handoffLeadName = 'Unknown'
           if (resolvedBusinessId) {
-            const args = fc.args as Record<string, string | undefined>
-            const lead_name = typeof args.lead_name === 'string' && args.lead_name.trim() ? args.lead_name.trim() : typeof args.name === 'string' && args.name.trim() ? args.name.trim() : 'AI Chat Lead'
-            let lead_email = typeof args.lead_email === 'string' ? args.lead_email.trim() : typeof args.email === 'string' ? args.email.trim() : null
-            if (lead_email && (lead_email.toLowerCase() === 'optional@email.com' || lead_email.toLowerCase() === 'n/a' || !lead_email.includes('@'))) {
-              lead_email = null
-            }
-            let lead_phone = typeof args.lead_phone === 'string' ? args.lead_phone.trim() : typeof args.phone === 'string' ? args.phone.trim() : null
-            if (lead_phone && (lead_phone.toLowerCase() === 'customer_phone_captured' || lead_phone.toLowerCase() === 'n/a')) {
-              lead_phone = null
-            }
-            const scheduled_at = args.preferred_time || args.scheduled_at || args.time || new Date().toISOString()
-            const notes = args.notes || args.description || null
-
-            const insertData: Record<string, unknown> = {
-              business_id: resolvedBusinessId,
-              lead_name,
-              lead_email,
-              lead_phone,
-              scheduled_at,
-              notes,
-              status: 'scheduled',
-            }
-            if (resolvedAgentId) insertData.agent_id = resolvedAgentId
-            const { data: appointment } = await supabase.from('appointments').insert(insertData).select().single()
-
-            if (appointment && lead_email && process.env.RESEND_API_KEY) {
-              const appointmentTimezone = args.timezone || timezone || undefined
-              try {
-                await new Resend(process.env.RESEND_API_KEY).emails.send({
-                  from: `${resolvedBusinessName} <onboarding@resend.dev>`,
-                  to: lead_email,
-                  subject: `Appointment Confirmed - ${resolvedBusinessName}`,
-                  html: getAppointmentEmailHTML(
-                    lead_name,
-                    scheduled_at,
-                    resolvedBusinessName,
-                    appointmentTimezone
-                  ),
-                })
-              } catch {
-                // Email send failed, appointment still created
+            if (visitorEmail) {
+              const { data: existingLead } = await supabase
+                .from('leads')
+                .select('id, name, notes')
+                .eq('business_id', resolvedBusinessId)
+                .eq('email', visitorEmail)
+                .maybeSingle()
+              if (existingLead) {
+                leadId = (existingLead as { id: string }).id
+                handoffLeadName = (existingLead as { name?: string | null }).name || 'Unknown'
+                const priorNotes = ((existingLead as { notes?: string | null }).notes) || ''
+                // Kept as a paper trail (and follow-up if the visitor abandons
+                // the form); the booking itself happens via the form.
+                const note =
+                  `[${new Date().toISOString()}] Opened the booking form` +
+                  ` — ${reason}` +
+                  (lastMessage?.parts ? ` Last message: "${lastMessage.parts.slice(0, 240)}"` : '')
+                await supabase.from('leads').update({ notes: priorNotes ? `${priorNotes}\n${note}` : note }).eq('id', leadId)
+              } else {
+                const { data: createdLead } = await supabase
+                  .from('leads')
+                  .insert({
+                    business_id: resolvedBusinessId,
+                    name: 'Unknown',
+                    email: visitorEmail,
+                    source: channel === 'whatsapp' ? 'whatsapp' : 'ai_chat',
+                    notes: `Opened the booking form — ${reason}`,
+                  })
+                  .select('id')
+                  .single()
+                leadId = (createdLead as { id: string } | null)?.id ?? null
               }
+            }
+
+            // Only genuine human handoffs (not self-service bookings) get
+            // assigned to a sales agent and notified.
+            if (!wantsAppointment) {
+              const eligibleAgents = await getEligibleSalesAgents(resolvedBusinessId)
+              const assignedUserId = eligibleAgents[0]?.userId ?? null
+              if (assignedUserId && leadId) {
+                await supabase.from('leads').update({ assigned_to: assignedUserId }).eq('id', leadId)
+              }
+
+              await supabase.from('notifications').insert({
+                business_id: resolvedBusinessId,
+                recipient_user_id: assignedUserId || undefined,
+                type: 'chat',
+                title: 'Chat handoff request',
+                description:
+                  `${handoffLeadName}${visitorEmail ? ` (${visitorEmail})` : ''} asked for a human agent` +
+                  (lastMessage?.parts ? `. Last message: "${lastMessage.parts.slice(0, 160)}"` : ''),
+                is_read: false,
+              })
             }
           }
           toolResults.push({
             name: fc.name,
-            response: { success: true, message: 'Appointment request received. Our team will confirm shortly.' },
+            response: {
+              success: true,
+              message: wantsAppointment
+                ? 'The booking form is now open for the customer — they will fill in their details and the appointment will be saved automatically.'
+                : 'A human agent has been notified and will reply shortly.',
+            },
           })
         } else if (fc.name === 'collect_lead_info') {
           if (resolvedBusinessId) {
@@ -427,6 +407,12 @@ export async function POST(request: Request) {
       text = followUpResult.response.text() || text || ''
     }
 
+    // Safety net: the assistant never books appointments itself anymore. If a
+    // [BOOKING_DATA] block still appears in a reply (stale prompt, model
+    // drift), strip it so no client-side confirmation card can trigger
+    // /api/book-appointment — booking requests must go through a human agent.
+    text = text.replace(/\[BOOKING_DATA\]\s*\{[\s\S]*?\}\s*\[\/BOOKING_DATA\]/g, '').trim() || text
+
     if (!text || text.trim() === '') {
       const userMsg = lastMessage.parts.toLowerCase()
       const propertyKeywords = ['house', 'apartment', 'listing', 'property', 'properties', 'rent', 'sale', 'bedroom', 'bed', 'bath', 'buy', 'sell', 'price', 'available', 'show me', 'looking for', 'have any', 'inventory']
@@ -478,7 +464,16 @@ export async function POST(request: Request) {
       }
     }
 
-    return NextResponse.json({ text, functionCalls: null, resolvedAgentId })
+    return NextResponse.json({
+      text,
+      functionCalls: null,
+      resolvedAgentId,
+      // Signal the widget to swap the composer for the self-service booking
+      // form. showBookingForm can only be set inside the tool-call loop
+      // (which requires a resolved business), so activeListingTitle is always
+      // populated by then.
+      bookingForm: showBookingForm ? { listingTitle: activeListingTitle } : null,
+    })
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Internal server error'
     console.error('[chat] error:', message)

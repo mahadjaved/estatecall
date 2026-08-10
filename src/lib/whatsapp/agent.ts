@@ -7,6 +7,11 @@
  *   - collect_lead_info  → CRM lead capture / enrichment
  *   - transfer_to_agent  → hands the conversation to a human (pauses the bot)
  *
+ * The bot never books appointments itself: any booking intent (including a
+ * stray legacy `schedule_appointment` call or `[BOOKING_DATA]` block in the
+ * reply) is converted into a handoff, so a real sales agent registers the
+ * viewing manually in the dashboard.
+ *
  * Agent resolution is centralised in lib/ai/agent-resolver so the WhatsApp
  * bot, the website widget, and the playground all respect channel defaults,
  * listing-specific agents, and agent-scoped knowledge consistently.
@@ -27,142 +32,33 @@ import { getConversationHistory } from './store'
 import { normalizePhone } from './graph'
 import type { MessageSender } from './types'
 
-export interface BookingDraft {
-  lead_name: string
-  lead_email?: string | null
-  lead_phone?: string | null
-  preferred_time: string
-  notes?: string | null
-  timezone?: string
-}
-
 export interface AgentReply {
   text: string
   handedOff: boolean
+  /** Reason the model gave for the handoff (e.g. appointment_request). */
+  handoffReason: string | null
   usedTools: string[]
   agentId: string | null
   listingId: string | null
   error: string | null
-  bookingData?: BookingDraft | null
 }
 
-function parseBookingData(text: string): { cleanText: string; bookingData: BookingDraft | null } {
+/**
+ * Strip a [BOOKING_DATA] JSON block from a reply.
+ *
+ * The assistant no longer books appointments itself — booking intents are
+ * handed to a human sales agent. This stays as a safety net: if the model
+ * still emits the legacy block (stale prompt, model drift), we remove it and
+ * report it so the caller can route the conversation to a human instead.
+ */
+function stripBookingBlock(text: string): { cleanText: string; hadBookingBlock: boolean } {
   const bookingRegex = /\[BOOKING_DATA\]\s*(\{[\s\S]*?\})\s*\[\/BOOKING_DATA\]/
   const match = text.match(bookingRegex)
   if (match) {
-    try {
-      const raw = JSON.parse(match[1]) as Record<string, unknown>
-      const lead_name = typeof raw.lead_name === 'string' ? raw.lead_name : typeof raw.name === 'string' ? raw.name : typeof raw.fullName === 'string' ? raw.fullName : 'WhatsApp Lead'
-      let lead_email = typeof raw.lead_email === 'string' ? raw.lead_email : typeof raw.email === 'string' ? raw.email : null
-      if (lead_email && (
-        lead_email.toLowerCase() === 'optional@email.com' ||
-        lead_email.toLowerCase() === 'n/a' ||
-        lead_email.toLowerCase() === 'none' ||
-        lead_email.toLowerCase() === 'null' ||
-        !lead_email.includes('@')
-      )) {
-        lead_email = null
-      }
-      let lead_phone = typeof raw.lead_phone === 'string' ? raw.lead_phone : typeof raw.phone === 'string' ? raw.phone : typeof raw.phone_number === 'string' ? raw.phone_number : null
-      if (lead_phone && (
-        lead_phone.toLowerCase() === 'customer_phone_captured' ||
-        lead_phone.toLowerCase() === 'n/a' ||
-        lead_phone.toLowerCase() === 'none' ||
-        lead_phone.toLowerCase() === 'null'
-      )) {
-        lead_phone = null
-      }
-      let preferred_time = typeof raw.preferred_time === 'string' ? raw.preferred_time : typeof raw.scheduled_at === 'string' ? raw.scheduled_at : typeof raw.time === 'string' ? raw.time : typeof raw.datetime === 'string' ? raw.datetime : ''
-
-      if (!preferred_time && typeof raw.date === 'string' && typeof raw.time === 'string') {
-        try {
-          preferred_time = new Date(`${raw.date} ${raw.time}`).toISOString()
-        } catch {}
-      }
-
-      if (!preferred_time) {
-        return { cleanText: text, bookingData: null }
-      }
-
-      const data: BookingDraft = {
-        lead_name,
-        lead_email,
-        lead_phone,
-        preferred_time,
-        notes: typeof raw.notes === 'string' ? raw.notes : typeof raw.description === 'string' ? raw.description : null,
-      }
-      const cleanText = text.replace(bookingRegex, '').trim()
-      return { cleanText, bookingData: data }
-    } catch {
-      return { cleanText: text, bookingData: null }
-    }
+    const cleanText = text.replace(bookingRegex, '').trim()
+    return { cleanText: cleanText || text.trim(), hadBookingBlock: true }
   }
-  return { cleanText: text, bookingData: null }
-}
-
-// Ensure time is top of hour - if not, round or keep but log
-function isTopOfHour(isoString: string): boolean {
-  try {
-    const d = new Date(isoString)
-    return d.getMinutes() === 0 && d.getSeconds() === 0
-  } catch {
-    return false
-  }
-}
-
-async function getPendingDraftForAgent(
-  businessId: string,
-  contactId: string
-): Promise<{ data: Record<string, unknown>; createdAt: string } | null> {
-  const supabase = createServiceClient()
-  if (!supabase) return null
-  try {
-    const { data } = await supabase
-      .from('whatsapp_appointment_drafts')
-      .select('data, created_at')
-      .eq('business_id', businessId)
-      .eq('contact_id', contactId)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-    if (!data) return null
-    const row = data as { data: Record<string, unknown>; created_at: string }
-    return { data: row.data, createdAt: row.created_at }
-  } catch {
-    return null
-  }
-}
-
-function formatPendingDraftForPrompt(draftData: Record<string, unknown>): string {
-  try {
-    const name = (draftData.lead_name as string) || (draftData.name as string) || 'N/A'
-    const phone = (draftData.lead_phone as string) || 'N/A'
-    const preferred = (draftData.preferred_time as string) || (draftData.scheduled_at as string) || ''
-    let dateStr = 'N/A'
-    let timeStr = 'N/A'
-    if (preferred) {
-      const d = new Date(preferred)
-      if (!isNaN(d.getTime())) {
-        dateStr = d.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
-        timeStr = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
-      }
-    }
-    const notes = (draftData.notes as string) || ''
-    let msg = `Name: ${name}\nPhone: ${phone}\nDate: ${dateStr}\nTime: ${timeStr}`
-    if (notes) msg += `\nNotes: ${notes}`
-    if (preferred) msg += `\nISO Time: ${preferred}`
-    return msg
-  } catch {
-    return JSON.stringify(draftData)
-  }
-}
-
-function recentBookingInHistory(
-  history: Array<{ sender: MessageSender; content: string }>
-): boolean {
-  if (!history || history.length === 0) return false
-  const lastFew = history.slice(-6)
-  return lastFew.some((m) => m.sender !== 'user' && /your appointment has been booked/i.test(m.content))
+  return { cleanText: text.trim(), hadBookingBlock: false }
 }
 
 interface ListingRow {
@@ -310,7 +206,7 @@ export async function generateWhatsAppReply(params: {
   customerPhone: string
   incomingText: string
 }): Promise<AgentReply> {
-  const reply: AgentReply = { text: '', handedOff: false, usedTools: [], agentId: null, listingId: null, error: null }
+  const reply: AgentReply = { text: '', handedOff: false, handoffReason: null, usedTools: [], agentId: null, listingId: null, error: null }
 
   const aiConfig = await loadAiConfig(params.businessId)
 
@@ -345,10 +241,6 @@ export async function generateWhatsAppReply(params: {
       reply.agentId = resolved.agentId
       reply.listingId = resolved.activeListing?.id || null
 
-      // Detect pending draft to avoid duplicate bookingData generation
-      const pendingDraftNonGoogle = await getPendingDraftForAgent(params.businessId, params.contactId)
-      const hasRecentBookingNonGoogle = recentBookingInHistory(history)
-
       // With the built-in website off, the imported website knowledge is the
       // only inventory source — mark it authoritative so the model trusts it
       // (same behavior as the website widget in this mode).
@@ -365,14 +257,6 @@ export async function generateWhatsAppReply(params: {
         listings: resolved.listings,
         autoReply: true,
       })
-
-      if (pendingDraftNonGoogle) {
-        systemPrompt += `\n\nPENDING APPOINTMENT DRAFT (CRITICAL):\nThere is already a pending appointment draft awaiting user confirmation:\n${formatPendingDraftForPrompt(pendingDraftNonGoogle.data)}\nDraft created at: ${pendingDraftNonGoogle.createdAt}\nThe user must reply YES to confirm or NO to cancel. Do NOT generate a new BOOKING_DATA block unless the user explicitly asks to change the date, time, or other details. If the user asks an unrelated question, answer it and remind them about the pending draft awaiting confirmation.`
-      }
-
-      if (hasRecentBookingNonGoogle) {
-        systemPrompt += `\n\nRECENT BOOKING CONFIRMED:\nThe conversation history shows that an appointment was just booked and confirmed (assistant said \"Your appointment has been booked\"). Do NOT generate BOOKING_DATA again unless the user explicitly asks to book another appointment or change the existing one. If user says thanks or asks other questions, answer normally without booking.`
-      }
 
       // When the website is disabled and there is no knowledge content available,
       // add an explicit fallback instruction so the model doesn't default to
@@ -410,17 +294,22 @@ export async function generateWhatsAppReply(params: {
         success: true,
       })
 
-      const rawText = result.text || FALLBACK_REPLY
-      const parsed = parseBookingData(rawText)
-      reply.text = parsed.cleanText || FALLBACK_REPLY
-      reply.bookingData = parsed.bookingData
-      if (parsed.bookingData && !isTopOfHour(parsed.bookingData.preferred_time)) {
-        console.warn('[whatsapp] booking time not top of hour:', parsed.bookingData.preferred_time)
+      // Booking blocks are never honoured: strip them and hand the
+      // conversation to a human instead.
+      const stripped = stripBookingBlock(result.text || FALLBACK_REPLY)
+      reply.text = stripped.cleanText || FALLBACK_REPLY
+      if (stripped.hadBookingBlock) {
+        reply.handedOff = true
+        reply.handoffReason = reply.handoffReason || 'appointment_request (model attempted a self-service booking)'
       }
-      reply.handedOff = result.handoff
+      reply.handedOff = reply.handedOff || result.handoff
+      if (!reply.handoffReason && result.handoff) {
+        reply.handoffReason = 'customer requested a human'
+      }
       // Check sentinel in cleaned text too
       if (reply.text.includes(HANDOFF_SENTINEL)) {
         reply.handedOff = true
+        reply.handoffReason = reply.handoffReason || 'customer requested a human'
         reply.text = reply.text.split(HANDOFF_SENTINEL).join('').trim() || FALLBACK_REPLY
       }
       return reply
@@ -458,10 +347,6 @@ export async function generateWhatsAppReply(params: {
     reply.agentId = resolved.agentId
     reply.listingId = resolved.activeListing?.id || null
 
-    // Detect pending draft to avoid loop where bot keeps sending draft confirmation
-    const pendingDraft = await getPendingDraftForAgent(params.businessId, params.contactId)
-    const hasRecentBooking = recentBookingInHistory(history)
-
     // Gemini requires the history to start with a user turn.
     const firstUserIdx = priorTurns.findIndex((m) => m.sender === 'user')
     const trimmed = firstUserIdx === -1 ? [] : priorTurns.slice(firstUserIdx)
@@ -496,14 +381,6 @@ export async function generateWhatsAppReply(params: {
         'Do NOT reference any properties from the conversation history. ' +
         'Tell the customer honestly that you do not have that specific information right now ' +
         'and offer to take their contact details so the team can follow up.'
-    }
-
-    if (pendingDraft) {
-      systemText += `\n\nPENDING APPOINTMENT DRAFT (CRITICAL):\nThere is already a pending appointment draft awaiting user confirmation:\n${formatPendingDraftForPrompt(pendingDraft.data)}\nDraft created at: ${pendingDraft.createdAt}\nThe user must reply YES to confirm or NO to cancel. Do NOT generate a new BOOKING_DATA block unless the user explicitly asks to change the date, time, or other details. If the user asks an unrelated question, answer it and remind them about the pending draft awaiting confirmation.`
-    }
-
-    if (hasRecentBooking) {
-      systemText += `\n\nRECENT BOOKING CONFIRMED:\nThe conversation history shows that an appointment was just booked and confirmed (assistant said \"Your appointment has been booked\"). Do NOT generate BOOKING_DATA again unless the user explicitly asks to book another appointment or change the existing one. If user says thanks or asks other questions, answer normally without booking.`
     }
 
     // The property-search tool queries the dashboard listings table, which is
@@ -568,43 +445,25 @@ export async function generateWhatsAppReply(params: {
           responses.push({
             functionResponse: { name: call.name, response: { success: true, message: 'Lead saved.' } },
           })
-        } else if (call.name === 'schedule_appointment') {
-          // For new flow, don't book immediately - treat as draft for YES/NO confirmation
-          // But still support legacy: if model calls this tool, convert to bookingData
-          const draftData: BookingDraft = {
-            lead_name: args.lead_name || args.name || 'WhatsApp Lead',
-            lead_email: args.lead_email || args.email || null,
-            lead_phone: args.lead_phone || args.phone || params.customerPhone,
-            preferred_time: args.preferred_time || args.scheduled_at || args.time || new Date().toISOString(),
-            notes: args.notes || args.description || null,
-          }
-          if (draftData.lead_email && (
-            draftData.lead_email.toLowerCase() === 'optional@email.com' ||
-            draftData.lead_email.toLowerCase() === 'n/a' ||
-            !draftData.lead_email.includes('@')
-          )) {
-            draftData.lead_email = null
-          }
-          if (draftData.lead_phone && (
-            draftData.lead_phone.toLowerCase() === 'customer_phone_captured' ||
-            draftData.lead_phone.toLowerCase() === 'n/a'
-          )) {
-            draftData.lead_phone = params.customerPhone
-          }
-          // Store temporarily in reply so inbound can handle draft + buttons
-          reply.bookingData = draftData
-          responses.push({
-            functionResponse: {
-              name: call.name,
-              response: { success: true, message: 'Appointment draft prepared, awaiting confirmation.' },
-            },
-          })
-        } else if (call.name === 'transfer_to_agent') {
+        } else if (call.name === 'schedule_appointment' || call.name === 'transfer_to_agent') {
+          // The bot never books appointments itself: a booking intent is a
+          // handoff. `schedule_appointment` is a legacy tool name — if the
+          // model ever calls it, treat it exactly like transfer_to_agent so
+          // the conversation goes to a human who registers the viewing
+          // manually in the dashboard.
           reply.handedOff = true
+          reply.handoffReason =
+            args.reason ||
+            (call.name === 'schedule_appointment'
+              ? 'appointment_request (customer wants to book a viewing)'
+              : 'customer requested a human agent')
           responses.push({
             functionResponse: {
               name: call.name,
-              response: { success: true, message: 'A human agent has been notified and will reply shortly.' },
+              response: {
+                success: true,
+                message: 'A human sales agent has been notified and will contact the customer to arrange the viewing.',
+              },
             },
           })
         } else {
@@ -620,19 +479,19 @@ export async function generateWhatsAppReply(params: {
     // Provider-level handoff sentinel, in case the model emitted it instead of calling the tool.
     if (reply.text.includes(HANDOFF_SENTINEL)) {
       reply.handedOff = true
+      reply.handoffReason = reply.handoffReason || 'customer requested a human'
       reply.text = reply.text.split(HANDOFF_SENTINEL).join('').trim() || FALLBACK_REPLY
     }
 
-    // Parse BOOKING_DATA if present - for WhatsApp we want draft + YES/NO buttons, not immediate booking
-    const parsed = parseBookingData(reply.text)
-    if (parsed.bookingData) {
-      reply.bookingData = parsed.bookingData
-      // Keep the summary text (Appointment Drafted) but strip JSON
-      reply.text = parsed.cleanText || reply.text
-      if (!isTopOfHour(parsed.bookingData.preferred_time)) {
-        console.warn('[whatsapp] booking time not top of hour:', parsed.bookingData.preferred_time)
-      }
+    // Safety net: never honour a [BOOKING_DATA] block — strip it and route
+    // the conversation to a human agent instead of booking.
+    const bookingStrip = stripBookingBlock(reply.text)
+    if (bookingStrip.hadBookingBlock) {
+      console.warn('[whatsapp] booking block stripped — routing to a human agent instead of booking')
+      reply.handedOff = true
+      reply.handoffReason = reply.handoffReason || 'appointment_request (model attempted a self-service booking)'
     }
+    reply.text = bookingStrip.cleanText || reply.text
 
     const meta = result.response.usageMetadata
     await logAiUsage({
