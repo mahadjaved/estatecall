@@ -54,6 +54,14 @@ masked preview. If no key is saved, Google falls back to the existing
      than leaving the customer unanswered.
 6. Every call is written to `ai_usage_log` — success or failure — for the Usage tab.
 
+WhatsApp history is loaded by Meta message id, excluding the current persisted
+inbound exactly rather than dropping whichever row sorts last. Human-agent
+messages are not presented as model-authored output. In external-inventory
+mode, old bot/flow listing claims are redacted from generation history (while
+remaining available only as retrieval terms for follow-ups), and reopening a
+closed thread starts with a clean history boundary. This prevents stale
+WhatsApp-only transcript content from overriding the current Knowledge Base.
+
 ### Handoff
 
 The model is taught to emit `[[HANDOFF]]` when it cannot help confidently, when
@@ -94,13 +102,14 @@ Knowledge Base document (`source_type = 'website_import'`). Re-importing
 re-crawls and updates changed pages, skips unchanged ones, and removes pages
 that disappeared from the site.
 
-Each imported non-inventory page may pass through an **invisible AI tidy pass**:
-the business's configured provider/model (Setup tab, BYO key with the usual env
-fallbacks) reorganizes noisy copy into a clean navigation summary. The summary
-never replaces the deterministic extraction: exact source text and structured
-facts remain in the indexed document. Pages containing listing facts bypass
-the tidy pass completely, so a second AI cannot omit or alter a price, address,
-bed/bath count, or availability value before the answering AI sees it. Calls
+Each imported page may pass through an **invisible AI tidy pass**: the
+business's configured provider/model (Setup tab, BYO key with the usual env
+fallbacks) reorganizes noisy copy into a clean knowledge brief. When it
+succeeds, that readable brief remains the primary indexed body; the full messy
+scrape is not appended. A compact deterministic ledger of structured listing
+facts (prices, addresses, bed/bath counts, sizes and contact details) is kept
+beside the brief so exact facts omitted by summarization remain retrievable. A
+tidy result that introduces a price absent from the source is rejected. Calls
 are logged to the Usage tab under *Website import*. Set
 `WEBSITE_IMPORT_AI_TIDY=off` to disable the optional summaries.
 

@@ -18,6 +18,7 @@
 
 import { loadAiConfig } from '@/lib/ai/config'
 import { aiRequestTimeoutMs, logAiUsage } from '@/lib/ai/generate'
+import { hasUngroundedMoneyClaim } from '@/lib/ai/knowledge'
 import { generateAnthropic, generateGoogle, generateOpenAi } from '@/lib/ai/providers'
 import type { AiConfig, ProviderResult } from '@/lib/ai/types'
 
@@ -136,6 +137,9 @@ export async function tidyWebsitePageContent(args: TidyPageArgs): Promise<string
 
   const text = (result.text || '').trim()
   if (text.length < MIN_OUTPUT_CHARS) return null
+  // The clean summary remains useful, but never index a price introduced by
+  // the cleanup model that did not exist in the scraped source.
+  if (hasUngroundedMoneyClaim(text, source)) return null
   return text
 }
 

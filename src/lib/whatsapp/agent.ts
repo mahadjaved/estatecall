@@ -166,6 +166,30 @@ function recentBookingInHistory(
   return lastFew.some((m) => m.sender !== 'user' && /your appointment has been booked/i.test(m.content))
 }
 
+const HISTORICAL_INVENTORY_CLAIM =
+  /(?:[$£€₨₹]\s*\d|\b(?:property|properties|listing|listings|price|bedrooms?|bathrooms?|sq\.?\s*ft|for sale|for rent|address|availability)\b)/i
+
+/**
+ * WhatsApp transcripts persist across bot replies, flow messages and human
+ * intervention. In external-inventory mode, an old bot response must not be
+ * fed back as model-authored truth. Keep the turn shape for conversational
+ * continuity but remove previous assistant inventory claims; current KB
+ * retrieval still uses the original recent text to resolve "that one".
+ */
+export function sanitizeExternalInventoryHistory(
+  history: Array<{ sender: MessageSender; content: string }>
+): Array<{ sender: MessageSender; content: string }> {
+  return history.map((message) => {
+    if (message.sender === 'user' || !HISTORICAL_INVENTORY_CLAIM.test(message.content)) {
+      return message
+    }
+    return {
+      ...message,
+      content: '[Previous inventory response omitted. Use the current knowledge base for all listing facts.]',
+    }
+  })
+}
+
 interface ListingRow {
   id: string
   title: string
@@ -310,6 +334,10 @@ export async function generateWhatsAppReply(params: {
   contactId: string
   customerPhone: string
   incomingText: string
+  /** Meta id of the inbound row already persisted before generation. */
+  currentWaMessageId?: string | null
+  /** Start of a reopened thread; older closed-thread messages are excluded. */
+  historySince?: string | null
 }): Promise<AgentReply> {
   const reply: AgentReply = { text: '', handedOff: false, usedTools: [], agentId: null, listingId: null, error: null }
 
@@ -334,8 +362,11 @@ export async function generateWhatsAppReply(params: {
   if (aiConfig && aiConfig.isActive && aiConfig.apiKey && aiConfig.provider !== 'google') {
     const started = Date.now()
     try {
-      const history = await getConversationHistory(params.contactId, 20)
-      const priorTurns = history.slice(0, -1)
+      const history = await getConversationHistory(params.contactId, 20, {
+        excludeWaMessageId: params.currentWaMessageId,
+        since: params.historySince,
+      })
+      const priorTurns = history
       const resolved = await resolveAgentForTurn({
         businessId: params.businessId,
         channel: 'whatsapp',
@@ -392,11 +423,14 @@ export async function generateWhatsAppReply(params: {
           'and offer to take their contact details so the team can follow up.'
       }
 
+      const generationHistory = resolved.websiteEnabled
+        ? priorTurns
+        : sanitizeExternalInventoryHistory(priorTurns)
       const result = await generateReply({
         config: resolved.websiteEnabled ? aiConfig : { ...aiConfig, temperature: 0.1 },
         systemPrompt,
         messages: [
-          ...priorTurns.map((m) => ({
+          ...generationHistory.map((m) => ({
             role: (m.sender === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
             content: m.content,
           })),
@@ -458,8 +492,11 @@ export async function generateWhatsAppReply(params: {
   // ---- Gemini tool-calling path ------------------------------------------
   const startedGemini = Date.now()
   try {
-    const history = await getConversationHistory(params.contactId, 24)
-    const priorTurns = history.slice(0, -1)
+    const history = await getConversationHistory(params.contactId, 24, {
+      excludeWaMessageId: params.currentWaMessageId,
+      since: params.historySince,
+    })
+    const priorTurns = history
 
     const resolved = await resolveAgentForTurn({
       businessId: params.businessId,
@@ -481,12 +518,15 @@ export async function generateWhatsAppReply(params: {
 
     // Gemini requires the history to start with a user turn.
     const firstUserIdx = priorTurns.findIndex((m) => m.sender === 'user')
-    const trimmed = firstUserIdx === -1 ? [] : priorTurns.slice(firstUserIdx)
+    const rawHistory = firstUserIdx === -1 ? [] : priorTurns.slice(firstUserIdx)
 
     // One inventory source per mode, shared with the website widget: the
     // built-in listing database when the builder is on, otherwise ONLY the
     // Knowledge Base imported from the business's own website.
     const websiteEnabled = resolved.websiteEnabled
+    const trimmed = websiteEnabled
+      ? rawHistory
+      : sanitizeExternalInventoryHistory(rawHistory)
     const model = getGeminiModel(aiConfig?.model, aiConfig?.apiKey || undefined, {
       temperature: websiteEnabled ? aiConfig?.temperature : 0.1,
     })

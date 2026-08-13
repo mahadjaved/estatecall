@@ -17,7 +17,7 @@ const MIN_MEANINGFUL_WORDS = 25
 // Bump whenever deterministic document construction changes. An unchanged
 // source page is rebuilt once under the new format instead of keeping an old
 // AI-only summary forever.
-const KNOWLEDGE_FORMAT_VERSION = 2
+const KNOWLEDGE_FORMAT_VERSION = 3
 
 type JsonObject = Record<string, unknown>
 
@@ -309,16 +309,12 @@ async function processOnePage(
     // Invisible AI tidy pass: reorganize the raw scrape into a clean brief so
     // the Knowledge Base reads neatly. Best-effort — on any failure the
     // deterministic raw content is stored instead.
-    const containsInventoryFacts =
-      processed.pageType === 'property' || processed.propertyInformation.length > 0
-    const organizedContent = containsInventoryFacts
-      ? null
-      : await tidyWebsitePageContent({
-          config: tidyConfig,
-          pageUrl: response.url,
-          pageTitle: processed.title,
-          rawText: extracted.text,
-        })
+    const organizedContent = await tidyWebsitePageContent({
+      config: tidyConfig,
+      pageUrl: response.url,
+      pageTitle: processed.title,
+      rawText: extracted.text,
+    })
     const pageMetadata = { ...metadata, ai_tidied: Boolean(organizedContent) }
 
     const content = buildKnowledgeDocumentContent({

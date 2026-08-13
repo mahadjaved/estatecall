@@ -478,6 +478,11 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
     mediaUrl = media.data?.url || null
   }
 
+  const inboundTimestamp = message.timestamp
+    ? new Date(Number(message.timestamp) * 1000).toISOString()
+    : new Date().toISOString()
+  const historySince = contact.status === 'closed' ? inboundTimestamp : null
+
   await recordMessage({
     contactId: contact.id,
     businessId: config.business_id,
@@ -488,7 +493,7 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
     waMessageId: message.id,
     status: 'delivered',
     interactiveReplyId,
-    timestamp: message.timestamp ? new Date(Number(message.timestamp) * 1000).toISOString() : undefined,
+    timestamp: inboundTimestamp,
   })
 
   // Surface inbound WhatsApp traffic in the dashboard notifications inbox
@@ -707,6 +712,8 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
     contactId: contact.id,
     customerPhone,
     incomingText: aiText,
+    currentWaMessageId: message.id,
+    historySince,
   })
 
   // If AI returned booking data, handle Appointment Drafted flow with YES/NO buttons

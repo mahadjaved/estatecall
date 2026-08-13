@@ -108,16 +108,30 @@ export function buildKnowledgeDocumentContent(args: {
   sections.push(`Page type: ${processed.pageType}`)
 
   if (organizedContent?.trim()) {
-    // This is a navigation aid, never the sole copy of the page. Generative
-    // cleanup can omit a price or alter a listing detail even when instructed
-    // not to, so the verbatim deterministic source below remains authoritative
-    // and searchable.
-    sections.push('Organized page summary (verify exact details against the source facts below)')
+    // Keep the readable AI-organized brief as the primary body. Appending the
+    // entire scrape made imported documents noisy and harder for the answering
+    // model to follow, so only a compact deterministic fact ledger is retained
+    // beside it. This ledger restores exact prices/details if the summary
+    // happens to omit them without exposing menus and glued card text.
+    sections.push('Page content')
     sections.push(organizedContent.trim())
+
+    const structuredFacts = Array.isArray(extracted.metadata.structuredFacts)
+      ? extracted.metadata.structuredFacts.map(String)
+      : []
+    const verifiedFacts = [
+      ...structuredFacts,
+      ...processed.propertyInformation,
+      ...processed.contactDetails.emails.map((email) => `Email: ${email}`),
+      ...processed.contactDetails.phones.map((phone) => `Phone: ${phone}`),
+      ...processed.contactDetails.addresses.map((address) => `Address: ${address}`),
+      ...processed.officeHours.map((hours) => `Office hours: ${hours}`),
+    ]
+    appendList(sections, 'Verified source facts', verifiedFacts)
+    return sections.filter(Boolean).join('\n\n')
   }
 
-  // Deterministic source content is always retained. In particular, do not let
-  // an AI tidy pass replace prices, addresses, bed/bath counts or availability.
+  // Deterministic fallback when the tidy pass is unavailable.
   if (extracted.description) sections.push(`Meta description: ${extracted.description}`)
   if (processed.summary) sections.push(`Summary: ${processed.summary}`)
 

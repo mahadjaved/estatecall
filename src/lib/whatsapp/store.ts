@@ -203,21 +203,39 @@ export async function applyDeliveryStatus(
 /** Conversation history for the AI, oldest first. */
 export async function getConversationHistory(
   contactId: string,
-  limit = 30
+  limit = 30,
+  options: { excludeWaMessageId?: string | null; since?: string | null } = {}
 ): Promise<Array<{ sender: MessageSender; content: string }>> {
   const supabase = createServiceClient()
   if (!supabase) return []
 
-  const { data } = await supabase
+  let query = supabase
     .from('messages')
-    .select('sender, content, timestamp')
+    .select('sender, content, timestamp, wa_message_id')
     .eq('contact_id', contactId)
     .neq('content', '')
+    // Human-agent messages are not assistant/model output. Mapping them to the
+    // model role made the bot treat a salesperson's old claims as its own.
+    .neq('sender', 'agent')
+
+  if (options.since) query = query.gte('timestamp', options.since)
+
+  const { data } = await query
     .order('timestamp', { ascending: false })
-    .limit(limit)
+    .limit(limit + (options.excludeWaMessageId ? 1 : 0))
 
   if (!data) return []
-  return (data as Array<{ sender: MessageSender; content: string }>).slice().reverse()
+  const rows = data as Array<{
+    sender: MessageSender
+    content: string
+    wa_message_id: string | null
+  }>
+  // Filter client-side so opaque Meta ids containing punctuation/base64 padding
+  // never have to be interpolated into PostgREST filter syntax.
+  return rows
+    .filter((row) => !options.excludeWaMessageId || row.wa_message_id !== options.excludeWaMessageId)
+    .slice(0, limit)
+    .reverse()
 }
 
 export async function setBotStatus(contactId: string, botStatus: 'active' | 'paused'): Promise<boolean> {
