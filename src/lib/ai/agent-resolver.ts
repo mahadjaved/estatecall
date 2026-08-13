@@ -12,7 +12,12 @@
  */
 
 import { createServiceClient } from '@/lib/whatsapp/supabase'
-import { searchKnowledge, formatKnowledgeContext } from './knowledge'
+import {
+  buildKnowledgeRetrievalQuery,
+  formatKnowledgeContext,
+  isInventoryKnowledgeQuery,
+  searchKnowledge,
+} from './knowledge'
 import { loadAiConfig } from './config'
 
 export interface ResolvedAgent {
@@ -152,6 +157,9 @@ export interface ResolveOptions {
   contextListingId?: string | null
   /** The user's latest message text. */
   incomingText: string
+  /** A short tail of the recent conversation. Used only to resolve vague
+   * follow-ups such as "what is the price of that one?". */
+  conversationContext?: string | null
   /** How many listings to include in system prompt. */
   listingLimit?: number
 }
@@ -284,10 +292,16 @@ export async function resolveAgentForTurn(opts: ResolveOptions): Promise<Resolve
 
   if (shouldSearchKnowledge) {
     const knowledgeAgentId = websiteEnabled ? effectiveAgentId : null
-    const hits = await searchKnowledge(businessId, incomingText, {
-      limit: 6,
+    const retrievalQuery = buildKnowledgeRetrievalQuery(incomingText, opts.conversationContext)
+    const inventoryQuestion = isInventoryKnowledgeQuery(retrievalQuery)
+    const hits = await searchKnowledge(businessId, retrievalQuery, {
+      // External inventory often has one document per property. A slightly
+      // wider window preserves a useful selection while balanceHits prevents
+      // one long catalog page from consuming every slot.
+      limit: websiteEnabled ? 6 : 10,
       agentId: knowledgeAgentId,
       excludeWebsiteImport: websiteEnabled,
+      sourceType: !websiteEnabled && inventoryQuestion ? 'website_import' : undefined,
     })
     knowledge = formatKnowledgeContext(hits)
   }

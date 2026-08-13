@@ -108,18 +108,16 @@ export function buildKnowledgeDocumentContent(args: {
   sections.push(`Page type: ${processed.pageType}`)
 
   if (organizedContent?.trim()) {
-    // The AI tidy pass succeeded: its reorganized brief IS the knowledge.
-    // Store it as the whole page body instead of appending it below the
-    // deterministic field dumps — those heuristic guesses (mis-categorized
-    // "Address: …" lines, run-together card text, leftover headings) only
-    // pollute retrieval and confuse the answering model once a clean brief
-    // exists.
-    sections.push('Page content')
+    // This is a navigation aid, never the sole copy of the page. Generative
+    // cleanup can omit a price or alter a listing detail even when instructed
+    // not to, so the verbatim deterministic source below remains authoritative
+    // and searchable.
+    sections.push('Organized page summary (verify exact details against the source facts below)')
     sections.push(organizedContent.trim())
-    return sections.filter(Boolean).join('\n\n')
   }
 
-  // Deterministic fallback (tidy pass disabled or unavailable).
+  // Deterministic source content is always retained. In particular, do not let
+  // an AI tidy pass replace prices, addresses, bed/bath counts or availability.
   if (extracted.description) sections.push(`Meta description: ${extracted.description}`)
   if (processed.summary) sections.push(`Summary: ${processed.summary}`)
 

@@ -5,6 +5,11 @@ import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 import { loadAiConfig } from '@/lib/ai/config'
 import { knowledgeContextFor } from '@/lib/ai/generate'
+import {
+  buildKnowledgeRetrievalQuery,
+  hasUngroundedMoneyClaim,
+  isInventoryKnowledgeQuery,
+} from '@/lib/ai/knowledge'
 import { resolveAgentForTurn } from '@/lib/ai/agent-resolver'
 import { Resend } from 'resend'
 
@@ -146,6 +151,10 @@ export async function POST(request: Request) {
     }
 
     const lastMessage = messages[messages.length - 1] as ChatMessage
+    const conversationContext = messages
+      .slice(Math.max(0, messages.length - 7), -1)
+      .map((message: ChatMessage) => `${message.role}: ${message.parts}`)
+      .join('\n')
 
     // Resolve the correct agent persona (channel default → listing-specific),
     // plus knowledge + listing context.
@@ -163,6 +172,7 @@ export async function POST(request: Request) {
         suggestedAgentId: suggestedAgentId || null,
         contextListingId: contextListingId || null,
         incomingText: lastMessage?.parts || '',
+        conversationContext,
         listingLimit: 20,
       })
       resolvedAgentId = resolved.agentId
@@ -231,7 +241,12 @@ export async function POST(request: Request) {
       ? functionDeclarations
       : functionDeclarations.filter((declaration) => declaration.name !== 'get_property_info')
 
-    const model = getGeminiModel(aiConfig?.model, aiConfig?.apiKey || undefined)
+    const model = getGeminiModel(aiConfig?.model, aiConfig?.apiKey || undefined, {
+      // External-site inventory is retrieved text, not a database tool result.
+      // Keep factual listing answers deterministic instead of using Gemini's
+      // comparatively creative default temperature.
+      temperature: websiteEnabled ? aiConfig?.temperature : 0.1,
+    })
 
     const chat = model.startChat({
       systemInstruction: {
@@ -425,6 +440,21 @@ export async function POST(request: Request) {
       )
 
       text = followUpResult.response.text() || text || ''
+    }
+
+    const externalInventoryQuestion =
+      !websiteEnabled &&
+      isInventoryKnowledgeQuery(
+        buildKnowledgeRetrievalQuery(lastMessage?.parts || '', conversationContext)
+      )
+    if (
+      externalInventoryQuestion &&
+      text &&
+      hasUngroundedMoneyClaim(text, knowledgeBlock)
+    ) {
+      console.warn('[chat] blocked an ungrounded external-listing price claim')
+      text =
+        "I don't have a verified price for that property in the current website information. I can have the team confirm it for you."
     }
 
     if (!text || text.trim() === '') {

@@ -1,4 +1,9 @@
-import { assertPublicHttpUrl, sameWebsiteDomain, WebsiteImportError } from './url'
+import {
+  assertPublicHttpUrl,
+  retainContentIdentityQuery,
+  sameWebsiteDomain,
+  WebsiteImportError,
+} from './url'
 
 export interface FetchTextOptions {
   rootUrl?: string
@@ -110,7 +115,7 @@ function normalizeFetchUrl(input: string, base?: string): string {
   url.username = ''
   url.password = ''
   url.hash = ''
-  url.search = ''
+  retainContentIdentityQuery(url)
   url.hostname = url.hostname.toLowerCase()
   url.pathname = normalizeFetchPathname(url.pathname)
   return url.toString()

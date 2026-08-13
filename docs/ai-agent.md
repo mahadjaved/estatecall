@@ -76,7 +76,12 @@ tokens dropped, and the rest joined with `|`, letting `ts_rank` order by
 relevance.
 
 This is lexical-only on purpose: it works on any Supabase project with no
-pgvector extension and no embeddings key.
+pgvector extension and no embeddings key. Short follow-up questions reuse a
+small recent-conversation tail for retrieval (so “what is its price?” retains
+the selected property name). Results are balanced across documents, and
+external-inventory questions are source-filtered to website imports before they
+enter the prompt. A final response guard blocks any generated price that is not
+present in the retrieved source.
 
 ---
 
@@ -89,17 +94,21 @@ Knowledge Base document (`source_type = 'website_import'`). Re-importing
 re-crawls and updates changed pages, skips unchanged ones, and removes pages
 that disappeared from the site.
 
-Each imported page passes through an **invisible AI tidy pass**: the business's
-own configured provider/model (Setup tab, BYO key with the usual env fallbacks)
-reorganizes the raw scrape into a clean, factual brief before it is indexed.
-When the tidy pass succeeds, its brief becomes the whole page body in the
-Knowledge Base document (after a minimal source header); when it is
-unavailable or disabled, the deterministic raw extraction is stored instead.
-The pass is best-effort — any failure keeps the deterministic raw content, so
-imports can never break because of it — and every call is logged to the Usage
-tab under *Website import*. Set `WEBSITE_IMPORT_AI_TIDY=off` to disable it.
-HTML entities left over from the source site (including double-encoded ones
-like `&amp;amp;`) are decoded during extraction.
+Each imported non-inventory page may pass through an **invisible AI tidy pass**:
+the business's configured provider/model (Setup tab, BYO key with the usual env
+fallbacks) reorganizes noisy copy into a clean navigation summary. The summary
+never replaces the deterministic extraction: exact source text and structured
+facts remain in the indexed document. Pages containing listing facts bypass
+the tidy pass completely, so a second AI cannot omit or alter a price, address,
+bed/bath count, or availability value before the answering AI sees it. Calls
+are logged to the Usage tab under *Website import*. Set
+`WEBSITE_IMPORT_AI_TIDY=off` to disable the optional summaries.
+
+The importer reads visible HTML plus JSON-LD/Next.js hydration data, preserves
+listing-identity query parameters (for example `?property_id=123`), accepts
+listing subdomains, and prioritizes property URLs when a large sitemap exceeds
+the crawl budget. HTML entities left over from the source site (including
+double-encoded ones like `&amp;amp;`) are decoded during extraction.
 
 ### Interaction with the website builder toggle
 

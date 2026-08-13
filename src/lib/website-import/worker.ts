@@ -14,6 +14,10 @@ const RUNNING_STATUSES: WebsiteImportStatus[] = ['queued', 'crawling', 'processi
 const TERMINAL_PAGE_STATUSES = new Set(['imported', 'unchanged', 'skipped', 'failed'])
 const STALE_LOCK_MS = 15 * 60 * 1000
 const MIN_MEANINGFUL_WORDS = 25
+// Bump whenever deterministic document construction changes. An unchanged
+// source page is rebuilt once under the new format instead of keeping an old
+// AI-only summary forever.
+const KNOWLEDGE_FORMAT_VERSION = 2
 
 type JsonObject = Record<string, unknown>
 
@@ -256,9 +260,17 @@ async function processOnePage(
       source_url: response.url,
       imported_at: now,
       crawl_version: crawlVersion,
+      knowledge_format_version: KNOWLEDGE_FORMAT_VERSION,
     }
 
-    if (page.content_hash === hash && page.knowledge_document_id) {
+    const existingFormatVersion = Number(
+      (page.metadata as Record<string, unknown> | null)?.knowledge_format_version || 0
+    )
+    if (
+      page.content_hash === hash &&
+      page.knowledge_document_id &&
+      existingFormatVersion === KNOWLEDGE_FORMAT_VERSION
+    ) {
       seenContentHashes.add(hash)
       await supabase
         .from('ai_knowledge_documents')
@@ -297,12 +309,16 @@ async function processOnePage(
     // Invisible AI tidy pass: reorganize the raw scrape into a clean brief so
     // the Knowledge Base reads neatly. Best-effort — on any failure the
     // deterministic raw content is stored instead.
-    const organizedContent = await tidyWebsitePageContent({
-      config: tidyConfig,
-      pageUrl: response.url,
-      pageTitle: processed.title,
-      rawText: extracted.text,
-    })
+    const containsInventoryFacts =
+      processed.pageType === 'property' || processed.propertyInformation.length > 0
+    const organizedContent = containsInventoryFacts
+      ? null
+      : await tidyWebsitePageContent({
+          config: tidyConfig,
+          pageUrl: response.url,
+          pageTitle: processed.title,
+          rawText: extracted.text,
+        })
     const pageMetadata = { ...metadata, ai_tidied: Boolean(organizedContent) }
 
     const content = buildKnowledgeDocumentContent({

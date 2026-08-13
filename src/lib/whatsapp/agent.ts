@@ -22,6 +22,7 @@ import {
   logAiUsage,
 } from '@/lib/ai/generate'
 import { resolveAgentForTurn } from '@/lib/ai/agent-resolver'
+import { hasUngroundedMoneyClaim } from '@/lib/ai/knowledge'
 import { createServiceClient } from './supabase'
 import { getConversationHistory } from './store'
 import { normalizePhone } from './graph'
@@ -339,6 +340,10 @@ export async function generateWhatsAppReply(params: {
         businessId: params.businessId,
         channel: 'whatsapp',
         incomingText: params.incomingText,
+        conversationContext: priorTurns
+          .slice(-6)
+          .map((message) => `${message.sender}: ${message.content}`)
+          .join('\n'),
         listingLimit: 12,
         suggestedAgentId: whatsappDefaultAgentId,
       })
@@ -388,7 +393,7 @@ export async function generateWhatsAppReply(params: {
       }
 
       const result = await generateReply({
-        config: aiConfig,
+        config: resolved.websiteEnabled ? aiConfig : { ...aiConfig, temperature: 0.1 },
         systemPrompt,
         messages: [
           ...priorTurns.map((m) => ({
@@ -423,6 +428,14 @@ export async function generateWhatsAppReply(params: {
         reply.handedOff = true
         reply.text = reply.text.split(HANDOFF_SENTINEL).join('').trim() || FALLBACK_REPLY
       }
+      if (
+        !resolved.websiteEnabled &&
+        hasUngroundedMoneyClaim(reply.text, resolved.knowledge)
+      ) {
+        console.warn('[whatsapp] blocked an ungrounded external-listing price claim')
+        reply.text =
+          "I don't have a verified price for that property in the current website information. I can ask the team to confirm it for you."
+      }
       return reply
     } catch (err) {
       const message = err instanceof Error ? err.message : 'AI generation failed'
@@ -452,6 +465,10 @@ export async function generateWhatsAppReply(params: {
       businessId: params.businessId,
       channel: 'whatsapp',
       incomingText: params.incomingText,
+      conversationContext: priorTurns
+        .slice(-6)
+        .map((message) => `${message.sender}: ${message.content}`)
+        .join('\n'),
       listingLimit: 12,
       suggestedAgentId: whatsappDefaultAgentId,
     })
@@ -466,12 +483,13 @@ export async function generateWhatsAppReply(params: {
     const firstUserIdx = priorTurns.findIndex((m) => m.sender === 'user')
     const trimmed = firstUserIdx === -1 ? [] : priorTurns.slice(firstUserIdx)
 
-    const model = getGeminiModel(aiConfig?.model, aiConfig?.apiKey || undefined)
-
     // One inventory source per mode, shared with the website widget: the
     // built-in listing database when the builder is on, otherwise ONLY the
     // Knowledge Base imported from the business's own website.
     const websiteEnabled = resolved.websiteEnabled
+    const model = getGeminiModel(aiConfig?.model, aiConfig?.apiKey || undefined, {
+      temperature: websiteEnabled ? aiConfig?.temperature : 0.1,
+    })
 
     let systemText = getWhatsAppSystemPrompt(params.businessName, resolved.listings || undefined, {
       listingsEnabled: websiteEnabled,
@@ -632,6 +650,15 @@ export async function generateWhatsAppReply(params: {
       if (!isTopOfHour(parsed.bookingData.preferred_time)) {
         console.warn('[whatsapp] booking time not top of hour:', parsed.bookingData.preferred_time)
       }
+    }
+
+    if (
+      !websiteEnabled &&
+      hasUngroundedMoneyClaim(reply.text, resolved.knowledge)
+    ) {
+      console.warn('[whatsapp] blocked an ungrounded external-listing price claim')
+      reply.text =
+        "I don't have a verified price for that property in the current website information. I can ask the team to confirm it for you."
     }
 
     const meta = result.response.usageMetadata

@@ -87,6 +87,155 @@ export async function reindexDocument(documentId: string, businessId: string, co
   return chunks.length
 }
 
+export interface SearchKnowledgeOptions {
+  limit?: number
+  agentId?: string | null
+  /** Exclude the inventory scraped from an external website. */
+  excludeWebsiteImport?: boolean
+  /** Restrict retrieval to one source. Used when the external site is the
+   * authoritative inventory, so a similarly-worded FAQ cannot crowd a listing
+   * out of the small context window. */
+  sourceType?: 'manual' | 'website_import'
+}
+
+const INVENTORY_LANGUAGE =
+  /\b(property|properties|listing|listings|house|houses|home|homes|apartment|apartments|condo|condos|townhouse|villa|land|commercial|rent|rental|sale|buy|purchase|price|cost|bed|beds|bedroom|bedrooms|bath|bathroom|sq\.?\s*ft|square\s+feet|available|availability|mls)\b/i
+
+const CONTEXT_DEPENDENT_QUESTION =
+  /\b(it|its|that|this|one|ones|first|second|third|last|former|latter|there|they|them|those|these|price|cost|details?|more|bedrooms?|bathrooms?|size|area|address|location|available|availability|how much|tell me more|what about)\b/i
+
+/** Whether a turn is asking about real-estate inventory rather than policy or
+ * general business knowledge. Exported so every channel applies the same
+ * source boundary. */
+export function isInventoryKnowledgeQuery(text: string): boolean {
+  return INVENTORY_LANGUAGE.test(text || '')
+}
+
+/**
+ * Retrieval used to search only the latest message. Follow-ups such as "what
+ * is its price?" therefore lost the listing name from the previous turn and
+ * matched an arbitrary price chunk. Carry a small amount of recent context
+ * only for short/anaphoric turns; specific standalone questions stay clean.
+ */
+export function buildKnowledgeRetrievalQuery(current: string, conversationContext?: string | null): string {
+  const question = (current || '').trim()
+  const context = (conversationContext || '').trim()
+  if (!question || !context) return question
+
+  const wordCount = question.split(/\s+/u).filter(Boolean).length
+  if (wordCount > 14 || !CONTEXT_DEPENDENT_QUESTION.test(question)) return question
+
+  // The tail contains the immediately preceding listing selection. A cap also
+  // prevents a long chat transcript from diluting full-text ranking.
+  const contextTail = context.slice(-1_800)
+  return `${question}\n${contextTail}`
+}
+
+const MONEY_CLAIM_PATTERN =
+  /(?:[$£€₨]\s*\d[\d,.]*(?:\s*(?:k|m|million|billion))?|\b(?:USD|GBP|EUR|AED|PKR|CAD|AUD|INR)\s*\d[\d,.]*(?:\s*(?:k|m|million|billion))?|\b\d[\d,.]*(?:\s*(?:k|m|million|billion))?\s*(?:USD|GBP|EUR|AED|PKR|CAD|AUD|INR)\b)/gi
+
+function moneyAmountSignature(value: string): string {
+  const amount = value.match(/\d[\d,.]*/)?.[0] || ''
+  return amount.replace(/\D/g, '')
+}
+
+/**
+ * Last-line defence against a model inventing a price in external inventory
+ * mode. Formatting may change, so compare normalized digits; a price that does
+ * not occur anywhere in the retrieved source is not allowed through.
+ */
+export function hasUngroundedMoneyClaim(response: string, knowledgeContext: string): boolean {
+  const claims = response.match(MONEY_CLAIM_PATTERN) || []
+  if (claims.length === 0) return false
+  const explicitPriceValues = Array.from(
+    knowledgeContext.matchAll(/\b(?:price|low price|high price|asking price)\s*:?\s*(?:[A-Z]{3}\s*)?([$£€₨]?\s*\d[\d,.]*)/gi),
+    (match) => match[1]
+  )
+  const sourceAmounts = new Set(
+    [...(knowledgeContext.match(MONEY_CLAIM_PATTERN) || []), ...explicitPriceValues]
+      .map(moneyAmountSignature)
+      .filter(Boolean)
+  )
+  return claims.some((claim) => {
+    const amount = moneyAmountSignature(claim)
+    return Boolean(amount) && !sourceAmounts.has(amount)
+  })
+}
+
+interface DocumentSourceRow {
+  id: string
+  source_type?: string | null
+}
+
+/**
+ * Keep enough context from one matching document to answer a detail question,
+ * while preventing a long page from occupying every result slot.
+ */
+function balanceHits(hits: KnowledgeHit[], limit: number): KnowledgeHit[] {
+  const selected: KnowledgeHit[] = []
+  const perDocument = new Map<string, number>()
+  const seen = new Set<string>()
+
+  for (const hit of hits) {
+    if (selected.length >= limit) break
+    if (seen.has(hit.id)) continue
+    const count = perDocument.get(hit.document_id) || 0
+    if (count >= 2) continue
+    seen.add(hit.id)
+    perDocument.set(hit.document_id, count + 1)
+    selected.push(hit)
+  }
+
+  // A very small result set may only have chunks from one document. Do not
+  // discard useful matches just to enforce diversity.
+  if (selected.length < limit) {
+    for (const hit of hits) {
+      if (selected.length >= limit) break
+      if (seen.has(hit.id)) continue
+      seen.add(hit.id)
+      selected.push(hit)
+    }
+  }
+
+  return selected
+}
+
+async function filterRpcHitsBySource(
+  hits: KnowledgeHit[],
+  opts: Required<Pick<SearchKnowledgeOptions, 'excludeWebsiteImport'>> & Pick<SearchKnowledgeOptions, 'sourceType'>
+): Promise<KnowledgeHit[]> {
+  if (!opts.excludeWebsiteImport && !opts.sourceType) return hits
+
+  const supabase = createServiceClient()
+  if (!supabase || hits.length === 0) return []
+  const documentIds = [...new Set(hits.map((hit) => hit.document_id))]
+  const { data, error } = await supabase
+    .from('ai_knowledge_documents')
+    .select('id, source_type')
+    .in('id', documentIds)
+
+  // A required source boundary is a correctness boundary. If it cannot be
+  // verified, use the direct-table fallback rather than leaking the wrong
+  // inventory into the prompt.
+  if (error) {
+    console.error('[ai] could not verify knowledge sources:', error.message)
+    return []
+  }
+
+  const sourceByDocument = new Map(
+    ((data || []) as DocumentSourceRow[]).map((row) => [row.id, row.source_type || 'manual'])
+  )
+
+  return hits
+    .filter((hit) => {
+      const sourceType = sourceByDocument.get(hit.document_id) || 'manual'
+      if (opts.sourceType && sourceType !== opts.sourceType) return false
+      if (opts.excludeWebsiteImport && sourceType === 'website_import') return false
+      return true
+    })
+    .map((hit) => ({ ...hit, sourceType: sourceByDocument.get(hit.document_id) || 'manual' }))
+}
+
 /** Retrieve the most relevant chunks for a question. Never throws.
  *
  * When `agentId` is provided, results include both business-wide chunks
@@ -95,68 +244,58 @@ export async function reindexDocument(documentId: string, businessId: string, co
 export async function searchKnowledge(
   businessId: string,
   query: string,
-  limit:
-    | number
-    | { limit?: number; agentId?: string | null; excludeWebsiteImport?: boolean } = 4
+  limit: number | SearchKnowledgeOptions = 4
 ): Promise<KnowledgeHit[]> {
   const supabase = createServiceClient()
   if (!supabase || !query.trim()) return []
 
   const opts =
     typeof limit === 'number'
-      ? { limit, agentId: null as string | null, excludeWebsiteImport: false }
+      ? {
+          limit,
+          agentId: null as string | null,
+          excludeWebsiteImport: false,
+          sourceType: undefined as SearchKnowledgeOptions['sourceType'],
+        }
       : {
           limit: limit.limit ?? 4,
           agentId: limit.agentId ?? null,
           excludeWebsiteImport: limit.excludeWebsiteImport ?? false,
+          sourceType: limit.sourceType,
         }
 
+  // Source filtering happens after the legacy RPC because deployed versions of
+  // search_ai_knowledge have no source argument. Ask it for a wider candidate
+  // set so manual documents cannot consume all slots before filtering.
+  const candidateLimit = Math.max(opts.limit * (opts.sourceType || opts.excludeWebsiteImport ? 12 : 4), 24)
   const rpcArgs: Record<string, unknown> = {
     target_business_id: businessId,
     query_text: query,
-    match_limit: opts.limit,
+    match_limit: candidateLimit,
   }
   if (opts.agentId) rpcArgs.target_agent_id = opts.agentId
 
   const { data, error } = await supabase.rpc('search_ai_knowledge', rpcArgs)
 
   if (!error && data && data.length > 0) {
-    const hits = data as KnowledgeHit[]
-    // The RPC has no source filter, so imported-website chunks are dropped
-    // here. See the `excludeWebsiteImport` note on the caller: the scraped
-    // site and the listing database are alternative inventories, never both.
-    if (!opts.excludeWebsiteImport) return hits
-    const ids = [...new Set(hits.map((h) => h.document_id))]
-    if (ids.length === 0) return hits
-    const { data: docs } = await supabase
-      .from('ai_knowledge_documents')
-      .select('id, source_type')
-      .in('id', ids)
-    const imported = new Set(
-      ((docs || []) as Array<{ id: string; source_type?: string }>)
-        .filter((d) => d.source_type === 'website_import')
-        .map((d) => d.id)
-    )
-    const kept = hits.filter((h) => !imported.has(h.document_id))
-    if (kept.length > 0) return kept
-    // Everything matched was imported — fall through to the manual-only
-    // fallback below rather than returning imported content.
+    const candidates = await filterRpcHitsBySource(data as KnowledgeHit[], opts)
+    if (candidates.length > 0) return balanceHits(candidates, opts.limit)
   }
 
   if (error) {
     console.error('[ai] knowledge search RPC failed, trying fallback:', error.message)
   }
 
-  // Fallback path for older deployments where the RPC has not been applied
-  // yet, or for natural-language queries that full-text search ranks too
-  // strictly. This keeps the dashboard's "Test retrieval" button useful
-  // instead of silently returning nothing.
+  // Fallback path for older deployments where the RPC has not been applied,
+  // and for source-filtered searches whose RPC candidate set was exhausted.
+  // Filter in PostgREST before limiting; the old implementation selected an
+  // arbitrary first 50 chunks and made later imported listings unreachable.
   const terms = query
-    .toLowerCase()
-    .split(/\s+/)
-    .map((term) => term.replace(/[^a-z0-9]/g, ''))
-    .filter((term) => term.length >= 3)
-    .slice(0, 8)
+    .toLocaleLowerCase()
+    .split(/\s+/u)
+    .map((term) => term.replace(/[^\p{L}\p{N}]/gu, ''))
+    .filter((term) => term.length >= 2)
+    .slice(0, 12)
 
   if (terms.length === 0) return []
 
@@ -164,9 +303,15 @@ export async function searchKnowledge(
     .from('ai_knowledge_chunks')
     .select('id, document_id, content, ai_knowledge_documents!inner(title, source_type)')
     .eq('business_id', businessId)
-    .limit(Math.max(opts.limit * 20, 50))
+    .or(terms.map((term) => `content.ilike.%${term}%`).join(','))
+    .limit(Math.max(opts.limit * 100, 500))
 
   if (opts.agentId) fallbackQuery = fallbackQuery.or(`agent_id.is.null,agent_id.eq.${opts.agentId}`)
+  if (opts.sourceType) {
+    fallbackQuery = fallbackQuery.eq('ai_knowledge_documents.source_type', opts.sourceType)
+  } else if (opts.excludeWebsiteImport) {
+    fallbackQuery = fallbackQuery.neq('ai_knowledge_documents.source_type', 'website_import')
+  }
 
   const { data: fallbackRows, error: fallbackError } = await fallbackQuery
   if (fallbackError) {
@@ -174,25 +319,37 @@ export async function searchKnowledge(
     return []
   }
 
-  return ((fallbackRows || []) as Array<any>)
+  const normalizedTerms = [...new Set(terms)]
+  const phrase = normalizedTerms.join(' ')
+  const ranked = ((fallbackRows || []) as Array<Record<string, unknown>>)
     .map((row) => {
       const content = String(row.content || '')
-      const haystack = content.toLowerCase()
-      const score = terms.reduce((acc, term) => acc + (haystack.includes(term) ? 1 : 0), 0)
-      const doc = Array.isArray(row.ai_knowledge_documents) ? row.ai_knowledge_documents[0] : row.ai_knowledge_documents
+      const normalizedContent = content
+        .toLocaleLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, ' ')
+        .trim()
+      const embedded = row.ai_knowledge_documents
+      const doc = Array.isArray(embedded) ? embedded[0] : embedded
+      const document = (doc || {}) as { title?: string; source_type?: string }
+      const normalizedTitle = String(document.title || '').toLocaleLowerCase()
+      const matchedTerms = normalizedTerms.filter((term) => normalizedContent.includes(term))
+      const titleMatches = normalizedTerms.filter((term) => normalizedTitle.includes(term)).length
+      const phraseBonus = phrase.length > 2 && normalizedContent.includes(phrase) ? 2 : 0
+      const score = (matchedTerms.length + titleMatches * 1.5 + phraseBonus) / Math.max(normalizedTerms.length, 1)
+
       return {
-        id: row.id,
-        document_id: row.document_id,
+        id: String(row.id),
+        document_id: String(row.document_id),
         content,
-        title: doc?.title || 'Knowledge document',
-        sourceType: doc?.source_type as string | undefined,
-        rank: score / Math.max(terms.length, 1),
-      }
+        title: document.title || 'Knowledge document',
+        sourceType: document.source_type || 'manual',
+        rank: score,
+      } satisfies KnowledgeHit
     })
     .filter((hit) => hit.rank > 0)
-    .filter((hit) => !opts.excludeWebsiteImport || hit.sourceType !== 'website_import')
     .sort((a, b) => b.rank - a.rank)
-    .slice(0, opts.limit) as KnowledgeHit[]
+
+  return balanceHits(ranked, opts.limit)
 }
 
 /** Render retrieved chunks as a prompt block. */

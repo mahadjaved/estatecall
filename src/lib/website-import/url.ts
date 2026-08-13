@@ -100,7 +100,13 @@ export function normalizeHostname(hostname: string): string {
 export function sameWebsiteDomain(candidate: string | URL, root: string | URL): boolean {
   const candidateUrl = typeof candidate === 'string' ? new URL(candidate) : candidate
   const rootUrl = typeof root === 'string' ? new URL(root) : root
-  return normalizeHostname(candidateUrl.hostname) === normalizeHostname(rootUrl.hostname)
+  const candidateHostname = normalizeHostname(candidateUrl.hostname)
+  const rootHostname = normalizeHostname(rootUrl.hostname)
+
+  // Realtor sites commonly keep property details on listings.example.com.
+  // Treat child subdomains as part of a root-domain import, but never accept a
+  // lookalike hostname such as evil-example.com.
+  return candidateHostname === rootHostname || candidateHostname.endsWith(`.${rootHostname}`)
 }
 
 export function normalizeWebsiteUrl(input: string): string {
@@ -147,9 +153,11 @@ export function canonicalizeCrawlUrl(input: string, base?: string | URL): string
   url.hash = ''
   stripTrackingQuery(url)
 
-  // Query-string variants commonly create infinite calendars/search spaces.
-  // For website knowledge we prefer canonical public content pages.
-  url.search = ''
+  // Most filters/calendars should collapse to their canonical path, but many
+  // MLS/IDX sites identify a listing only with ?property_id=… or ?mls=… . The
+  // old blanket `url.search = ''` turned every detail page into the same URL
+  // and silently imported at most one property.
+  retainContentIdentityQuery(url)
 
   url.hostname = url.hostname.toLowerCase()
   url.pathname = normalizePathname(url.pathname)
@@ -181,6 +189,33 @@ function stripTrackingQuery(url: URL) {
       url.searchParams.delete(key)
     }
   }
+}
+
+const CONTENT_IDENTITY_QUERY_KEYS = new Set([
+  'id',
+  'lid',
+  'listing',
+  'listingid',
+  'listing_id',
+  'mls',
+  'mlsid',
+  'mls_id',
+  'p',
+  'pid',
+  'property',
+  'propertyid',
+  'property_id',
+  'slug',
+])
+
+/** Retain only parameters that identify a content record, not search filters. */
+export function retainContentIdentityQuery(url: URL): void {
+  for (const key of Array.from(url.searchParams.keys())) {
+    if (!CONTENT_IDENTITY_QUERY_KEYS.has(key.toLocaleLowerCase())) {
+      url.searchParams.delete(key)
+    }
+  }
+  url.searchParams.sort()
 }
 
 export function isLikelyContentPage(input: string): boolean {

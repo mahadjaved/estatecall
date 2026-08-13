@@ -13,7 +13,17 @@ export function getGemini(overrideKey?: string) {
  * working; the AI Agent suite passes the business's configured model and its
  * own bring-your-own key.
  */
-export function getGeminiModel(model?: string, overrideKey?: string) {
+export function getGeminiModel(
+  model?: string,
+  overrideKey?: string,
+  options?: { temperature?: number }
+) {
   const genAI = getGemini(overrideKey)
-  return genAI.getGenerativeModel({ model: model || process.env.GOOGLE_AI_MODEL || 'gemini-2.0-flash' })
+  const temperature = options?.temperature
+  return genAI.getGenerativeModel({
+    model: model || process.env.GOOGLE_AI_MODEL || 'gemini-2.0-flash',
+    ...(typeof temperature === 'number' && Number.isFinite(temperature)
+      ? { generationConfig: { temperature } }
+      : {}),
+  })
 }

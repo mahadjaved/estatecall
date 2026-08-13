@@ -147,4 +147,5 @@ export interface KnowledgeHit {
   title: string
   content: string
   rank: number
+  sourceType?: string
 }

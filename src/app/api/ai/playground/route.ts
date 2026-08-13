@@ -10,7 +10,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requirePermission, isDenied } from '@/lib/business/require-role'
 import { loadAiConfig } from '@/lib/ai/config'
 import { buildSystemPrompt, generateReply, knowledgeContextFor, logAiUsage } from '@/lib/ai/generate'
-import { searchKnowledge } from '@/lib/ai/knowledge'
+import {
+  buildKnowledgeRetrievalQuery,
+  hasUngroundedMoneyClaim,
+  isInventoryKnowledgeQuery,
+  searchKnowledge,
+} from '@/lib/ai/knowledge'
+import { resolveAgentForTurn } from '@/lib/ai/agent-resolver'
 import { AiError, type ChatMessage } from '@/lib/ai/types'
 
 export const runtime = 'nodejs'
@@ -59,20 +65,66 @@ export async function POST(request: NextRequest) {
   if (body.use_knowledge_base !== undefined) config.useKnowledgeBase = Boolean(body.use_knowledge_base)
 
   const lastUser = [...turns].reverse().find((t) => t.role === 'user')?.content || ''
-  const knowledge = await knowledgeContextFor(config, lastUser)
-  const hits = config.useKnowledgeBase ? await searchKnowledge(auth.businessId, lastUser) : []
+  const conversationContext = turns
+    .slice(0, -1)
+    .slice(-6)
+    .map((turn) => `${turn.role}: ${turn.content}`)
+    .join('\n')
+  const resolved = await resolveAgentForTurn({
+    businessId: auth.businessId,
+    channel: 'playground',
+    incomingText: lastUser,
+    conversationContext,
+    listingLimit: 18,
+  })
+  const retrievalQuery = buildKnowledgeRetrievalQuery(lastUser, conversationContext)
+  const inventoryQuestion = isInventoryKnowledgeQuery(retrievalQuery)
+  const knowledge =
+    resolved.knowledge ||
+    (resolved.websiteEnabled
+      ? await knowledgeContextFor(config, retrievalQuery, resolved.agentId, true)
+      : '')
+  const hits =
+    config.useKnowledgeBase || !resolved.websiteEnabled
+      ? await searchKnowledge(auth.businessId, retrievalQuery, {
+          limit: resolved.websiteEnabled ? 4 : 10,
+          agentId: resolved.websiteEnabled ? resolved.agentId : null,
+          excludeWebsiteImport: resolved.websiteEnabled,
+          sourceType:
+            !resolved.websiteEnabled && inventoryQuestion ? 'website_import' : undefined,
+        })
+      : []
+
+  const externalInventoryInstructions = !resolved.websiteEnabled
+    ? [
+        'EXTERNAL WEBSITE INVENTORY MODE:',
+        'The built-in listings database is disabled. For every property, price, address, feature, and availability claim, use only the KNOWLEDGE BASE excerpts imported from the business website.',
+        'Never infer or invent a missing listing fact. If the excerpts do not contain it, say that the information is not available and offer a human follow-up.',
+      ].join('\n')
+    : ''
 
   const systemPrompt = buildSystemPrompt({
     businessName: auth.businessName,
-    systemPrompt: config.systemPrompt,
+    systemPrompt: [config.systemPrompt, resolved.systemPrompt, externalInventoryInstructions]
+      .filter(Boolean)
+      .join('\n\n'),
     knowledge,
+    listings: resolved.listings,
     autoReply: Boolean(body.auto_reply_mode),
   })
 
   const started = Date.now()
   try {
-    const result = await generateReply({ config, systemPrompt, messages: turns })
+    const result = await generateReply({
+      config: resolved.websiteEnabled ? config : { ...config, temperature: 0.1 },
+      systemPrompt,
+      messages: turns,
+    })
     const latency = Date.now() - started
+    const reply =
+      !resolved.websiteEnabled && hasUngroundedMoneyClaim(result.text, knowledge)
+        ? "I don't have a verified price for that property in the current website information. I can have the team confirm it for you."
+        : result.text
 
     await logAiUsage({
       businessId: auth.businessId,
@@ -85,7 +137,7 @@ export async function POST(request: NextRequest) {
     })
 
     return NextResponse.json({
-      reply: result.text,
+      reply,
       handoff: result.handoff,
       usage: result.usage,
       latency_ms: latency,

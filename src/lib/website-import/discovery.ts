@@ -40,7 +40,9 @@ export async function discoverWebsite(inputUrl: string): Promise<DiscoveryResult
 
   if (sitemapResult.pages.length > 0) {
     sitemapUrl = sitemapResult.sitemapUrl
-    pages = prioritizeHomepage(homepage.url, sitemapResult.pages).slice(0, maxPages)
+    // Sitemaps often list years of blog posts before the active inventory.
+    // Rank likely property/detail URLs before applying the page budget.
+    pages = prioritizeHomepage(homepage.url, prioritizeContentPages(sitemapResult.pages)).slice(0, maxPages)
   } else {
     pages = await crawlInternalLinks(homepage.url, rootUrl, homepage.text, robots.isAllowed, fetcher, maxPages)
   }
@@ -72,6 +74,9 @@ async function discoverFromSitemaps(
   ])
   const visitedSitemaps = new Set<string>()
   const pages: DiscoveredPage[] = []
+  const importBudget = websiteImportMaxPages()
+  const candidateBudget = Math.min(Math.max(importBudget * 12, 1_500), 10_000)
+  const perSitemapBudget = Math.min(Math.max(importBudget * 2, 500), 2_000)
   let firstSuccessfulSitemap: string | null = null
 
   async function visitSitemap(sitemapUrl: string, depth: number) {
@@ -102,15 +107,17 @@ async function discoverFromSitemaps(
     const childSitemaps = locs.filter((loc) => /sitemap/i.test(new URL(loc).pathname) && /\.xml(\.gz)?$/i.test(new URL(loc).pathname))
     for (const child of childSitemaps) await visitSitemap(child, depth + 1)
 
+    let addedFromThisSitemap = 0
     for (const loc of locs) {
+      if (pages.length >= candidateBudget || addedFromThisSitemap >= perSitemapBudget) break
       if (!sameWebsiteDomain(loc, rootUrl) || !isLikelyContentPage(loc) || !isAllowed(loc)) continue
       pages.push({ url: canonicalizeCrawlUrl(loc), source: 'sitemap' })
-      if (pages.length >= websiteImportMaxPages()) return
+      addedFromThisSitemap += 1
     }
   }
 
   for (const sitemapUrl of sitemapUrls) {
-    if (pages.length >= websiteImportMaxPages()) break
+    if (pages.length >= candidateBudget) break
     await visitSitemap(sitemapUrl, 0)
   }
 
@@ -205,6 +212,23 @@ function decodeXml(value: string): string {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+}
+
+function prioritizeContentPages(pages: DiscoveredPage[]): DiscoveredPage[] {
+  const score = (page: DiscoveredPage) => {
+    const path = decodeURIComponent(new URL(page.url).pathname).toLocaleLowerCase()
+    let value = 0
+    if (/\b(property|properties|listing|listings|real-estate|homes?|apartments?|condos?|villas?|for-sale|for-rent|rentals?|mls|idx)\b/.test(path.replace(/\//g, ' '))) value += 100
+    if (/\b(sale|rent|buy|residential|commercial|land)\b/.test(path.replace(/\//g, ' '))) value += 35
+    if (/\d{3,}/.test(path)) value += 10
+    if (/\b(blog|news|article|insights?|author|tag|category|archive)\b/.test(path.replace(/\//g, ' '))) value -= 100
+    return value
+  }
+
+  return pages
+    .map((page, index) => ({ page, index, score: score(page) }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map(({ page }) => page)
 }
 
 function prioritizeHomepage(homepageUrl: string, pages: DiscoveredPage[]): DiscoveredPage[] {
