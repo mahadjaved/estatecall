@@ -62,6 +62,15 @@ remaining available only as retrieval terms for follow-ups), and reopening a
 closed thread starts with a clean history boundary. This prevents stale
 WhatsApp-only transcript content from overriding the current Knowledge Base.
 
+Appointment confirmation is a deterministic, one-shot state transition. The
+draft must be persisted before YES/NO buttons are sent; a confirmation atomically
+consumes that exact draft before creating an appointment. Repeated or stale
+button taps are acknowledged without reaching the AI or creating another draft.
+The booked response displays appointment details without reusing the
+“Appointment Drafted / Please confirm” wrapper. Existing deployments should
+apply `supabase/migrations/fix_whatsapp_appointment_confirmation.sql` once; it
+removes duplicate pending rows and enforces one draft per contact.
+
 ### Handoff
 
 The model is taught to emit `[[HANDOFF]]` when it cannot help confidently, when

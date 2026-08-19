@@ -189,7 +189,63 @@ async function notifyWhatsAppInbound(input: {
 const APPOINTMENT_YES = 'appointment_confirm_yes'
 const APPOINTMENT_NO = 'appointment_confirm_no'
 
-function formatDraftMessage(data: Record<string, unknown>, customerPhone: string): string {
+type AppointmentConfirmationChoice = 'yes' | 'no'
+
+/** Resolve both current interactive replies and legacy quick-reply payloads. */
+export function appointmentConfirmationChoice(
+  message: WebhookMessage,
+  text: string,
+  allowNaturalLanguage: boolean
+): AppointmentConfirmationChoice | null {
+  const replyId =
+    message.interactive?.button_reply?.id ||
+    message.interactive?.list_reply?.id ||
+    (message.type === 'button' ? message.button?.payload : null)
+  if (replyId === APPOINTMENT_YES) return 'yes'
+  if (replyId === APPOINTMENT_NO) return 'no'
+  if (!allowNaturalLanguage) return null
+
+  const cleanedText = text.trim().toLowerCase()
+  const normalizedText = cleanedText.replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim()
+  const affirmativeExact = new Set([
+    'yes', 'y', 'yep', 'yeah', 'yup', 'ok', 'okay', 'sure', 'confirm', 'confirmed',
+    'correct', 'yes please', 'yes confirm', 'confirm appointment', 'that works',
+    'looks good', 'looks great', 'looks perfect', 'perfect', 'great',
+  ])
+  const negativeExact = new Set([
+    'no', 'nope', 'nah', 'n', 'cancel', 'stop', 'not right', 'change', 'incorrect', 'wrong',
+  ])
+  const startsWithAffirmative = /^(yes|yep|yeah|yup|confirm|confirmed|ok|okay|sure|looks good|looks great|looks perfect|correct|that works|perfect|great|yes please|yes confirm|y)\b/i.test(cleanedText)
+  const startsWithNegative = /^(no|nope|nah|cancel|not right|change|incorrect|wrong|n|stop)\b/i.test(cleanedText)
+  const isShort = cleanedText.length <= 25
+  const containsAffirmative = isShort && (
+    normalizedText.includes('yes') ||
+    normalizedText === 'y' ||
+    /\b(confirm|correct|ok|okay|sure)\b/.test(normalizedText)
+  )
+  const containsNegative = isShort && (
+    normalizedText.includes(' no ') ||
+    normalizedText === 'no' ||
+    normalizedText === 'n' ||
+    /\b(cancel|change|wrong|incorrect)\b/.test(normalizedText)
+  )
+
+  if (
+    affirmativeExact.has(cleanedText) ||
+    affirmativeExact.has(normalizedText) ||
+    startsWithAffirmative ||
+    containsAffirmative
+  ) return 'yes'
+  if (
+    negativeExact.has(cleanedText) ||
+    negativeExact.has(normalizedText) ||
+    startsWithNegative ||
+    containsNegative
+  ) return 'no'
+  return null
+}
+
+function formatAppointmentDetails(data: Record<string, unknown>, customerPhone: string): string {
   const name = (data.lead_name as string) || (data.name as string) || 'N/A'
   const phone = (data.lead_phone as string) || customerPhone
   const preferred = (data.preferred_time as string) || (data.scheduled_at as string) || ''
@@ -200,25 +256,26 @@ function formatDraftMessage(data: Record<string, unknown>, customerPhone: string
       const d = new Date(preferred)
       dateStr = d.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
       timeStr = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
-      // Ensure top of hour formatting like 3:00 PM
-      const hours = d.getHours()
-      const minutes = d.getMinutes()
-      if (minutes === 0) {
-        timeStr = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
-      }
     }
   } catch {}
   const notes = (data.notes as string) || ''
-  let msg = `Appointment Drafted\n\nName: ${name}\nPhone: ${phone}\nDate: ${dateStr}\nTime: ${timeStr}`
-  if (notes) msg += `\nNotes: ${notes}`
-  msg += `\n\nPlease confirm if this looks correct.`
-  return msg
+  let details = `Name: ${name}\nPhone: ${phone}\nDate: ${dateStr}\nTime: ${timeStr}`
+  if (notes) details += `\nNotes: ${notes}`
+  return details
+}
+
+function formatDraftMessage(data: Record<string, unknown>, customerPhone: string): string {
+  return `Appointment Drafted\n\n${formatAppointmentDetails(data, customerPhone)}\n\nPlease confirm if this looks correct.`
+}
+
+export function formatBookedMessage(data: Record<string, unknown>, customerPhone: string): string {
+  return `✅ Your appointment has been booked!\n\n${formatAppointmentDetails(data, customerPhone)}\n\nWe look forward to seeing you!`
 }
 
 async function getLatestDraft(businessId: string, contactId: string): Promise<{ id: string; data: Record<string, unknown> } | null> {
   const supabase = createServiceClient()
   if (!supabase) return null
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('whatsapp_appointment_drafts')
     .select('id, data')
     .eq('business_id', businessId)
@@ -226,6 +283,10 @@ async function getLatestDraft(businessId: string, contactId: string): Promise<{ 
     .order('created_at', { ascending: false })
     .limit(1)
     .maybeSingle()
+  if (error) {
+    console.error('[whatsapp] getLatestDraft failed:', error.message)
+    return null
+  }
   if (!data) return null
   return { id: (data as { id: string }).id, data: (data as { data: Record<string, unknown> }).data }
 }
@@ -265,12 +326,25 @@ async function hasRecentAppointment(
   }
 }
 
-async function storeDraft(businessId: string, contactId: string, draftData: Record<string, unknown>): Promise<void> {
+async function storeDraft(
+  businessId: string,
+  contactId: string,
+  draftData: Record<string, unknown>
+): Promise<boolean> {
   const supabase = createServiceClient()
-  if (!supabase) return
+  if (!supabase) return false
   try {
-    // Keep only one draft per contact - delete old
-    await supabase.from('whatsapp_appointment_drafts').delete().eq('business_id', businessId).eq('contact_id', contactId)
+    // Keep only one pending draft per contact. Do not send confirmation buttons
+    // unless persistence succeeds; otherwise YES would fall through to the AI.
+    const { error: deleteError } = await supabase
+      .from('whatsapp_appointment_drafts')
+      .delete()
+      .eq('business_id', businessId)
+      .eq('contact_id', contactId)
+    if (deleteError) {
+      console.error('[whatsapp] storeDraft cleanup error:', deleteError.message)
+      return false
+    }
     const { error } = await supabase.from('whatsapp_appointment_drafts').insert({
       business_id: businessId,
       contact_id: contactId,
@@ -278,16 +352,50 @@ async function storeDraft(businessId: string, contactId: string, draftData: Reco
     })
     if (error) {
       console.error('[whatsapp] storeDraft insert error:', error.message)
+      return false
     }
+    return true
   } catch (err) {
     console.error('[whatsapp] storeDraft failed:', err)
+    return false
   }
 }
 
-async function deleteDrafts(businessId: string, contactId: string): Promise<void> {
+async function deleteDrafts(businessId: string, contactId: string): Promise<boolean> {
   const supabase = createServiceClient()
-  if (!supabase) return
-  await supabase.from('whatsapp_appointment_drafts').delete().eq('business_id', businessId).eq('contact_id', contactId)
+  if (!supabase) return false
+  const { error } = await supabase
+    .from('whatsapp_appointment_drafts')
+    .delete()
+    .eq('business_id', businessId)
+    .eq('contact_id', contactId)
+  if (error) console.error('[whatsapp] deleteDrafts failed:', error.message)
+  return !error
+}
+
+/**
+ * Claim a draft before creating the appointment. Only one concurrent YES can
+ * delete this exact row; repeated/double taps become idempotent no-ops.
+ */
+async function consumeDraft(
+  businessId: string,
+  contactId: string,
+  draftId: string
+): Promise<boolean> {
+  const supabase = createServiceClient()
+  if (!supabase) return false
+  const { data, error } = await supabase
+    .from('whatsapp_appointment_drafts')
+    .delete()
+    .eq('id', draftId)
+    .eq('business_id', businessId)
+    .eq('contact_id', contactId)
+    .select('id')
+  if (error) {
+    console.error('[whatsapp] consumeDraft failed:', error.message)
+    return false
+  }
+  return Array.isArray(data) && data.length === 1
 }
 
 async function createAppointmentFromDraft(
@@ -467,7 +575,10 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
   const { text, aiText, mediaId } = extractContent(message)
 
   const interactiveReplyId =
-    message.interactive?.button_reply?.id || message.interactive?.list_reply?.id || null
+    message.interactive?.button_reply?.id ||
+    message.interactive?.list_reply?.id ||
+    (message.type === 'button' ? message.button?.payload : null) ||
+    null
 
   let mediaUrl: string | null = null
   if (mediaId && config.phone_number_id && config.access_token) {
@@ -525,92 +636,111 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
   // ------------------------------------------------------------------
   // Appointment confirmation via YES/NO buttons or natural text replies (WhatsApp flow)
   // ------------------------------------------------------------------
+  const explicitAppointmentChoice = appointmentConfirmationChoice(message, text, false)
   const draft = await getLatestDraft(config.business_id, contact.id)
+
+  // Old WhatsApp buttons remain tappable after a message is handled. Never let
+  // a repeated tap fall through to the AI, which used to generate a fresh
+  // BOOKING_DATA block and start the confirmation loop again.
+  if (!draft && explicitAppointmentChoice) {
+    const sent = await sendAndRecordText(config, {
+      contactId: contact.id,
+      to: customerPhone,
+      content: 'This appointment response has already been processed. No duplicate appointment or draft was created.',
+      sender: 'bot',
+      replyToMessageId: message.id,
+    })
+    if (sent.ok) summary.replies += 1
+    else summary.errors.push(sent.error || 'Failed to send appointment status')
+    return
+  }
+
   if (draft) {
-    const cleanedText = text.trim().toLowerCase()
-    const normalizedText = cleanedText.replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim()
-    const isYesButton = interactiveReplyId === APPOINTMENT_YES
-    const isNoButton = interactiveReplyId === APPOINTMENT_NO
+    const choice = explicitAppointmentChoice || appointmentConfirmationChoice(message, text, true)
+    if (choice) {
+      // Claim first. If two YES webhooks race, only one can delete this row and
+      // proceed to appointment creation.
+      const claimed = await consumeDraft(config.business_id, contact.id, draft.id)
+      if (!claimed) {
+        const sent = await sendAndRecordText(config, {
+          contactId: contact.id,
+          to: customerPhone,
+          content: 'This appointment response has already been processed. No duplicate appointment was created.',
+          sender: 'bot',
+          replyToMessageId: message.id,
+        })
+        if (sent.ok) summary.replies += 1
+        else summary.errors.push(sent.error || 'Failed to send appointment status')
+        return
+      }
 
-    const affirmativeExact = new Set([
-      'yes', 'y', 'yep', 'yeah', 'yup', 'ok', 'okay', 'sure', 'confirm', 'confirmed',
-      'correct', 'yes please', 'yes confirm', 'confirm appointment', 'that works',
-      'looks good', 'looks great', 'looks perfect', 'perfect', 'great'
-    ])
-    const negativeExact = new Set([
-      'no', 'nope', 'nah', 'n', 'cancel', 'stop', 'not right', 'change', 'incorrect', 'wrong'
-    ])
+      if (choice === 'yes') {
+        const preferredTime =
+          (draft.data.preferred_time as string) ||
+          (draft.data.scheduled_at as string) ||
+          ''
+        const alreadyBooked = preferredTime
+          ? await hasRecentAppointment(config.business_id, customerPhone, preferredTime)
+          : false
 
-    const startsWithAffirmative = /^(yes|yep|yeah|yup|confirm|confirmed|ok|okay|sure|looks good|looks great|looks perfect|correct|that works|perfect|great|yes please|yes confirm|y)\b/i.test(cleanedText)
-    const startsWithNegative = /^(no|nope|nah|cancel|not right|change|incorrect|wrong|n|stop)\b/i.test(cleanedText)
-
-    // For short messages, check if they contain affirmative/negative anywhere
-    const isShort = cleanedText.length <= 25
-    const containsAffirmative = isShort && (
-      normalizedText.includes('yes') ||
-      normalizedText === 'y' ||
-      /\b(confirm|correct|ok|okay|sure)\b/.test(normalizedText)
-    )
-    const containsNegative = isShort && (
-      normalizedText.includes(' no ') ||
-      normalizedText === 'no' ||
-      normalizedText === 'n' ||
-      /\b(cancel|change|wrong|incorrect)\b/.test(normalizedText)
-    )
-
-    const isAffirmative = isYesButton ||
-      affirmativeExact.has(cleanedText) ||
-      affirmativeExact.has(normalizedText) ||
-      startsWithAffirmative ||
-      containsAffirmative
-
-    const isNegative = isNoButton ||
-      negativeExact.has(cleanedText) ||
-      negativeExact.has(normalizedText) ||
-      startsWithNegative ||
-      containsNegative
-
-    if (isAffirmative || isNegative) {
-      const normalized = isAffirmative ? 'yes' : 'no'
-      if (normalized === 'yes') {
-        let agentIdForAppointment: string | null = null
-        try {
-          const supabase = createServiceClient()
-          if (supabase) {
-            const { data: cfg } = await supabase
-              .from('whatsapp_config')
-              .select('ai_agent_id')
-              .eq('business_id', config.business_id)
-              .limit(1)
-              .maybeSingle()
-            agentIdForAppointment = ((cfg as { ai_agent_id?: string | null } | null)?.ai_agent_id) ?? null
-          }
-        } catch {}
-        const result = await createAppointmentFromDraft(config.business_id, contact.id, customerPhone, draft.data, agentIdForAppointment)
-        if (result.ok) {
+        if (alreadyBooked) {
           await deleteDrafts(config.business_id, contact.id)
-          const confirmMsg = `✅ Your appointment has been booked!\n\n${formatDraftMessage(draft.data, customerPhone)}\n\nWe look forward to seeing you!`
           const sent = await sendAndRecordText(config, {
             contactId: contact.id,
             to: customerPhone,
-            content: confirmMsg,
+            content: `This appointment was already booked.\n\n${formatAppointmentDetails(draft.data, customerPhone)}\n\nNo duplicate appointment was created.`,
             sender: 'bot',
             replyToMessageId: message.id,
           })
           if (sent.ok) summary.replies += 1
-          else summary.errors.push(sent.error || 'Failed to send confirmation')
+          else summary.errors.push(sent.error || 'Failed to send appointment status')
         } else {
-          const errMsg = result.error || 'Could not book appointment.'
-          const sent = await sendAndRecordText(config, {
-            contactId: contact.id,
-            to: customerPhone,
-            content: `⚠️ ${errMsg}\n\nPlease choose a different date or time.`,
-            sender: 'bot',
-            replyToMessageId: message.id,
-          })
-          if (sent.ok) summary.replies += 1
-          if (!errMsg.includes('conflicts')) {
-            await deleteDrafts(config.business_id, contact.id)
+          let agentIdForAppointment: string | null = null
+          try {
+            const supabase = createServiceClient()
+            if (supabase) {
+              const { data: cfg } = await supabase
+                .from('whatsapp_config')
+                .select('ai_agent_id')
+                .eq('business_id', config.business_id)
+                .limit(1)
+                .maybeSingle()
+              agentIdForAppointment = ((cfg as { ai_agent_id?: string | null } | null)?.ai_agent_id) ?? null
+            }
+          } catch {}
+
+          const result = await createAppointmentFromDraft(
+            config.business_id,
+            contact.id,
+            customerPhone,
+            draft.data,
+            agentIdForAppointment
+          )
+          // Remove any older duplicate draft rows regardless of outcome. A
+          // failed confirmation must not remain armed and loop forever.
+          await deleteDrafts(config.business_id, contact.id)
+
+          if (result.ok) {
+            const sent = await sendAndRecordText(config, {
+              contactId: contact.id,
+              to: customerPhone,
+              content: formatBookedMessage(draft.data, customerPhone),
+              sender: 'bot',
+              replyToMessageId: message.id,
+            })
+            if (sent.ok) summary.replies += 1
+            else summary.errors.push(sent.error || 'Failed to send confirmation')
+          } else {
+            const errMsg = result.error || 'Could not book appointment.'
+            const sent = await sendAndRecordText(config, {
+              contactId: contact.id,
+              to: customerPhone,
+              content: `⚠️ ${errMsg}\n\nThe draft has been closed. Please tell me a different date or time and I will prepare a new one.`,
+              sender: 'bot',
+              replyToMessageId: message.id,
+            })
+            if (sent.ok) summary.replies += 1
+            else summary.errors.push(sent.error || 'Failed to send booking error')
           }
         }
       } else {
@@ -618,14 +748,19 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
         const sent = await sendAndRecordText(config, {
           contactId: contact.id,
           to: customerPhone,
-          content: `No problem! The draft has been cancelled.\n\nWhat would you like to change? You can tell me new date, time, or other details and I'll prepare a new draft.`,
+          content: `No problem! The draft has been cancelled.\n\nWhat would you like to change? You can tell me a new date, time, or other details and I'll prepare a new draft.`,
           sender: 'bot',
           replyToMessageId: message.id,
         })
         if (sent.ok) summary.replies += 1
+        else summary.errors.push(sent.error || 'Failed to send cancellation')
       }
+
       if (config.phone_number_id && config.access_token && message.id) {
-        void markMessageAsRead({ phoneNumberId: config.phone_number_id, accessToken: config.access_token }, message.id)
+        void markMessageAsRead(
+          { phoneNumberId: config.phone_number_id, accessToken: config.access_token },
+          message.id
+        )
       }
       return
     }
@@ -735,7 +870,7 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
         const alreadyBooked = await hasRecentAppointment(config.business_id, customerPhone, preferredTimeStr)
         if (alreadyBooked) {
           console.log('[whatsapp] skipping duplicate draft - recent appointment exists for', customerPhone, preferredTimeStr)
-          const alreadyMsg = `✅ You already have an appointment booked for this time!\n\n${formatDraftMessage(bookingJson, customerPhone)}\n\nWe look forward to seeing you! If you'd like to change it, just tell me the new date or time.`
+          const alreadyMsg = `✅ You already have an appointment booked for this time!\n\n${formatAppointmentDetails(bookingJson, customerPhone)}\n\nNo duplicate appointment was created. If you'd like to change it, tell me the new date or time.`
           const sentAlready = await sendAndRecordText(config, {
             contactId: contact.id,
             to: customerPhone,
@@ -787,13 +922,24 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
         }
       }
 
-      await storeDraft(config.business_id, contact.id, bookingJson)
-
-      // Use AI provided text if it already contains "Appointment Drafted", otherwise format
-      let draftText = reply.text
-      if (!draftText.toLowerCase().includes('appointment drafted')) {
-        draftText = formatDraftMessage(bookingJson, customerPhone)
+      const draftStored = await storeDraft(config.business_id, contact.id, bookingJson)
+      if (!draftStored) {
+        const sent = await sendAndRecordText(config, {
+          contactId: contact.id,
+          to: customerPhone,
+          content: 'I could not save the appointment draft, so no confirmation is pending. Please try again in a moment.',
+          sender: 'bot',
+          replyToMessageId: message.id,
+        })
+        if (sent.ok) summary.replies += 1
+        else summary.errors.push(sent.error || 'Failed to save or report appointment draft')
+        return
       }
+
+      // Render both the pending and booked states from the same deterministic
+      // details formatter. Reusing model-authored draft prose made the details
+      // appear to change after confirmation.
+      const draftText = formatDraftMessage(bookingJson, customerPhone)
 
       // Try to send with YES/NO buttons, fallback to plain text if button send fails
       const buttonResult = await sendAndRecordButtons(config, {

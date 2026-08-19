@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS public.whatsapp_appointment_drafts (
 
 CREATE INDEX IF NOT EXISTS idx_whatsapp_drafts_business ON public.whatsapp_appointment_drafts (business_id);
 CREATE INDEX IF NOT EXISTS idx_whatsapp_drafts_contact ON public.whatsapp_appointment_drafts (contact_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_whatsapp_drafts_one_pending_per_contact
+  ON public.whatsapp_appointment_drafts (business_id, contact_id);
 
 ALTER TABLE public.whatsapp_appointment_drafts ENABLE ROW LEVEL SECURITY;
 
