@@ -21,6 +21,7 @@ skip straight to the table below.
 | `supabase/migrations/add_contact_tags.sql` | Contact tagging in the CRM |
 | `supabase/migrations/add_default_currency.sql` | Settings → Deals & currency (`businesses.default_currency`) |
 | `supabase/migrations/add_avatars_bucket.sql` | Settings → Your profile avatar upload (`avatars` storage bucket) |
+| `supabase/migrations/add_whatsapp_appointment_drafts.sql` | WhatsApp appointment confirmation state and YES/NO handling |
 | `supabase/migrations/white_label_cleanup.sql` | Adds `brand_name` to businesses, drops unused `subscriptions` table |
 
 **Until `white_label_cleanup.sql` runs**, Settings → Branding will fail

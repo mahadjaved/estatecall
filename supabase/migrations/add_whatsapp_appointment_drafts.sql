@@ -12,6 +12,17 @@ CREATE TABLE IF NOT EXISTS public.whatsapp_appointment_drafts (
 CREATE INDEX IF NOT EXISTS idx_whatsapp_drafts_business ON public.whatsapp_appointment_drafts (business_id);
 CREATE INDEX IF NOT EXISTS idx_whatsapp_drafts_contact ON public.whatsapp_appointment_drafts (contact_id, created_at DESC);
 
+-- There can be only one active draft for a contact. Clean up any rows left by
+-- older delete-then-insert code before adding the idempotent uniqueness guard.
+DELETE FROM public.whatsapp_appointment_drafts older
+USING public.whatsapp_appointment_drafts newer
+WHERE older.business_id = newer.business_id
+  AND older.contact_id = newer.contact_id
+  AND (older.created_at, older.id) < (newer.created_at, newer.id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_whatsapp_drafts_business_contact
+  ON public.whatsapp_appointment_drafts (business_id, contact_id);
+
 ALTER TABLE public.whatsapp_appointment_drafts ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Owner manages whatsapp_appointment_drafts" ON public.whatsapp_appointment_drafts;
