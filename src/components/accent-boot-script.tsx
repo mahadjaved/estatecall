@@ -101,17 +101,35 @@ const BOOT_SCRIPT = `
       return '#'+f(0)+f(8)+f(4);
     }
 
-    var hsl = rgbToHsl(hexToRgb(hex).r, hexToRgb(hex).g, hexToRgb(hex).b);
-    var lightL = Math.min(42, Math.max(22, hsl.l > 55 ? 36 : hsl.l));
-    var darkL = Math.min(62, Math.max(42, hsl.l < 40 ? 50 : Math.min(hsl.l + 12, 60)));
-    var sat = Math.min(90, Math.max(40, hsl.s));
-    var lightPrimary = hsl.h + ' ' + sat + '% ' + lightL + '%';
-    var darkPrimary = hsl.h + ' ' + Math.max(40, sat - 8) + '% ' + darkL + '%';
-    var lightFg = lum(hex) > 0.45 ? '0 0% 10%' : '0 0% 100%';
-    var darkApprox = hslToHex(hsl.h, Math.max(40, sat - 8), darkL);
-    var darkFg = lum(darkApprox) > 0.45 ? '0 0% 10%' : '0 0% 100%';
-
     var root = document.documentElement;
+    var hsl = rgbToHsl(hexToRgb(hex).r, hexToRgb(hex).g, hexToRgb(hex).b);
+    // Black, white, grayscale, and near-extreme values have no dependable
+    // hue. Never manufacture saturation from them: use monochrome instead.
+    if (hsl.s <= 8 || hsl.l <= 10 || hsl.l >= 90) {
+      root.classList.add('monochrome');
+      root.setAttribute('data-accent', 'monochrome');
+      root.setAttribute('data-accent-hex', hex);
+      return;
+    }
+
+    function foreground(h) {
+      var value = lum(h);
+      return (value + 0.05) / 0.05 >= 1.05 / (value + 0.05)
+        ? '0 0% 10%'
+        : '0 0% 100%';
+    }
+
+    var lightS = Math.min(94, Math.max(48, hsl.s + 8));
+    var lightL = Math.min(44, Math.max(26, hsl.l - 8));
+    var darkS = Math.min(82, Math.max(36, hsl.s - 10));
+    var darkL = Math.min(68, Math.max(52, hsl.l + 14));
+    var lightPrimary = hsl.h + ' ' + lightS + '% ' + lightL + '%';
+    var darkPrimary = hsl.h + ' ' + darkS + '% ' + darkL + '%';
+    var lightApprox = hslToHex(hsl.h, lightS, lightL);
+    var darkApprox = hslToHex(hsl.h, darkS, darkL);
+    var lightFg = foreground(lightApprox);
+    var darkFg = foreground(darkApprox);
+
     root.style.setProperty('--primary', lightPrimary);
     root.style.setProperty('--primary-foreground', lightFg);
     root.style.setProperty('--ring', lightPrimary);

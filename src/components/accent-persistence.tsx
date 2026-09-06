@@ -21,12 +21,13 @@ import {
   ACCENT_STORAGE_KEY,
   applyAccentToDocument,
   parseAccent,
+  shouldUseMonochromeForHex,
   type AccentValue,
 } from '@/lib/themes'
 
 /** Is the DOM currently showing the accent this value describes? */
 function isApplied(value: AccentValue, root: HTMLElement): boolean {
-  if (value.kind === 'monochrome') {
+  if (value.kind === 'monochrome' || shouldUseMonochromeForHex(value.hex)) {
     return root.classList.contains('monochrome')
   }
   // A colored accent must own --primary inline and must not be grayscale.
