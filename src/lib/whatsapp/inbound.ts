@@ -306,8 +306,11 @@ async function storeDraft(
       { onConflict: 'business_id,contact_id' }
     )
     if (error) {
-      console.error('[whatsapp] storeDraft insert error:', error.message)
-      return { ok: false, error: error.message }
+      // Preserve the database code for diagnosis without logging booking data.
+      // 42P10: missing conflict key; 42501: privileges; PGRST*: API/schema errors.
+      const diagnostic = `[${error.code || 'UNKNOWN'}] ${error.message}`
+      console.error('[whatsapp] storeDraft insert error:', diagnostic)
+      return { ok: false, error: diagnostic }
     }
     return { ok: true, error: null }
   } catch (err) {
