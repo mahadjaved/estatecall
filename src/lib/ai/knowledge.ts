@@ -97,18 +97,19 @@ export async function searchKnowledge(
   query: string,
   limit:
     | number
-    | { limit?: number; agentId?: string | null; excludeWebsiteImport?: boolean } = 4
+    | { limit?: number; agentId?: string | null; excludeWebsiteImport?: boolean; expandAdjacent?: boolean } = 4
 ): Promise<KnowledgeHit[]> {
   const supabase = createServiceClient()
   if (!supabase || !query.trim()) return []
 
   const opts =
     typeof limit === 'number'
-      ? { limit, agentId: null as string | null, excludeWebsiteImport: false }
+      ? { limit, agentId: null as string | null, excludeWebsiteImport: false, expandAdjacent: false }
       : {
           limit: limit.limit ?? 4,
           agentId: limit.agentId ?? null,
           excludeWebsiteImport: limit.excludeWebsiteImport ?? false,
+          expandAdjacent: limit.expandAdjacent ?? false,
         }
 
   const rpcArgs: Record<string, unknown> = {
@@ -125,7 +126,7 @@ export async function searchKnowledge(
     // The RPC has no source filter, so imported-website chunks are dropped
     // here. See the `excludeWebsiteImport` note on the caller: the scraped
     // site and the listing database are alternative inventories, never both.
-    if (!opts.excludeWebsiteImport) return hits
+    if (!opts.excludeWebsiteImport) return opts.expandAdjacent ? expandAdjacentChunks(supabase, businessId, hits) : hits
     const ids = [...new Set(hits.map((h) => h.document_id))]
     if (ids.length === 0) return hits
     const { data: docs } = await supabase
@@ -138,7 +139,7 @@ export async function searchKnowledge(
         .map((d) => d.id)
     )
     const kept = hits.filter((h) => !imported.has(h.document_id))
-    if (kept.length > 0) return kept
+    if (kept.length > 0) return opts.expandAdjacent ? expandAdjacentChunks(supabase, businessId, kept) : kept
     // Everything matched was imported — fall through to the manual-only
     // fallback below rather than returning imported content.
   }
@@ -174,7 +175,7 @@ export async function searchKnowledge(
     return []
   }
 
-  return ((fallbackRows || []) as Array<any>)
+  const fallbackHits = ((fallbackRows || []) as Array<any>)
     .map((row) => {
       const content = String(row.content || '')
       const haystack = content.toLowerCase()
@@ -193,6 +194,87 @@ export async function searchKnowledge(
     .filter((hit) => !opts.excludeWebsiteImport || hit.sourceType !== 'website_import')
     .sort((a, b) => b.rank - a.rank)
     .slice(0, opts.limit) as KnowledgeHit[]
+
+  return opts.expandAdjacent
+    ? expandAdjacentChunks(supabase, businessId, fallbackHits)
+    : fallbackHits
+}
+
+/** Include the chunks immediately before and after each match.
+ *
+ * Website pages are intentionally split into small chunks. A property title
+ * can therefore match one chunk while its price, address or features live in
+ * the next one. Expanding only around matched chunks preserves relevance while
+ * giving the model the complete local passage.
+ */
+async function expandAdjacentChunks(
+  supabase: NonNullable<ReturnType<typeof createServiceClient>>,
+  businessId: string,
+  hits: KnowledgeHit[]
+): Promise<KnowledgeHit[]> {
+  if (hits.length === 0) return hits
+
+  const { data: matchedRows, error: matchedError } = await supabase
+    .from('ai_knowledge_chunks')
+    .select('id, document_id, chunk_index')
+    .eq('business_id', businessId)
+    .in('id', hits.map((hit) => hit.id))
+
+  if (matchedError || !matchedRows?.length) return hits
+
+  const locationByHit = new Map(
+    (matchedRows as Array<{ id: string; document_id: string; chunk_index: number }>)
+      .map((row) => [row.id, { documentId: row.document_id, index: Number(row.chunk_index) }] as const)
+  )
+  const windows = hits.flatMap((hit) => {
+    const location = locationByHit.get(hit.id)
+    return location ? [location] : []
+  })
+
+  const nearbyResults = await Promise.all(
+    windows.map(({ documentId, index }) =>
+      supabase
+        .from('ai_knowledge_chunks')
+        .select('id, document_id, chunk_index, content')
+        .eq('business_id', businessId)
+        .eq('document_id', documentId)
+        .gte('chunk_index', Math.max(0, index - 1))
+        .lte('chunk_index', index + 1)
+        .order('chunk_index', { ascending: true })
+    )
+  )
+
+  if (nearbyResults.some((result) => result.error)) return hits
+
+  const hitById = new Map(hits.map((hit) => [hit.id, hit]))
+  const titleByDocument = new Map(hits.map((hit) => [hit.document_id, hit.title]))
+  const rankByDocument = new Map<string, number>()
+  for (const hit of hits) {
+    rankByDocument.set(hit.document_id, Math.max(rankByDocument.get(hit.document_id) || 0, hit.rank))
+  }
+
+  const expanded: KnowledgeHit[] = []
+  const seen = new Set<string>()
+  for (const result of nearbyResults) {
+    for (const row of (result.data || []) as Array<{
+      id: string
+      document_id: string
+      content: string
+    }>) {
+      if (seen.has(row.id)) continue
+      seen.add(row.id)
+      const directHit = hitById.get(row.id)
+      expanded.push(directHit || {
+        id: row.id,
+        document_id: row.document_id,
+        title: titleByDocument.get(row.document_id) || 'Knowledge document',
+        content: row.content,
+        rank: (rankByDocument.get(row.document_id) || 0) * 0.9,
+      })
+    }
+  }
+
+  return expanded.length > 0 ? expanded : hits
 }
 
 /** Render retrieved chunks as a prompt block. */

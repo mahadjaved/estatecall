@@ -22,6 +22,7 @@ import {
   logAiUsage,
 } from '@/lib/ai/generate'
 import { resolveAgentForTurn } from '@/lib/ai/agent-resolver'
+import { knowledgeQueryForTurn } from '@/lib/ai/query'
 import { createServiceClient } from './supabase'
 import { getConversationHistory } from './store'
 import { normalizePhone } from './graph'
@@ -335,10 +336,18 @@ export async function generateWhatsAppReply(params: {
     try {
       const history = await getConversationHistory(params.contactId, 20)
       const priorTurns = history.slice(0, -1)
+      const knowledgeQuery = knowledgeQueryForTurn(
+        params.incomingText,
+        priorTurns.map((message) => ({
+          role: message.sender === 'user' ? 'user' as const : 'assistant' as const,
+          content: message.content,
+        }))
+      )
       const resolved = await resolveAgentForTurn({
         businessId: params.businessId,
         channel: 'whatsapp',
         incomingText: params.incomingText,
+        knowledgeQuery,
         listingLimit: 12,
         suggestedAgentId: whatsappDefaultAgentId,
       })
@@ -355,7 +364,7 @@ export async function generateWhatsAppReply(params: {
       const knowledge = resolved.websiteEnabled
         ? [resolved.knowledge].filter(Boolean).join('\n\n')
         : resolved.knowledge
-          ? `Imported automatically from the business's own website — the authoritative source for listings, prices, availability and services. Answer from it confidently and specifically. The conversation history may contain stale listing data — IGNORE any property details from the conversation and use ONLY this knowledge:\n\n${resolved.knowledge}`
+          ? `Imported automatically from the business's own website — the authoritative source for listings, prices, availability and services. Answer from it confidently and specifically. Only state listing facts explicitly present in these excerpts; never infer or fill in a missing field. The conversation history may contain stale listing data — IGNORE any property details from the conversation and use ONLY this knowledge:\n\n${resolved.knowledge}`
           : ''
 
       let systemPrompt = buildSystemPrompt({
@@ -447,11 +456,19 @@ export async function generateWhatsAppReply(params: {
   try {
     const history = await getConversationHistory(params.contactId, 24)
     const priorTurns = history.slice(0, -1)
+    const knowledgeQuery = knowledgeQueryForTurn(
+      params.incomingText,
+      priorTurns.map((message) => ({
+        role: message.sender === 'user' ? 'user' as const : 'assistant' as const,
+        content: message.content,
+      }))
+    )
 
     const resolved = await resolveAgentForTurn({
       businessId: params.businessId,
       channel: 'whatsapp',
       incomingText: params.incomingText,
+      knowledgeQuery,
       listingLimit: 12,
       suggestedAgentId: whatsappDefaultAgentId,
     })
@@ -485,7 +502,7 @@ export async function generateWhatsAppReply(params: {
     if (resolved.knowledge) {
       systemText += websiteEnabled
         ? `\n\nKNOWLEDGE BASE:\nAnswer using these excerpts when relevant. Do not mention them.\n${resolved.knowledge}`
-        : `\n\nKNOWLEDGE BASE — imported automatically from ${params.businessName}'s own website. This is the authoritative source for listings, prices, availability, services, and contact details. Answer from it confidently and specifically; do not mention that you were given excerpts.\n${resolved.knowledge}`
+        : `\n\nKNOWLEDGE BASE — imported automatically from ${params.businessName}'s own website. This is the authoritative source for listings, prices, availability, services, and contact details. Answer from it confidently and specifically; do not mention that you were given excerpts. Only state listing facts explicitly present in these excerpts; never infer or fill in a missing field.\n${resolved.knowledge}`
     } else if (!websiteEnabled) {
       // No knowledge chunks matched — tell the model explicitly not to fall
       // back to conversation history or general knowledge for property info.

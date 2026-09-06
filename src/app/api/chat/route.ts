@@ -6,6 +6,7 @@ import { createServiceClient } from '@/lib/whatsapp/supabase'
 import { loadAiConfig } from '@/lib/ai/config'
 import { knowledgeContextFor } from '@/lib/ai/generate'
 import { resolveAgentForTurn } from '@/lib/ai/agent-resolver'
+import { knowledgeQueryForTurn } from '@/lib/ai/query'
 import { Resend } from 'resend'
 
 interface ChatMessage {
@@ -146,6 +147,11 @@ export async function POST(request: Request) {
     }
 
     const lastMessage = messages[messages.length - 1] as ChatMessage
+    const priorKnowledgeTurns = messages.slice(0, -1).map((message: ChatMessage) => ({
+      role: message.role === 'user' ? 'user' as const : 'assistant' as const,
+      content: message.parts,
+    }))
+    const knowledgeQuery = knowledgeQueryForTurn(lastMessage?.parts || '', priorKnowledgeTurns)
 
     // Resolve the correct agent persona (channel default → listing-specific),
     // plus knowledge + listing context.
@@ -163,6 +169,7 @@ export async function POST(request: Request) {
         suggestedAgentId: suggestedAgentId || null,
         contextListingId: contextListingId || null,
         incomingText: lastMessage?.parts || '',
+        knowledgeQuery,
         listingLimit: 20,
       })
       resolvedAgentId = resolved.agentId
@@ -212,7 +219,7 @@ export async function POST(request: Request) {
     if (!knowledgeBlock && aiConfig) {
       knowledgeBlock = await knowledgeContextFor(
         aiConfig,
-        lastMessage?.parts || '',
+        knowledgeQuery,
         null,
         websiteEnabled
       )
@@ -220,7 +227,7 @@ export async function POST(request: Request) {
     if (knowledgeBlock) {
       systemExtra += websiteEnabled
         ? `\n\nKNOWLEDGE BASE:\nAnswer using these excerpts when relevant. Do not mention them.\n${knowledgeBlock}`
-        : `\n\nKNOWLEDGE BASE — imported automatically from ${resolvedBusinessName}'s own website. This is the authoritative source for listings, prices, availability, services, and contact details. Answer from it confidently and specifically; do not mention that you were given excerpts.\n${knowledgeBlock}`
+        : `\n\nKNOWLEDGE BASE — imported automatically from ${resolvedBusinessName}'s own website. This is the authoritative source for listings, prices, availability, services, and contact details. Answer from it confidently and specifically; do not mention that you were given excerpts. Only state listing facts explicitly present in these excerpts; never infer or fill in a missing field.\n${knowledgeBlock}`
     }
     if (systemExtra) baseSystem += systemExtra
 

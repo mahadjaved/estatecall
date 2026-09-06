@@ -152,6 +152,8 @@ export interface ResolveOptions {
   contextListingId?: string | null
   /** The user's latest message text. */
   incomingText: string
+  /** Conversation-aware query used only for knowledge retrieval. */
+  knowledgeQuery?: string
   /** How many listings to include in system prompt. */
   listingLimit?: number
 }
@@ -284,10 +286,11 @@ export async function resolveAgentForTurn(opts: ResolveOptions): Promise<Resolve
 
   if (shouldSearchKnowledge) {
     const knowledgeAgentId = websiteEnabled ? effectiveAgentId : null
-    const hits = await searchKnowledge(businessId, incomingText, {
+    const hits = await searchKnowledge(businessId, opts.knowledgeQuery || incomingText, {
       limit: 6,
       agentId: knowledgeAgentId,
       excludeWebsiteImport: websiteEnabled,
+      expandAdjacent: !websiteEnabled,
     })
     knowledge = formatKnowledgeContext(hits)
   }
