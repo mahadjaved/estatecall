@@ -12,6 +12,7 @@ import { loadAiConfig } from '@/lib/ai/config'
 import { buildSystemPrompt, generateReply, knowledgeContextFor, logAiUsage } from '@/lib/ai/generate'
 import { searchKnowledge } from '@/lib/ai/knowledge'
 import { AiError, type ChatMessage } from '@/lib/ai/types'
+import { knowledgeQueryForTurn } from '@/lib/ai/query'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -59,8 +60,10 @@ export async function POST(request: NextRequest) {
   if (body.use_knowledge_base !== undefined) config.useKnowledgeBase = Boolean(body.use_knowledge_base)
 
   const lastUser = [...turns].reverse().find((t) => t.role === 'user')?.content || ''
-  const knowledge = await knowledgeContextFor(config, lastUser)
-  const hits = config.useKnowledgeBase ? await searchKnowledge(auth.businessId, lastUser) : []
+  const lastUserIndex = turns.findLastIndex((turn) => turn.role === 'user')
+  const knowledgeQuery = knowledgeQueryForTurn(lastUser, turns.slice(0, lastUserIndex))
+  const knowledge = await knowledgeContextFor(config, knowledgeQuery)
+  const hits = config.useKnowledgeBase ? await searchKnowledge(auth.businessId, knowledgeQuery) : []
 
   const systemPrompt = buildSystemPrompt({
     businessName: auth.businessName,
