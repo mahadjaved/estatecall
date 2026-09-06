@@ -22,6 +22,7 @@ skip straight to the table below.
 | `supabase/migrations/add_default_currency.sql` | Settings → Deals & currency (`businesses.default_currency`) |
 | `supabase/migrations/add_avatars_bucket.sql` | Settings → Your profile avatar upload (`avatars` storage bucket) |
 | `supabase/migrations/add_whatsapp_appointment_drafts.sql` | WhatsApp appointment confirmation state and YES/NO handling |
+| `supabase/migrations/repair_whatsapp_appointment_drafts.sql` | Run after the draft-table migration, even if it was already applied: repairs atomic upsert prerequisites and server privileges |
 | `supabase/migrations/white_label_cleanup.sql` | Adds `brand_name` to businesses, drops unused `subscriptions` table |
 
 **Until `white_label_cleanup.sql` runs**, Settings → Branding will fail
@@ -38,6 +39,25 @@ messaging is unaffected.
 
 **Until `add_avatars_bucket.sql` runs**, avatar uploads in Settings → Your
 profile fail with a clear Storage error; name/email editing is unaffected.
+
+### WhatsApp draft repair rollout
+
+Run `repair_whatsapp_appointment_drafts.sql` in the **same Supabase project used
+by the deployed app**, then deploy the code. This is a separate forward migration;
+having run an older copy of `add_whatsapp_appointment_drafts.sql` is not sufficient.
+The repair keeps only the newest pending draft per business/contact, leaves booked
+appointments untouched, grants server-only table access, and refreshes the API schema
+cache. It is transactional and safe to rerun. It briefly locks the draft table.
+
+Test a new WhatsApp booking: confirmation buttons should appear, YES should create
+one appointment, and NO on a separate new draft should cancel it. Check the widget
+still books normally. If preparation still fails, capture the server log beginning
+`[whatsapp] storeDraft insert error:`. `42P10` means the conflict key is missing;
+`42501` means insufficient permissions; other codes must be investigated rather
+than assuming the migration is the cause. Do not paste customer data or keys.
+
+Local database regression checks: `npm run test:whatsapp-drafts`. These use an
+isolated PostgreSQL runtime, not production credentials or a live WhatsApp account.
 
 ## 2. Invite links
 

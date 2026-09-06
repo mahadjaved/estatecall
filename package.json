@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint src",
     "type-check": "tsc --noEmit",
+    "test:whatsapp-drafts": "node --test tests/whatsapp-drafts.test.cjs",
     "clear": "rm -rf node_modules package-lock.json .next"
   },
   "dependencies": {
@@ -58,6 +59,7 @@
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.5.8",
     "@types/node": "^20.17.30",
     "@types/react": "^18.3.20",
     "@types/react-dom": "^18.3.5",
