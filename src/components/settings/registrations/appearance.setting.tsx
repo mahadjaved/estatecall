@@ -9,13 +9,13 @@
  * following the chosen light/dark base.
  */
 
-import { Check, Moon, Palette, Pipette, Sun, SunMoon, Contrast, Type } from 'lucide-react'
+import { Check, Moon, Palette, Sun, SunMoon, Contrast, Type } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { useEffect, useState } from 'react'
 
 import { useAccentTheme } from '@/hooks/use-accent-theme'
 import { useInterfaceFont } from '@/hooks/use-interface-font'
-import { ACCENT_PRESETS, normalizeHex } from '@/lib/themes'
+import { ACCENT_PRESETS, shouldUseMonochromeForHex } from '@/lib/themes'
 import { FONT_OPTIONS, DEFAULT_FONT_ID, fontOption, type FontId } from '@/lib/fonts'
 import { SelectMenu } from '@/components/ui/select-menu'
 import { cn } from '@/lib/utils'
@@ -23,10 +23,9 @@ import { saveDashboardPreference } from '@/components/dashboard-preferences-sync
 import { CATEGORY } from '@/lib/settings-registry'
 import type { SettingRegistration } from '@/lib/settings-registry'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Label } from '@/components/ui/label'
+import { ColorPicker } from '@/components/ui/color-picker'
 
 export const setting: SettingRegistration = {
   category: CATEGORY.appearance,
@@ -46,21 +45,13 @@ export default function AppearanceSetting() {
   const { accent, hex, setPreset, setCustomHex, setMonochrome } = useAccentTheme()
   const { font, setFont } = useInterfaceFont()
   const [mounted, setMounted] = useState(false)
-  const [draftHex, setDraftHex] = useState(hex)
-
   useEffect(() => setMounted(true), [])
-  useEffect(() => setDraftHex(hex), [hex])
 
   const currentTheme = mounted ? (theme || resolvedTheme || 'light') : 'light'
   const isCustom = accent.kind === 'custom'
   const isMono = accent.kind === 'monochrome'
-
-  const commitHex = (value: string) => {
-    const clean = normalizeHex(value)
-    if (!clean) return
-    setDraftHex(clean)
-    setCustomHex(clean)
-  }
+  const isAutomaticMonochrome = accent.kind !== 'monochrome' && shouldUseMonochromeForHex(hex)
+  const usesMonochrome = isMono || isAutomaticMonochrome
 
   const handleThemeSelect = (id: string) => {
     setTheme(id)
@@ -150,8 +141,9 @@ export default function AppearanceSetting() {
               <Palette className="size-4 text-muted-foreground" /> Accent color
             </h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              Used for buttons, highlights, and charts. Automatically adjusted for light and dark
-              mode contrast. Choose Monochrome for a grayscale interface with no accent.
+              Used for buttons, highlights, and charts. It is deepened in light mode and softened
+              and lifted in dark mode for contrast. Very light, dark, or neutral colors use
+              monochrome automatically.
             </p>
           </div>
 
@@ -190,10 +182,10 @@ export default function AppearanceSetting() {
             <button
               type="button"
               onClick={() => setMonochrome()}
-              aria-pressed={isMono}
+              aria-pressed={usesMonochrome}
               className={cn(
                 'flex items-center gap-3 rounded-lg border bg-card p-4 text-left transition-colors',
-                isMono ? 'border-primary/60 ring-2 ring-primary/30' : 'hover:bg-muted/40'
+                usesMonochrome ? 'border-primary/60 ring-2 ring-primary/30' : 'hover:bg-muted/40'
               )}
             >
               <span
@@ -213,6 +205,11 @@ export default function AppearanceSetting() {
                   <Check className="size-3" /> Active
                 </Badge>
               )}
+              {isAutomaticMonochrome && (
+                <Badge variant="secondary" className="gap-1">
+                  Automatic
+                </Badge>
+              )}
             </button>
 
             <div
@@ -222,53 +219,20 @@ export default function AppearanceSetting() {
               )}
             >
               <div className="flex items-center gap-3">
-                <label
-                  className="relative flex size-9 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full shadow-inner ring-1 ring-black/10"
-                  style={{ background: draftHex }}
-                  title="Pick a custom color"
-                >
-                  <Pipette className="size-3.5 text-white drop-shadow" style={{ mixBlendMode: 'difference' }} />
-                  <input
-                    type="color"
-                    value={draftHex}
-                    onChange={(e) => commitHex(e.target.value)}
-                    className="absolute inset-0 cursor-pointer opacity-0"
-                    aria-label="Custom accent color"
-                  />
-                </label>
+                <ColorPicker value={hex} onChange={setCustomHex} />
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-semibold">Custom</div>
-                  <div className="mt-0.5 text-xs text-muted-foreground">Any color — adapted for both modes</div>
+                  <div className="mt-0.5 text-xs text-muted-foreground">
+                    {isAutomaticMonochrome
+                      ? 'This near-neutral color is using monochrome automatically.'
+                      : 'Any color — adapted for both modes'}
+                  </div>
                 </div>
                 {isCustom && (
                   <Badge className="gap-1">
                     <Check className="size-3" /> Active
                   </Badge>
                 )}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <Input
-                  type="text"
-                  value={draftHex.toUpperCase()}
-                  onChange={(e) => setDraftHex(e.target.value)}
-                  onBlur={() => commitHex(draftHex)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') commitHex(draftHex)
-                  }}
-                  spellCheck={false}
-                  className="h-9 font-mono text-xs uppercase"
-                  placeholder="#0D7377"
-                  aria-label="Accent hex value"
-                />
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => commitHex(draftHex)}
-                  className="h-9 shrink-0 px-3 text-xs"
-                >
-                  Apply
-                </Button>
               </div>
 
               <div className="flex items-center gap-2 rounded-md border bg-muted/30 p-2">

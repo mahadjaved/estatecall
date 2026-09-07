@@ -148,14 +148,30 @@ export function relativeLuminance(hex: string): number {
 }
 
 export function foregroundForHex(hex: string): string {
-  // Dark text on light accents, white on deep ones.
-  return relativeLuminance(hex) > 0.45 ? '0 0% 10%' : '0 0% 100%'
+  // Choose the foreground with the higher WCAG contrast ratio. A fixed
+  // luminance threshold is unreliable for saturated colours, especially when
+  // a theme-adjusted shade no longer has the luminance of the picked hex.
+  const luminance = relativeLuminance(hex)
+  const blackContrast = (luminance + 0.05) / 0.05
+  const whiteContrast = 1.05 / (luminance + 0.05)
+  return blackContrast >= whiteContrast ? '0 0% 10%' : '0 0% 100%'
+}
+
+/**
+ * Neutral and near-extreme colours do not have a meaningful accent hue. In
+ * particular, HSL represents black and white with hue 0; adding saturation to
+ * them turns them brown/red. Treat these selections as monochrome instead.
+ */
+export function shouldUseMonochromeForHex(hex: string): boolean {
+  const { s, l } = hexToHslParts(hex)
+  return s <= 8 || l <= 10 || l >= 90
 }
 
 /**
  * Produce light-mode and dark-mode primary HSL triples from a single hex.
- * Light mode keeps the admin's pick (clamped to a usable mid-range).
- * Dark mode lifts luminance so the accent still pops on near-black surfaces.
+ * Light mode makes the picked colour a little deeper and more vivid. Dark
+ * mode makes it lighter and slightly less saturated so it remains distinct on
+ * near-black surfaces without looking neon.
  */
 export function deriveAccentTokens(hex: string): {
   light: { primary: string; foreground: string; ring: string }
@@ -163,16 +179,25 @@ export function deriveAccentTokens(hex: string): {
   swatch: string
 } {
   const { h, s, l } = hexToHslParts(hex)
-  const lightL = Math.min(42, Math.max(22, l > 55 ? 36 : l))
-  const darkL = Math.min(62, Math.max(42, l < 40 ? 50 : Math.min(l + 12, 60)))
-  const sat = Math.min(90, Math.max(40, s))
+  if (shouldUseMonochromeForHex(hex)) {
+    return {
+      light: { primary: '0 0% 9%', foreground: '0 0% 98%', ring: '0 0% 9%' },
+      dark: { primary: '0 0% 96%', foreground: '0 0% 9%', ring: '0 0% 96%' },
+      swatch: hex,
+    }
+  }
 
-  const lightPrimary = `${h} ${sat}% ${lightL}%`
-  const darkPrimary = `${h} ${Math.max(40, sat - 8)}% ${darkL}%`
-  const lightFg = foregroundForHex(hex)
-  // On the lifted dark-mode primary, re-evaluate contrast against the
-  // approximated hex of that lighter shade.
-  const darkApprox = hslToApproxHex(h, sat - 8, darkL)
+  const lightS = Math.min(94, Math.max(48, s + 8))
+  const lightL = Math.min(44, Math.max(26, l - 8))
+  const darkS = Math.min(82, Math.max(36, s - 10))
+  const darkL = Math.min(68, Math.max(52, l + 14))
+
+  const lightPrimary = `${h} ${lightS}% ${lightL}%`
+  const darkPrimary = `${h} ${darkS}% ${darkL}%`
+  // Evaluate foregrounds against the adjusted tokens, not the original
+  // picker value. This preserves readable button labels in both themes.
+  const lightFg = foregroundForHex(hslToApproxHex(h, lightS, lightL))
+  const darkApprox = hslToApproxHex(h, darkS, darkL)
   const darkFg = foregroundForHex(darkApprox)
 
   return {
@@ -215,7 +240,8 @@ export function applyAccentToDocument(value: AccentValue) {
   // adding the `monochrome` class — globals.css overrides --primary to
   // black/white/gray for both light and dark bases — and clear any inline or
   // colored accent so the class-based grayscale always wins.
-  if (value.kind === 'monochrome') {
+  const usesAutomaticMonochrome = value.kind !== 'monochrome' && shouldUseMonochromeForHex(value.hex)
+  if (value.kind === 'monochrome' || usesAutomaticMonochrome) {
     root.classList.add('monochrome')
     root.style.removeProperty('--primary')
     root.style.removeProperty('--primary-foreground')
@@ -223,7 +249,7 @@ export function applyAccentToDocument(value: AccentValue) {
     const tag = document.getElementById('estatecall-accent-style')
     if (tag) tag.remove()
     root.setAttribute('data-accent', 'monochrome')
-    root.setAttribute('data-accent-hex', '')
+    root.setAttribute('data-accent-hex', value.kind === 'monochrome' ? '' : value.hex)
     return
   }
 
