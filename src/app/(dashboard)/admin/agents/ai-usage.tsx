@@ -37,7 +37,7 @@ export default function AiUsage() {
   if (loading && !data) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', padding: '60px' }}>
-        <Loader2 className="w-6 h-6 animate-spin" style={{ color: 'var(--teal-600)' }} />
+        <Loader2 className="w-6 h-6 animate-spin" style={{ color: 'hsl(var(--primary))' }} />
       </div>
     )
   }
@@ -56,9 +56,9 @@ export default function AiUsage() {
             style={{
               padding: '6px 14px',
               borderRadius: '999px',
-              border: `1px solid ${days === r ? 'var(--teal-600)' : 'hsl(var(--divider))'}`,
-              background: days === r ? 'var(--teal-600)' : 'var(--bg-surface)',
-              color: days === r ? 'white' : 'var(--text-3)',
+              border: `1px solid ${days === r ? 'hsl(var(--primary))' : 'hsl(var(--divider))'}`,
+              background: days === r ? 'hsl(var(--primary))' : 'var(--bg-surface)',
+              color: days === r ? 'hsl(var(--primary-foreground))' : 'var(--text-3)',
               cursor: 'pointer',
             }}
           >
@@ -89,8 +89,8 @@ export default function AiUsage() {
               <AreaChart data={data?.series || []} margin={{ top: 4, right: 8, left: -18, bottom: 0 }}>
                 <defs>
                   <linearGradient id="tokenFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--teal-600)" stopOpacity={0.28} />
-                    <stop offset="100%" stopColor="var(--teal-600)" stopOpacity={0} />
+                    <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.28} />
+                    <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--divider))" vertical={false} />
@@ -106,7 +106,7 @@ export default function AiUsage() {
                   contentStyle={{ fontSize: '12px', borderRadius: '8px', border: '1px solid hsl(var(--divider))' }}
                   labelFormatter={(v) => format(new Date(v as string), 'EEEE, MMM d')}
                 />
-                <Area type="monotone" dataKey="tokens" stroke="var(--teal-600)" strokeWidth={2} fill="url(#tokenFill)" />
+                <Area type="monotone" dataKey="tokens" stroke="hsl(var(--primary))" strokeWidth={2} fill="url(#tokenFill)" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -213,7 +213,7 @@ function Breakdown({ title, rows }: { title: string; rows: Array<{ label: string
                 </span>
               </div>
               <div style={{ height: 6, borderRadius: 3, background: 'var(--bg-raised)', overflow: 'hidden' }}>
-                <div style={{ width: `${(r.tokens / max) * 100}%`, height: '100%', background: 'var(--teal-600)' }} />
+                <div style={{ width: `${(r.tokens / max) * 100}%`, height: '100%', background: 'hsl(var(--primary))' }} />
               </div>
             </div>
           ))}

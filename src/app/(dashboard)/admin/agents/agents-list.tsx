@@ -307,8 +307,8 @@ export default function AgentsList() {
                 <tr key={agent.id} className="border-b last:border-0 hover:bg-[var(--bg-raised)] transition-colors" style={{ borderColor: 'hsl(var(--divider))' }}>
                   <td className="px-5 py-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: 'var(--teal-50)' }}>
-                        <Bot className="w-4 h-4" style={{ color: 'var(--teal-600)' }} />
+                      <div className="w-8 h-8 rounded-lg flex items-center justify-center bg-primary/10">
+                        <Bot className="w-4 h-4 text-primary" />
                       </div>
                       <div>
                         <span className="text-[13px] font-medium block" style={{ color: 'var(--text-1)' }}>{agent.name}</span>
@@ -396,7 +396,7 @@ export default function AgentsList() {
       </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{editingAgent ? 'Edit Agent' : 'Create Agent'}</DialogTitle>
           </DialogHeader>
@@ -426,8 +426,8 @@ export default function AgentsList() {
             <textarea
               {...register('system_prompt')}
               placeholder="Instructions, tone, and speciality for this AI agent..."
-              rows={5}
-              className="input-field resize-none"
+              rows={10}
+              className="input-field min-h-[240px] resize-y"
             />
           </div>
 
@@ -476,8 +476,8 @@ export default function AgentsList() {
               <button
                 type="button"
                 onClick={() => setShowAddDocForAgent(true)}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg text-[12.5px] font-semibold text-white disabled:opacity-60 disabled:cursor-not-allowed"
-                style={{ background: 'var(--teal-600)', border: 'none', cursor: editingAgent ? 'pointer' : 'not-allowed' }}
+                disabled={!editingAgent}
+                className="btn-primary"
               >
                 <Plus className="w-4 h-4" /> Add Bot-Specific Document
               </button>

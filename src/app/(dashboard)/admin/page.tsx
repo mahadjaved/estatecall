@@ -38,8 +38,9 @@ import { useId } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import {
   format,
-  startOfWeek,
-  endOfWeek,
+  addDays,
+  endOfDay,
+  startOfDay,
   startOfMonth,
   endOfMonth,
   eachDayOfInterval,
@@ -61,15 +62,15 @@ import { TodaysBrief } from './todays-brief'
 interface Stats {
   totalAgents: number
   upcomingAppointments: number
-  totalLeads: number
-  activeLeads: number
+  newLeadsToday: number
+  availableListings: number
 }
 
 interface Deltas {
   agents: number | null
   appointments: number | null
-  leads: number | null
-  activeLeads: number | null
+  newLeads: number | null
+  availableListings: number | null
 }
 
 interface Appointment {
@@ -90,7 +91,7 @@ interface WeekAppointment {
 type ChartRange = 'week' | 'month'
 
 const RANGE_OPTIONS = [
-  { value: 'week', label: 'This week' },
+  { value: 'week', label: 'Next 7 days' },
   { value: 'month', label: 'This month' },
 ]
 
@@ -188,10 +189,10 @@ export default function DashboardPage() {
   const [stats, setStats] = useState<Stats>({
     totalAgents: 0,
     upcomingAppointments: 0,
-    totalLeads: 0,
-    activeLeads: 0,
+    newLeadsToday: 0,
+    availableListings: 0,
   })
-  const [deltas, setDeltas] = useState<Deltas>({ agents: null, appointments: null, leads: null, activeLeads: null })
+  const [deltas, setDeltas] = useState<Deltas>({ agents: null, appointments: null, newLeads: null, availableListings: null })
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [weekData, setWeekData] = useState<WeekAppointment[]>([])
   const [chartRange, setChartRange] = useState<ChartRange>('week')
@@ -214,61 +215,62 @@ export default function DashboardPage() {
       return
     }
 
-    const [agentsRes, appointmentsRes, leadsRes, activeLeadsRes] = await Promise.all([
+    const todayStart = startOfDay(new Date())
+    const tomorrowStart = addDays(todayStart, 1)
+    const yesterdayStart = addDays(todayStart, -1)
+
+    const [agentsRes, appointmentsRes, newLeadsTodayRes, availableListingsRes] = await Promise.all([
       supabase.from('agents').select('id', { count: 'exact', head: true }).eq('business_id', business.id),
       supabase.from('appointments').select('id', { count: 'exact', head: true })
         .eq('business_id', business.id)
         .gte('scheduled_at', new Date().toISOString()),
-      supabase.from('leads').select('id', { count: 'exact', head: true }).eq('business_id', business.id),
       supabase.from('leads').select('id', { count: 'exact', head: true })
         .eq('business_id', business.id)
-        .eq('status', 'new'),
+        .gte('created_at', todayStart.toISOString())
+        .lt('created_at', tomorrowStart.toISOString()),
+      supabase.from('listings').select('id', { count: 'exact', head: true })
+        .eq('business_id', business.id)
+        .eq('status', 'available'),
     ])
 
     setStats({
       totalAgents: agentsRes.count ?? 0,
       upcomingAppointments: appointmentsRes.count ?? 0,
-      totalLeads: leadsRes.count ?? 0,
-      activeLeads: activeLeadsRes.count ?? 0,
+      newLeadsToday: newLeadsTodayRes.count ?? 0,
+      availableListings: availableListingsRes.count ?? 0,
     })
 
     const now30 = new Date()
     const windowStart = new Date(now30.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString()
     const priorStart = new Date(now30.getTime() - 60 * 24 * 60 * 60 * 1000).toISOString()
 
-    const countBetween = async (table: string, from: string, to: string, extra?: (q: any) => any) => {
-      let query = supabase
+    const countBetween = async (table: string, from: string, to: string) => {
+      const { count } = await supabase
         .from(table)
         .select('id', { count: 'exact', head: true })
         .eq('business_id', business.id)
         .gte('created_at', from)
         .lt('created_at', to)
-      if (extra) query = extra(query)
-      const { count } = await query
       return count ?? 0
     }
 
     const [
       agentsRecent, agentsPrior,
       apptRecent, apptPrior,
-      leadsRecent, leadsPrior,
-      newLeadsRecent, newLeadsPrior,
+      newLeadsYesterday,
     ] = await Promise.all([
       countBetween('agents', windowStart, now30.toISOString()),
       countBetween('agents', priorStart, windowStart),
       countBetween('appointments', windowStart, now30.toISOString()),
       countBetween('appointments', priorStart, windowStart),
-      countBetween('leads', windowStart, now30.toISOString()),
-      countBetween('leads', priorStart, windowStart),
-      countBetween('leads', windowStart, now30.toISOString(), (q: any) => q.eq('status', 'new')),
-      countBetween('leads', priorStart, windowStart, (q: any) => q.eq('status', 'new')),
+      countBetween('leads', yesterdayStart.toISOString(), todayStart.toISOString()),
     ])
 
     setDeltas({
       agents: agentsRecent - agentsPrior,
       appointments: apptRecent - apptPrior,
-      leads: leadsRecent - leadsPrior,
-      activeLeads: newLeadsRecent - newLeadsPrior,
+      newLeads: (newLeadsTodayRes.count ?? 0) - newLeadsYesterday,
+      availableListings: null,
     })
 
     const { data: recentAppointments } = await supabase
@@ -282,8 +284,8 @@ export default function DashboardPage() {
 
     const now = new Date()
     const isMonth = range === 'month'
-    const rangeStart = isMonth ? startOfMonth(now) : startOfWeek(now, { weekStartsOn: 1 })
-    const rangeEnd = isMonth ? endOfMonth(now) : endOfWeek(now, { weekStartsOn: 1 })
+    const rangeStart = isMonth ? startOfMonth(now) : startOfDay(now)
+    const rangeEnd = isMonth ? endOfMonth(now) : endOfDay(addDays(rangeStart, 6))
     const rangeDays = eachDayOfInterval({ start: rangeStart, end: rangeEnd })
 
     const { data: rangeAppointments } = await supabase
@@ -369,8 +371,8 @@ export default function DashboardPage() {
   const statCards = [
     { label: 'Total Agents', value: stats.totalAgents, icon: Bot, delta: deltas.agents, unit: 'Agents', fallback: 'No change this month' },
     { label: 'Viewings Scheduled', value: stats.upcomingAppointments, icon: Calendar, delta: deltas.appointments, unit: 'Viewings', fallback: 'Next 7 days' },
-    { label: 'New Leads', value: stats.activeLeads, icon: UserCheck, delta: deltas.activeLeads, unit: 'Leads', fallback: 'Action required' },
-    { label: 'Total Clients', value: stats.totalLeads, icon: Users, delta: deltas.leads, unit: 'Clients', fallback: 'Database size' },
+    { label: 'New Leads Today', value: stats.newLeadsToday, icon: UserCheck, delta: deltas.newLeads, unit: 'vs yesterday', fallback: 'Same as yesterday' },
+    { label: 'Available Listings', value: stats.availableListings, icon: Building2, delta: deltas.availableListings, unit: 'Listings', fallback: 'Currently available' },
   ]
 
   function timeAgo(date: string) {
@@ -450,7 +452,7 @@ export default function DashboardPage() {
             <CardDescription>
               {chartRange === 'month'
                 ? 'Appointments scheduled per day this month'
-                : 'Appointments scheduled per day this week'}
+                : 'Appointments scheduled over the next 7 days'}
             </CardDescription>
           </CardHeader>
           {/* flex-1 lets the plot absorb the card's height instead of leaving a
