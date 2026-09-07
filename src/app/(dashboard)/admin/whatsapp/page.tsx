@@ -24,6 +24,7 @@ import {
   Clock3,
   Trash2,
   MoreVertical,
+  CornerUpLeft,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import SettingsPanel from './settings-panel'

@@ -158,7 +158,7 @@ export async function POST(request: NextRequest) {
         filename: body.filename,
         sender: 'agent',
         senderUserId: auth.userId,
-        replyToMessageId: replyTarget?.wa_message_id,
+        replyToMessageId: replyTarget?.wa_message_id ?? undefined,
         replyToInternalMessageId: replyTarget?.id,
       })
     : body.templateName
@@ -170,7 +170,7 @@ export async function POST(request: NextRequest) {
         bodyParameters: body.templateParameters,
         transcriptText: content || undefined,
         senderUserId: auth.userId,
-        replyToMessageId: replyTarget?.wa_message_id,
+        replyToMessageId: replyTarget?.wa_message_id ?? undefined,
         replyToInternalMessageId: replyTarget?.id,
       })
     : await sendAndRecordText(config, {
@@ -179,7 +179,7 @@ export async function POST(request: NextRequest) {
         content,
         sender: 'agent',
         senderUserId: auth.userId,
-        replyToMessageId: replyTarget?.wa_message_id,
+        replyToMessageId: replyTarget?.wa_message_id ?? undefined,
         replyToInternalMessageId: replyTarget?.id,
       })
 

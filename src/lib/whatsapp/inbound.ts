@@ -544,17 +544,14 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
     timestamp: message.timestamp ? new Date(Number(message.timestamp) * 1000).toISOString() : undefined,
   })
 
-  // Surface inbound WhatsApp traffic in the dashboard notifications inbox
-  // (and floating toasts). Skip pure reactions — they aren't actionable.
-  if (message.type !== 'reaction') {
-    await notifyWhatsAppInbound({
-      businessId: config.business_id,
-      contactId: contact.id,
-      contactName: profileName || contact.name || customerPhone,
-      preview: text,
-      recipientUserId: contact.status === 'closed' ? null : contact.assigned_to,
-    })
-  }
+  // Reactions returned above; every message reaching this point is actionable.
+  await notifyWhatsAppInbound({
+    businessId: config.business_id,
+    contactId: contact.id,
+    contactName: profileName || contact.name || customerPhone,
+    preview: text,
+    recipientUserId: contact.status === 'closed' ? null : contact.assigned_to,
+  })
 
   await ensureLead(config.business_id, customerPhone, profileName)
 
@@ -743,8 +740,7 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
     }
   }
 
-  // Reactions never warrant a reply.
-  if (message.type === 'reaction' || !aiText) return
+  if (!aiText) return
 
   if (config.phone_number_id && config.access_token && message.id) {
     // Best effort: blue ticks + typing indicator while the AI thinks.
