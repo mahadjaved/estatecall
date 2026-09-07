@@ -371,7 +371,7 @@ export default function DashboardPage() {
   const statCards = [
     { label: 'Total Agents', value: stats.totalAgents, icon: Bot, delta: deltas.agents, unit: 'Agents', fallback: 'No change this month' },
     { label: 'Viewings Scheduled', value: stats.upcomingAppointments, icon: Calendar, delta: deltas.appointments, unit: 'Viewings', fallback: 'Next 7 days' },
-    { label: 'New Leads', value: stats.newLeadsToday, icon: UserCheck, delta: deltas.newLeads, unit: 'Leads', fallback: 'Created today' },
+    { label: 'New Leads Today', value: stats.newLeadsToday, icon: UserCheck, delta: deltas.newLeads, unit: 'vs yesterday', fallback: 'Same as yesterday' },
     { label: 'Available Listings', value: stats.availableListings, icon: Building2, delta: deltas.availableListings, unit: 'Listings', fallback: 'Currently available' },
   ]
 
