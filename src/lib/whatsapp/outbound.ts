@@ -6,7 +6,7 @@
 import { sendInteractiveButtons, sendMediaMessage, sendTemplateMessage, sendTextMessage, splitForWhatsApp, type OutboundMediaType } from './graph'
 import { recordConnectionState } from './config'
 import { recordMessage } from './store'
-import type { MessageSender, StoredMessage, WhatsAppConfig } from './types'
+import type { InteractiveMessagePayload, MessageSender, StoredMessage, WhatsAppConfig } from './types'
 
 export interface SendResult {
   ok: boolean
@@ -29,6 +29,7 @@ export async function sendAndRecordText(
     sender: MessageSender
     senderUserId?: string | null
     replyToMessageId?: string
+    replyToInternalMessageId?: string
   }
 ): Promise<SendResult> {
   const result: SendResult = { ok: false, messages: [], waMessageIds: [], error: null, errorCode: null }
@@ -73,6 +74,7 @@ export async function sendAndRecordText(
       waMessageId: waId,
       status: response.ok ? 'sent' : 'failed',
       errorMessage: response.ok ? null : response.error,
+      replyToMessageId: index === 0 ? params.replyToInternalMessageId : null,
     })
 
     if (stored) result.messages.push(stored)
@@ -109,6 +111,8 @@ export async function sendAndRecordTemplate(
     bodyParameters?: string[]
     transcriptText?: string
     senderUserId?: string | null
+    replyToMessageId?: string
+    replyToInternalMessageId?: string
   }
 ): Promise<SendResult> {
   const result: SendResult = { ok: false, messages: [], waMessageIds: [], error: null, errorCode: null }
@@ -137,6 +141,7 @@ export async function sendAndRecordTemplate(
     waMessageId: waId,
     status: response.ok ? 'sent' : 'failed',
     errorMessage: response.ok ? null : response.error,
+    replyToMessageId: params.replyToInternalMessageId,
   })
 
   if (stored) result.messages.push(stored)
@@ -165,6 +170,8 @@ export async function sendAndRecordMedia(
     filename?: string
     sender: MessageSender
     senderUserId?: string | null
+    replyToMessageId?: string
+    replyToInternalMessageId?: string
   }
 ): Promise<SendResult> {
   const result: SendResult = { ok: false, messages: [], waMessageIds: [], error: null, errorCode: null }
@@ -194,7 +201,8 @@ export async function sendAndRecordMedia(
       url: params.mediaUrl,
       caption: params.caption,
       filename: params.filename,
-    }
+    },
+    { replyToMessageId: params.replyToMessageId }
   )
 
   const waId = response.data?.messages?.[0]?.id || null
@@ -204,6 +212,7 @@ export async function sendAndRecordMedia(
     businessId: config.business_id,
     sender: params.sender,
     senderUserId: params.senderUserId,
+    replyToMessageId: params.replyToInternalMessageId,
     content: params.caption || params.filename || `[${params.mediaType}]`,
     messageType: params.mediaType,
     mediaUrl: params.mediaUrl,
@@ -273,6 +282,10 @@ export async function sendAndRecordButtons(
   )
 
   const waId = response.data?.messages?.[0]?.id || null
+  const interactivePayload: InteractiveMessagePayload = {
+    type: 'button', bodyText: params.bodyText, buttons: params.buttons.slice(0, 3),
+    headerText: params.headerText, footerText: params.footerText,
+  }
 
   const stored = await recordMessage({
     contactId: params.contactId,
@@ -284,6 +297,7 @@ export async function sendAndRecordButtons(
     waMessageId: waId,
     status: response.ok ? 'sent' : 'failed',
     errorMessage: response.ok ? null : response.error,
+    interactivePayload,
   })
 
   if (stored) result.messages.push(stored)

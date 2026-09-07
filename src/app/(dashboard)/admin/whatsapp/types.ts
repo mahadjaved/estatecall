@@ -39,7 +39,23 @@ export interface Message {
   wa_message_id: string | null
   status: MessageStatus
   error_message: string | null
+  reply_to_message_id?: string | null
+  interactive_payload?: {
+    type: 'button' | 'list'
+    bodyText: string
+    buttons?: Array<{ id: string; title: string }>
+    headerText?: string
+    footerText?: string
+  } | null
   timestamp: string
+}
+
+export interface MessageReaction {
+  id: string
+  message_id: string
+  actor_type: 'customer' | 'agent'
+  actor_id: string | null
+  emoji: string
 }
 
 export interface Conversation {

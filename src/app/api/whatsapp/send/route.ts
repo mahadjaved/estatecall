@@ -31,6 +31,8 @@ interface SendBody {
   mediaType?: OutboundMediaType
   mediaUrl?: string
   filename?: string
+  /** Internal message id in this contact's transcript to quote. */
+  replyToMessageId?: string
 }
 
 const MEDIA_TYPES: OutboundMediaType[] = ['image', 'video', 'document', 'audio']
@@ -102,6 +104,21 @@ export async function POST(request: NextRequest) {
 
   if (!contact) return NextResponse.json({ error: 'contactId or to is required' }, { status: 400 })
 
+  let replyTarget: { id: string; wa_message_id: string | null } | null = null
+  if (body.replyToMessageId) {
+    const { data } = await supabase
+      .from('messages')
+      .select('id, wa_message_id')
+      .eq('id', body.replyToMessageId)
+      .eq('contact_id', contact.id)
+      .eq('business_id', auth.businessId)
+      .maybeSingle()
+    replyTarget = data as { id: string; wa_message_id: string | null } | null
+    if (!replyTarget?.wa_message_id) {
+      return NextResponse.json({ error: 'That message cannot be quoted because it has not reached WhatsApp yet.' }, { status: 400 })
+    }
+  }
+
   // A human reply to an inactivity-closed assigned query resumes that same
   // transfer so the first-response metric is recorded by the message trigger.
   if (contact.status === 'closed') {
@@ -141,6 +158,8 @@ export async function POST(request: NextRequest) {
         filename: body.filename,
         sender: 'agent',
         senderUserId: auth.userId,
+        replyToMessageId: replyTarget?.wa_message_id,
+        replyToInternalMessageId: replyTarget?.id,
       })
     : body.templateName
     ? await sendAndRecordTemplate(config, {
@@ -151,6 +170,8 @@ export async function POST(request: NextRequest) {
         bodyParameters: body.templateParameters,
         transcriptText: content || undefined,
         senderUserId: auth.userId,
+        replyToMessageId: replyTarget?.wa_message_id,
+        replyToInternalMessageId: replyTarget?.id,
       })
     : await sendAndRecordText(config, {
         contactId: contact.id,
@@ -158,6 +179,8 @@ export async function POST(request: NextRequest) {
         content,
         sender: 'agent',
         senderUserId: auth.userId,
+        replyToMessageId: replyTarget?.wa_message_id,
+        replyToInternalMessageId: replyTarget?.id,
       })
 
   await markConversationRead(contact.id)

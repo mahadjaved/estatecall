@@ -82,7 +82,25 @@ export interface StoredMessage {
   wa_message_id: string | null
   status: MessageStatus
   error_message: string | null
+  reply_to_message_id?: string | null
+  interactive_payload?: InteractiveMessagePayload | null
   timestamp: string
+}
+
+export interface InteractiveMessagePayload {
+  type: 'button' | 'list'
+  bodyText: string
+  buttons?: Array<{ id: string; title: string }>
+  headerText?: string
+  footerText?: string
+}
+
+export interface MessageReaction {
+  id: string
+  message_id: string
+  actor_type: 'customer' | 'agent'
+  actor_id: string | null
+  emoji: string
 }
 
 export type ConversationStatus = 'open' | 'pending' | 'closed'

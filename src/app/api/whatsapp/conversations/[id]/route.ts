@@ -58,7 +58,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     contact.unread_count = 0
   }
 
-  return NextResponse.json({ contact, messages: messages || [] })
+  const ids = (messages || []).map((message) => (message as { id: string }).id)
+  const { data: reactions } = ids.length
+    ? await supabase.from('message_reactions').select('id, message_id, actor_type, actor_id, emoji').in('message_id', ids)
+    : { data: [] }
+  return NextResponse.json({ contact, messages: messages || [], reactions: reactions || [] })
 }
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {

@@ -21,6 +21,7 @@ import {
   incrementAiReplyCount,
   isDuplicateInbound,
   recordMessage,
+  recordReaction,
   reopenConversation,
   upsertContactDetailed,
 } from './store'
@@ -495,6 +496,21 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
     return
   }
 
+  // A reaction mutates the target message; it is not a transcript message and
+  // must not wake the AI, increment unread, or generate a notification.
+  if (message.type === 'reaction') {
+    const targetId = message.reaction?.message_id
+    if (targetId) {
+      const supabase = createServiceClient()
+      const { data: target } = supabase
+        ? await supabase.from('messages').select('id').eq('business_id', config.business_id).eq('contact_id', contact.id).eq('wa_message_id', targetId).maybeSingle()
+        : { data: null }
+      if (target?.id) await recordReaction({ businessId: config.business_id, contactId: contact.id, messageId: target.id, actorType: 'customer', emoji: message.reaction?.emoji || '' })
+    }
+    summary.processed += 1
+    return
+  }
+
   // Captured before we store this message, so "is this their first
   // inbound?" isn't invalidated by the row we're about to write.
   const isFirstInboundMessage = contactIsNew || !contact.last_inbound_at
@@ -524,6 +540,7 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
     waMessageId: message.id,
     status: 'delivered',
     interactiveReplyId,
+    replyToWaMessageId: message.context?.id || null,
     timestamp: message.timestamp ? new Date(Number(message.timestamp) * 1000).toISOString() : undefined,
   })
 

@@ -10,9 +10,9 @@
  * are WhatsApp's actual brand values rather than `--primary` etc.
  */
 
-import { Bot, Check, CheckCheck, Clock, AlertCircle, FileText, Download, MapPin, Mic, Play } from 'lucide-react'
+import { Bot, Check, CheckCheck, Clock, AlertCircle, FileText, Download, MapPin, Mic, Play, Copy, CornerUpLeft, SmilePlus } from 'lucide-react'
 import { format, isToday, isYesterday } from 'date-fns'
-import type { Message, MessageStatus } from './types'
+import type { Message, MessageReaction, MessageStatus } from './types'
 import { cn } from '@/lib/utils'
 
 /** WhatsApp's published brand palette, light and dark. */
@@ -228,15 +228,20 @@ function MediaBody({ message }: { message: Message }) {
  * A single chat bubble with WhatsApp's asymmetric tail geometry: outgoing
  * bubbles square off the top-right, incoming the top-left.
  */
-export function Bubble({ message, dark }: { message: Message; dark: boolean }) {
+export function Bubble({ message, dark, reply, reactions = [], canAct = false, onReply, onReact }: {
+  message: Message; dark: boolean; reply?: Message | null; reactions?: MessageReaction[]; canAct?: boolean
+  onReply?: () => void; onReact?: (emoji: string) => void
+}) {
   const out = isOutgoing(message.sender)
   const theme = dark ? WA.dark : WA.light
   const hasMedia = Boolean(message.media_url) && message.message_type !== 'text'
   // Documents carry their filename in `content`; showing it twice is noise.
   const showCaption = Boolean(message.content) && message.message_type !== 'document'
 
+  const reactionGroups = [...new Map(reactions.map((reaction) => [reaction.emoji, reactions.filter((item) => item.emoji === reaction.emoji).length])).entries()]
+  const preview = reply ? (reply.content || (reply.message_type === 'image' ? 'Photo' : 'Message')) : null
   return (
-    <div className={cn('flex px-2', out ? 'justify-end' : 'justify-start')}>
+    <div className={cn('group flex flex-col px-2', out ? 'items-end' : 'items-start')}>
       <div
         className="relative max-w-[85%] md:max-w-[65%] rounded-lg px-2 py-1.5 text-[14.2px] leading-[19px] shadow-sm"
         style={{
@@ -246,6 +251,12 @@ export function Bubble({ message, dark }: { message: Message; dark: boolean }) {
           borderTopLeftRadius: out ? undefined : 0,
         }}
       >
+        {canAct && <div className={cn('absolute -top-3 hidden group-hover:flex z-10 rounded-full border px-1 py-0.5 shadow-sm', out ? 'right-2' : 'left-2')} style={{ background: theme.panelBg, borderColor: theme.border }}>
+          <button type="button" title="Reply" onClick={onReply} className="p-1" style={{ color: theme.textSecondary }}><CornerUpLeft className="h-3.5 w-3.5" /></button>
+          <button type="button" title="React" onClick={() => onReact?.('👍')} className="p-1" style={{ color: theme.textSecondary }}><SmilePlus className="h-3.5 w-3.5" /></button>
+          {message.content && <button type="button" title="Copy" onClick={() => void navigator.clipboard?.writeText(message.content)} className="p-1" style={{ color: theme.textSecondary }}><Copy className="h-3.5 w-3.5" /></button>}
+        </div>}
+        {reply && <div className="mb-1.5 border-l-2 px-2 py-1 text-xs" style={{ borderColor: WA.green, background: out ? 'rgba(255,255,255,.35)' : 'rgba(0,0,0,.05)' }}><p className="font-medium">{isOutgoing(reply.sender) ? 'You' : 'Contact'}</p><p className="truncate opacity-75">{preview}</p></div>}
         {message.sender === 'bot' && (
           <div className="flex items-center gap-1 mb-0.5" style={{ color: WA.green }}>
             <Bot className="w-3 h-3" />
@@ -263,6 +274,12 @@ export function Bubble({ message, dark }: { message: Message; dark: boolean }) {
           <p className="whitespace-pre-wrap break-words pr-[58px]">{message.content}</p>
         )}
 
+        {message.message_type === 'interactive' && message.interactive_payload?.type === 'button' && (
+          <div className="mt-2 overflow-hidden rounded-md border" style={{ borderColor: 'rgba(0,0,0,.12)' }}>
+            {message.interactive_payload.buttons?.map((button) => <div key={button.id} className="border-t px-3 py-2 text-center text-[12px] font-medium first:border-t-0" style={{ borderColor: 'rgba(0,0,0,.1)', color: WA.green }}>{button.title}</div>)}
+          </div>
+        )}
+
         {/* Timestamp + ticks sit inline at the bottom-right, WhatsApp style. */}
         <span
           className="float-right flex items-center gap-1 ml-2 -mt-1 translate-y-1 text-[11px] leading-none"
@@ -278,6 +295,7 @@ export function Bubble({ message, dark }: { message: Message; dark: boolean }) {
           </p>
         )}
       </div>
+      {reactionGroups.length > 0 && <div className="mt-1 flex gap-1">{reactionGroups.map(([emoji, count]) => <button key={emoji} type="button" onClick={() => onReact?.(emoji)} className="rounded-full border px-1.5 py-0.5 text-xs" style={{ background: theme.panelBg, borderColor: theme.border }}>{emoji}{count > 1 ? ` ${count}` : ''}</button>)}</div>}
     </div>
   )
 }

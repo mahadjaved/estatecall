@@ -8,7 +8,7 @@
 
 import { createServiceClient } from './supabase'
 import { normalizePhone } from './graph'
-import type { MessageSender, MessageStatus, StoredContact, StoredMessage } from './types'
+import type { InteractiveMessagePayload, MessageSender, MessageStatus, StoredContact, StoredMessage } from './types'
 
 export interface UpsertContactInput {
   businessId: string
@@ -110,6 +110,11 @@ export interface RecordMessageInput {
   /** Reply id of the button / list row the customer tapped, if any.
    *  Lets flow runs and reporting query taps without re-parsing text. */
   interactiveReplyId?: string | null
+  /** Internal row id for a locally-created reply. */
+  replyToMessageId?: string | null
+  /** Meta wamid for an inbound reply; resolved only inside this contact. */
+  replyToWaMessageId?: string | null
+  interactivePayload?: InteractiveMessagePayload | null
   timestamp?: string
 }
 
@@ -121,6 +126,18 @@ export interface RecordMessageInput {
 export async function recordMessage(input: RecordMessageInput): Promise<StoredMessage | null> {
   const supabase = createServiceClient()
   if (!supabase) return null
+
+  let replyToMessageId = input.replyToMessageId ?? null
+  if (!replyToMessageId && input.replyToWaMessageId) {
+    const { data: parent } = await supabase
+      .from('messages')
+      .select('id')
+      .eq('contact_id', input.contactId)
+      .eq('business_id', input.businessId)
+      .eq('wa_message_id', input.replyToWaMessageId)
+      .maybeSingle()
+    replyToMessageId = (parent as { id?: string } | null)?.id ?? null
+  }
 
   const row = {
     contact_id: input.contactId,
@@ -134,6 +151,8 @@ export async function recordMessage(input: RecordMessageInput): Promise<StoredMe
     status: input.status || 'sent',
     error_message: input.errorMessage ?? null,
     interactive_reply_id: input.interactiveReplyId ?? null,
+    reply_to_message_id: replyToMessageId,
+    interactive_payload: input.interactivePayload ?? null,
     ...(input.timestamp ? { timestamp: input.timestamp } : {}),
   }
 
@@ -154,6 +173,24 @@ export async function recordMessage(input: RecordMessageInput): Promise<StoredMe
   }
 
   return data as StoredMessage
+}
+
+export async function recordReaction(input: {
+  businessId: string
+  contactId: string
+  messageId: string
+  actorType: 'customer' | 'agent'
+  actorId?: string | null
+  emoji: string
+}): Promise<boolean> {
+  const supabase = createServiceClient()
+  if (!supabase) return false
+  const base = supabase.from('message_reactions')
+  const result = input.emoji
+    ? await base.upsert({ business_id: input.businessId, contact_id: input.contactId, message_id: input.messageId, actor_type: input.actorType, actor_id: input.actorId ?? null, emoji: input.emoji }, { onConflict: 'message_id,actor_type,actor_id' })
+    : await base.delete().eq('message_id', input.messageId).eq('actor_type', input.actorType).is('actor_id', input.actorId ?? null)
+  if (result.error) console.error('[whatsapp] failed to store reaction:', result.error.message)
+  return !result.error
 }
 
 /** True when this Meta message id has already been processed (retry protection). */

@@ -296,6 +296,23 @@ export async function sendInteractiveList(
   })
 }
 
+/** Add, replace, or remove the business's reaction on an existing message. */
+export async function sendReactionMessage(
+  creds: WhatsAppCredentials,
+  to: string,
+  targetMessageId: string,
+  emoji: string
+): Promise<GraphResult<GraphSendResponse>> {
+  return graphFetch<GraphSendResponse>(`${GRAPH_API_BASE}/${creds.phoneNumberId}/messages`, {
+    method: 'POST',
+    accessToken: creds.accessToken,
+    body: JSON.stringify({
+      messaging_product: 'whatsapp', recipient_type: 'individual', to: normalizePhone(to), type: 'reaction',
+      reaction: { message_id: targetMessageId, emoji },
+    }),
+  })
+}
+
 /** Blue ticks on the customer's side + (optionally) the typing indicator. */
 export async function markMessageAsRead(
   creds: WhatsAppCredentials,
