@@ -3,6 +3,8 @@
  * Reference: https://developers.facebook.com/docs/whatsapp/cloud-api/webhooks/payload-examples
  */
 
+import type { MessageFeatures } from './message-features'
+
 export const GRAPH_API_VERSION = process.env.WHATSAPP_GRAPH_VERSION || 'v21.0'
 export const GRAPH_API_BASE = `https://graph.facebook.com/${GRAPH_API_VERSION}`
 
@@ -71,7 +73,7 @@ export type SupportedMessageType =
   | 'unsupported'
   | 'unknown'
 
-export interface StoredMessage {
+export interface StoredMessage extends MessageFeatures {
   id: string
   contact_id: string
   business_id: string

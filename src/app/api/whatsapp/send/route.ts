@@ -16,6 +16,7 @@ import { ensureLead, markConversationRead, upsertContactDetailed } from '@/lib/w
 import { dispatchNewContactToFlows } from '@/lib/flows/engine'
 import type { StoredContact } from '@/lib/whatsapp/types'
 import type { OutboundMediaType } from '@/lib/whatsapp/graph'
+import { z } from 'zod'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -31,9 +32,18 @@ interface SendBody {
   mediaType?: OutboundMediaType
   mediaUrl?: string
   filename?: string
+  replyToMessageId?: string
 }
 
 const MEDIA_TYPES: OutboundMediaType[] = ['image', 'video', 'document', 'audio']
+const sendSchema = z.object({
+  contactId: z.string().uuid().optional(), to: z.string().optional(), content: z.string().optional(),
+  templateName: z.string().optional(), templateLanguage: z.string().optional(),
+  templateParameters: z.array(z.string()).optional(),
+  mediaType: z.enum(['image', 'video', 'document', 'audio']).optional(),
+  mediaUrl: z.string().optional(), filename: z.string().optional(),
+  replyToMessageId: z.string().min(1).max(512).optional(),
+})
 
 export async function POST(request: NextRequest) {
   const auth = await requirePermission('whatsapp', 'full')
@@ -41,7 +51,9 @@ export async function POST(request: NextRequest) {
 
   let body: SendBody
   try {
-    body = (await request.json()) as SendBody
+    const parsed = sendSchema.safeParse(await request.json())
+    if (!parsed.success) return NextResponse.json({ error: 'Invalid message fields', details: parsed.error.flatten().fieldErrors }, { status: 400 })
+    body = parsed.data
   } catch {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
   }
@@ -102,6 +114,19 @@ export async function POST(request: NextRequest) {
 
   if (!contact) return NextResponse.json({ error: 'contactId or to is required' }, { status: 400 })
 
+  if (body.replyToMessageId) {
+    if (typeof body.replyToMessageId !== 'string' || body.templateName) {
+      return NextResponse.json({ error: 'Only text and media messages support a quoted reply.' }, { status: 400 })
+    }
+    const { data: target, error } = await supabase.from('messages').select('*')
+      .eq('business_id', auth.businessId).eq('contact_id', contact.id)
+      .eq('wa_message_id', body.replyToMessageId).maybeSingle()
+    if (error || !target || ['pending', 'failed'].includes(target.status)) {
+      return NextResponse.json({ error: 'The quoted message is unavailable in this conversation.' }, { status: 400 })
+    }
+    if (!('reply_to_wa_message_id' in target)) return NextResponse.json({ error: 'Apply the WhatsApp message features migration first.' }, { status: 503 })
+  }
+
   // A human reply to an inactivity-closed assigned query resumes that same
   // transfer so the first-response metric is recorded by the message trigger.
   if (contact.status === 'closed') {
@@ -136,6 +161,7 @@ export async function POST(request: NextRequest) {
         contactId: contact.id,
         to: contact.phone_number,
         mediaType: body.mediaType!,
+        replyToMessageId: body.replyToMessageId,
         mediaUrl: body.mediaUrl!,
         caption: content || undefined,
         filename: body.filename,
@@ -156,6 +182,7 @@ export async function POST(request: NextRequest) {
         contactId: contact.id,
         to: contact.phone_number,
         content,
+        replyToMessageId: body.replyToMessageId,
         sender: 'agent',
         senderUserId: auth.userId,
       })

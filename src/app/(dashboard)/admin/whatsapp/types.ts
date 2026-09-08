@@ -1,3 +1,5 @@
+import type { MessageFeatures } from '@/lib/whatsapp/message-features'
+
 export interface PublicConfig {
   id: string | null
   business_id: string
@@ -28,7 +30,7 @@ export interface AgentOption {
 export type MessageSender = 'user' | 'bot' | 'agent'
 export type MessageStatus = 'pending' | 'sent' | 'delivered' | 'read' | 'failed'
 
-export interface Message {
+export interface Message extends MessageFeatures {
   id: string
   contact_id: string
   business_id: string

@@ -41,6 +41,7 @@ export async function sendAndRecordText(
       sender: params.sender,
       senderUserId: params.senderUserId,
       content: params.content,
+      replyToMessageId: params.replyToMessageId,
       status: 'failed',
       errorMessage: result.error,
     })
@@ -70,6 +71,7 @@ export async function sendAndRecordText(
       sender: params.sender,
       senderUserId: params.senderUserId,
       content: chunk,
+      replyToMessageId: index === 0 ? params.replyToMessageId : undefined,
       waMessageId: waId,
       status: response.ok ? 'sent' : 'failed',
       errorMessage: response.ok ? null : response.error,
@@ -160,6 +162,7 @@ export async function sendAndRecordMedia(
     contactId: string
     to: string
     mediaType: OutboundMediaType
+    replyToMessageId?: string
     mediaUrl: string
     caption?: string
     filename?: string
@@ -179,6 +182,7 @@ export async function sendAndRecordMedia(
       content: params.caption || `[${params.mediaType}]`,
       messageType: params.mediaType,
       mediaUrl: params.mediaUrl,
+      replyToMessageId: params.replyToMessageId,
       status: 'failed',
       errorMessage: result.error,
     })
@@ -194,7 +198,8 @@ export async function sendAndRecordMedia(
       url: params.mediaUrl,
       caption: params.caption,
       filename: params.filename,
-    }
+    },
+    { replyToMessageId: params.replyToMessageId }
   )
 
   const waId = response.data?.messages?.[0]?.id || null
@@ -207,6 +212,7 @@ export async function sendAndRecordMedia(
     content: params.caption || params.filename || `[${params.mediaType}]`,
     messageType: params.mediaType,
     mediaUrl: params.mediaUrl,
+    replyToMessageId: params.replyToMessageId,
     waMessageId: waId,
     status: response.ok ? 'sent' : 'failed',
     errorMessage: response.ok ? null : response.error,
@@ -253,6 +259,7 @@ export async function sendAndRecordButtons(
       sender: params.sender || 'bot',
       senderUserId: params.senderUserId,
       content: params.bodyText,
+      interactivePayload: { type: 'button', buttons: params.buttons.slice(0, 3), headerText: params.headerText, footerText: params.footerText },
       messageType: 'interactive',
       status: 'failed',
       errorMessage: result.error,
@@ -280,6 +287,7 @@ export async function sendAndRecordButtons(
     sender: params.sender || 'bot',
     senderUserId: params.senderUserId,
     content: params.bodyText,
+    interactivePayload: { type: 'button', buttons: params.buttons.slice(0, 3), headerText: params.headerText, footerText: params.footerText },
     messageType: 'interactive',
     waMessageId: waId,
     status: response.ok ? 'sent' : 'failed',

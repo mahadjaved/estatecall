@@ -38,14 +38,27 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
   }
 
-  const limit = Math.min(Number(request.nextUrl.searchParams.get('limit') || 200), 500)
+  const requestedLimit = Number(request.nextUrl.searchParams.get('limit') || 200)
+  const limit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(Math.floor(requestedLimit), 500)) : 200
+  const cursor = request.nextUrl.searchParams.get('before')
+  const [beforeTime, beforeId] = cursor?.split('|') || []
+  if (cursor && (!beforeTime || !Number.isFinite(Date.parse(beforeTime)) || !/^[0-9a-f-]{36}$/i.test(beforeId || ''))) {
+    return NextResponse.json({ error: 'Invalid history cursor' }, { status: 400 })
+  }
 
-  const { data: messages, error } = await supabase
+  let query = supabase
     .from('messages')
     .select('*')
     .eq('contact_id', id)
-    .order('timestamp', { ascending: true })
-    .limit(limit)
+    .eq('business_id', auth.businessId)
+    .order('timestamp', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(limit + 1)
+  if (cursor) {
+    const time = new Date(beforeTime).toISOString()
+    query = query.or(`timestamp.lt.${time},and(timestamp.eq.${time},id.lt.${beforeId})`)
+  }
+  const { data: messages, error } = await query
 
   if (error) {
     console.error('[whatsapp] failed to load messages:', error.message)
@@ -58,7 +71,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     contact.unread_count = 0
   }
 
-  return NextResponse.json({ contact, messages: messages || [] })
+  const page = (messages || []).slice(0, limit).reverse()
+  const first = page[0]
+  return NextResponse.json({ contact, messages: page,
+    nextCursor: messages && messages.length > limit && first ? `${first.timestamp}|${first.id}` : null })
 }
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {

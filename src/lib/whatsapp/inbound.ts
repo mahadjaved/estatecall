@@ -482,6 +482,24 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
   }
 
   const customerPhone = normalizePhone(message.from)
+  // Reactions mutate the target bubble without reopening chats or triggering AI.
+  if (message.type === 'reaction') {
+    const db = createServiceClient()
+    const targetId = message.reaction?.message_id
+    const eventTime = Number(message.timestamp) * 1000
+    if (!db || !targetId || !Number.isFinite(eventTime)) return
+    const { data: owner } = await db.from('contacts').select('id')
+      .eq('business_id', config.business_id).eq('phone_number', customerPhone).maybeSingle()
+    if (!owner) return
+    const at = new Date(eventTime).toISOString()
+    const { error } = await db.from('messages').update({
+      customer_reaction: message.reaction?.emoji || null, customer_reaction_at: at,
+    }).eq('business_id', config.business_id).eq('contact_id', owner.id).eq('wa_message_id', targetId)
+      .or(`customer_reaction_at.is.null,customer_reaction_at.lt.${at}`)
+    if (error) summary.errors.push('Could not store message reaction')
+    else summary.processed += 1
+    return
+  }
   const profileName = value.contacts?.find((c) => c.wa_id === message.from)?.profile?.name || null
 
   const { contact, created: contactIsNew } = await upsertContactDetailed({
@@ -524,12 +542,13 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
     waMessageId: message.id,
     status: 'delivered',
     interactiveReplyId,
+    replyToMessageId: message.context?.id,
     timestamp: message.timestamp ? new Date(Number(message.timestamp) * 1000).toISOString() : undefined,
   })
 
   // Surface inbound WhatsApp traffic in the dashboard notifications inbox
   // (and floating toasts). Skip pure reactions — they aren't actionable.
-  if (message.type !== 'reaction') {
+  {
     await notifyWhatsAppInbound({
       businessId: config.business_id,
       contactId: contact.id,
@@ -727,7 +746,7 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
   }
 
   // Reactions never warrant a reply.
-  if (message.type === 'reaction' || !aiText) return
+  if (!aiText) return
 
   if (config.phone_number_id && config.access_token && message.id) {
     // Best effort: blue ticks + typing indicator while the AI thinks.

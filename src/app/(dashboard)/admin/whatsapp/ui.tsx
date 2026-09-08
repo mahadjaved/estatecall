@@ -14,6 +14,8 @@ import { Bot, Check, CheckCheck, Clock, AlertCircle, FileText, Download, MapPin,
 import { format, isToday, isYesterday } from 'date-fns'
 import type { Message, MessageStatus } from './types'
 import { cn } from '@/lib/utils'
+import { InteractivePreview, MessageActions, MessageText, QuotedMessage } from './message-content'
+import { canReact } from '@/lib/whatsapp/message-features'
 
 /** WhatsApp's published brand palette, light and dark. */
 export const WA = {
@@ -228,7 +230,10 @@ function MediaBody({ message }: { message: Message }) {
  * A single chat bubble with WhatsApp's asymmetric tail geometry: outgoing
  * bubbles square off the top-right, incoming the top-left.
  */
-export function Bubble({ message, dark }: { message: Message; dark: boolean }) {
+export function Bubble({ message, dark, quotedMessage, onReply, onReact, onJump, reactionBusy }: {
+  message: Message; dark: boolean; quotedMessage?: Message; onReply?: () => void
+  onReact?: (emoji: string) => void; onJump?: () => void; reactionBusy?: boolean
+}) {
   const out = isOutgoing(message.sender)
   const theme = dark ? WA.dark : WA.light
   const hasMedia = Boolean(message.media_url) && message.message_type !== 'text'
@@ -236,9 +241,9 @@ export function Bubble({ message, dark }: { message: Message; dark: boolean }) {
   const showCaption = Boolean(message.content) && message.message_type !== 'document'
 
   return (
-    <div className={cn('flex px-2', out ? 'justify-end' : 'justify-start')}>
+    <div id={`message-${message.id}`} className={cn('flex px-4 py-1 scroll-mt-4', out ? 'justify-end' : 'justify-start')}>
       <div
-        className="relative max-w-[85%] md:max-w-[65%] rounded-lg px-2 py-1.5 text-[14.2px] leading-[19px] shadow-sm"
+        className="relative min-w-0 max-w-[90%] md:max-w-[78%] rounded-2xl px-3 py-2 text-[14px] leading-[21px] shadow-sm [overflow-wrap:anywhere]"
         style={{
           background: out ? theme.bubbleOut : theme.bubbleIn,
           color: theme.text,
@@ -246,6 +251,9 @@ export function Bubble({ message, dark }: { message: Message; dark: boolean }) {
           borderTopLeftRadius: out ? undefined : 0,
         }}
       >
+        <div className="float-right -mr-1 -mt-1"><MessageActions message={message} onReply={onReply} onReact={onReact} busy={reactionBusy} /></div>
+        {message.reply_to_wa_message_id && <QuotedMessage message={quotedMessage} onJump={onJump} />}
+        {message.interactive_payload?.headerText && <p className="mb-1 font-semibold">{message.interactive_payload.headerText}</p>}
         {message.sender === 'bot' && (
           <div className="flex items-center gap-1 mb-0.5" style={{ color: WA.green }}>
             <Bot className="w-3 h-3" />
@@ -260,12 +268,20 @@ export function Bubble({ message, dark }: { message: Message; dark: boolean }) {
         )}
 
         {showCaption && (
-          <p className="whitespace-pre-wrap break-words pr-[58px]">{message.content}</p>
+          <p className="whitespace-pre-wrap break-words"><MessageText text={message.content} /></p>
         )}
+
+        <div className="clear-both"><InteractivePreview message={message} /></div>
+        {(message.customer_reaction || message.business_reaction) && <div className="mt-2 flex gap-1.5">
+          {message.customer_reaction && <span title="Customer reaction" className="rounded-full border border-black/10 bg-white/30 px-2 py-0.5 text-sm dark:border-white/15">{message.customer_reaction}</span>}
+          {message.business_reaction && <button type="button" aria-label="Remove business reaction" title="Business reaction · click to remove"
+            disabled={!onReact || reactionBusy || !canReact(message)} onClick={() => onReact?.('')}
+            className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-sm disabled:cursor-default">{message.business_reaction}</button>}
+        </div>}
 
         {/* Timestamp + ticks sit inline at the bottom-right, WhatsApp style. */}
         <span
-          className="float-right flex items-center gap-1 ml-2 -mt-1 translate-y-1 text-[11px] leading-none"
+          className="mt-1 flex items-center justify-end gap-1 text-[10px] leading-none"
           style={{ color: theme.textSecondary }}
         >
           {format(new Date(message.timestamp), 'h:mm a')}
