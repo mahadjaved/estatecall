@@ -157,6 +157,7 @@ export async function engineSendButtons(
     sender: 'bot',
     content: params.bodyText,
     messageType: 'interactive',
+    interactivePayload: { type: 'button', buttons: params.buttons.slice(0, 3).map((b) => ({ id: b.id.slice(0, 256), title: b.title.slice(0, 20) })), headerText: params.headerText?.slice(0, 60), footerText: params.footerText?.slice(0, 60) },
     waMessageId: waId,
     status: response.ok ? 'sent' : 'failed',
     errorMessage: response.ok ? null : response.error,
@@ -185,12 +186,19 @@ export async function engineSendList(
   )
 
   const waId = response.data?.messages?.[0]?.id || null
+  let remaining = 10
+  const sections = params.sections.map((section) => {
+    const rows = section.rows.slice(0, remaining).map((row) => ({ id: row.id.slice(0, 200), title: row.title.slice(0, 24), description: row.description?.slice(0, 72) }))
+    remaining -= rows.length
+    return { title: section.title?.slice(0, 24), rows }
+  }).filter((section) => section.rows.length > 0)
   await recordMessage({
     contactId: target.contactId,
     businessId: target.businessId,
     sender: 'bot',
     content: params.bodyText,
     messageType: 'interactive',
+    interactivePayload: { type: 'list', sections, buttonLabel: params.buttonLabel.slice(0, 20), headerText: params.headerText?.slice(0, 60), footerText: params.footerText?.slice(0, 60) },
     waMessageId: waId,
     status: response.ok ? 'sent' : 'failed',
     errorMessage: response.ok ? null : response.error,

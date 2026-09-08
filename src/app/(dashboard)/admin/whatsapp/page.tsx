@@ -19,11 +19,15 @@ import {
   Zap,
   X,
   Check,
-  ChevronDown,
   UserRound,
   Clock3,
   Trash2,
+  MoreVertical,
+  Reply,
+  ArrowDown,
 } from 'lucide-react'
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent } from '@/components/ui/dropdown-menu'
+import { QuotedMessage } from './message-content'
 import { createClient } from '@/lib/supabase/client'
 import SettingsPanel from './settings-panel'
 import ContactSidebar from './contact-sidebar'
@@ -33,7 +37,6 @@ import {
   Bubble,
   CHAT_BACKGROUND,
   MessageTicks,
-  Switch,
   WA,
   conversationTime,
   formatPhone,
@@ -93,7 +96,22 @@ export default function WhatsAppPage() {
   const [loadingThread, setLoadingThread] = useState(false)
 
   const [search, setSearch] = useState('')
-  const [draft, setDraft] = useState('')
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const draft = activeId ? drafts[activeId] || '' : ''
+  const setDraft = (text: string) => { if (activeId) setDrafts((prev) => ({ ...prev, [activeId]: text })) }
+  const [replies, setReplies] = useState<Record<string, Message | null>>({})
+  const replyTo = activeId ? replies[activeId] || null : null
+  const setReplyTo = (message: Message | null) => { if (activeId) setReplies((prev) => ({ ...prev, [activeId]: message })) }
+  const [reactionBusy, setReactionBusy] = useState<string | null>(null)
+  const [conversationBusy, setConversationBusy] = useState(false)
+  const [threadSearchOpen, setThreadSearchOpen] = useState(false)
+  const [threadSearch, setThreadSearch] = useState('')
+  const [nearBottom, setNearBottom] = useState(true)
+  const nearBottomRef = useRef(true)
+  const [threadError, setThreadError] = useState<string | null>(null)
+  const [historyCursor, setHistoryCursor] = useState<string | null>(null)
+  const [loadingHistory, setLoadingHistory] = useState(false)
+  const [wideScreen, setWideScreen] = useState(true)
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
 
@@ -108,7 +126,6 @@ export default function WhatsAppPage() {
   const [allTags, setAllTags] = useState<Tag[]>([])
   const [assignmentFilter, setAssignmentFilter] = useState<string | null>(null)
   const [salesAgents, setSalesAgents] = useState<Array<{ user_id: string; full_name: string }>>([])
-  const [transferOpen, setTransferOpen] = useState(false)
   const [transferring, setTransferring] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [quickOpen, setQuickOpen] = useState(false)
@@ -117,7 +134,9 @@ export default function WhatsAppPage() {
 
   // Attachments
   const [attachMenuOpen, setAttachMenuOpen] = useState(false)
-  const [attachment, setAttachment] = useState<PendingAttachment | null>(null)
+  const [attachments, setAttachments] = useState<Record<string, PendingAttachment | null>>({})
+  const attachment = activeId ? attachments[activeId] || null : null
+  const setAttachment = (value: PendingAttachment | null) => { if (activeId) setAttachments((prev) => ({ ...prev, [activeId]: value })) }
   const [pendingKind, setPendingKind] = useState<AttachKind | null>(null)
   const [uploading, setUploading] = useState(false)
 
@@ -129,6 +148,19 @@ export default function WhatsAppPage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const activeIdRef = useRef<string | null>(null)
   activeIdRef.current = activeId
+
+  useEffect(() => {
+    if (composerRef.current) autoGrow(composerRef.current)
+  }, [activeId, draft])
+
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 1024px)')
+    setWideScreen(media.matches)
+    setSidebarOpen(media.matches)
+    const update = () => { setWideScreen(media.matches); setSidebarOpen(media.matches) }
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
 
   const loadConfig = useCallback(async () => {
     try {
@@ -152,17 +184,21 @@ export default function WhatsAppPage() {
 
   const loadThread = useCallback(async (contactId: string) => {
     setLoadingThread(true)
+    setThreadError(null)
     try {
       const res = await fetch(`/api/whatsapp/conversations/${contactId}`)
+      if (!res.ok) throw new Error('Could not load this conversation.')
       if (res.ok) {
         const data = await res.json()
+        if (activeIdRef.current !== contactId) return
+        setHistoryCursor(data.nextCursor || null)
         setMessages((data.messages || []) as Message[])
         setConversations((prev) => prev.map((c) => (c.id === contactId ? { ...c, unread_count: 0 } : c)))
       }
     } catch {
-      setMessages([])
+      if (activeIdRef.current === contactId) setThreadError('Could not load messages. Please retry.')
     }
-    setLoadingThread(false)
+    if (activeIdRef.current === contactId) setLoadingThread(false)
   }, [])
 
   const loadTags = useCallback(async () => {
@@ -194,8 +230,16 @@ export default function WhatsAppPage() {
   }, [loadConfig, loadConversations, loadTags, loadSalesAgents])
 
   useEffect(() => {
+    setMessages([])
+    setHistoryCursor(null)
+    setSendError(null)
+    setQuickOpen(false)
+    setAttachMenuOpen(false)
+    setThreadSearch('')
+    setThreadSearchOpen(false)
+    nearBottomRef.current = true
+    setNearBottom(true)
     if (activeId) loadThread(activeId)
-    else setMessages([])
   }, [activeId, loadThread])
 
   // Global search entry points into this page.
@@ -261,13 +305,17 @@ export default function WhatsAppPage() {
     const timer = setInterval(() => {
       loadConversations()
       if (activeIdRef.current) {
-        fetch(`/api/whatsapp/conversations/${activeIdRef.current}`)
+        const requestedId = activeIdRef.current
+        fetch(`/api/whatsapp/conversations/${requestedId}`)
           .then((r) => (r.ok ? r.json() : null))
           .then((data) => {
-            if (!data) return
+            if (!data || requestedId !== activeIdRef.current) return
             setMessages((prev) => {
               const next = (data.messages || []) as Message[]
-              return next.length === prev.length && next[next.length - 1]?.id === prev[prev.length - 1]?.id ? prev : next
+              const byId = new Map(prev.map((message) => [message.id, message]))
+              next.forEach((message) => byId.set(message.id, message))
+              const merged = [...byId.values()].sort((a, b) => a.timestamp.localeCompare(b.timestamp) || a.id.localeCompare(b.id))
+              return JSON.stringify(merged) === JSON.stringify(prev) ? prev : merged
             })
           })
           .catch(() => {})
@@ -277,7 +325,7 @@ export default function WhatsAppPage() {
   }, [loadConversations])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    if (nearBottomRef.current) bottomRef.current?.scrollIntoView({ behavior: 'auto' })
   }, [messages])
 
   const active = useMemo(() => conversations.find((c) => c.id === activeId) || null, [conversations, activeId])
@@ -317,6 +365,8 @@ export default function WhatsAppPage() {
    * half-sent message.
    */
   const uploadFile = async (file: File) => {
+    const contactId = activeId
+    if (!contactId || uploading) return
     setUploading(true)
     setSendError(null)
     try {
@@ -326,10 +376,10 @@ export default function WhatsAppPage() {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || 'Upload failed')
 
-      setAttachment({ kind: data.kind as AttachKind, url: data.url, filename: data.filename })
+      setAttachments((prev) => ({ ...prev, [contactId]: { kind: data.kind as AttachKind, url: data.url, filename: data.filename } }))
       composerRef.current?.focus()
     } catch (err) {
-      setSendError(err instanceof Error ? err.message : 'Upload failed')
+      if (activeIdRef.current === contactId) setSendError(err instanceof Error ? err.message : 'Upload failed')
     } finally {
       setUploading(false)
       setPendingKind(null)
@@ -338,12 +388,16 @@ export default function WhatsAppPage() {
 
   const sendMessage = async () => {
     const content = draft.trim()
-    if ((!content && !attachment) || !activeId || sending) return
+    if ((!content && !attachment) || !activeId || sending || uploading || !canEdit) return
+    const contactId = activeId
+    const quoted = replyTo
     const pending = attachment
     setSending(true)
     setSendError(null)
     setDraft('')
     setAttachment(null)
+    setReplyTo(null)
+    nearBottomRef.current = true
     if (composerRef.current) composerRef.current.style.height = 'auto'
 
     const optimistic: Message = {
@@ -356,6 +410,7 @@ export default function WhatsAppPage() {
       media_url: pending?.url || null,
       wa_message_id: null,
       status: 'pending',
+      reply_to_wa_message_id: quoted?.wa_message_id,
       error_message: null,
       timestamp: new Date().toISOString(),
     }
@@ -365,15 +420,16 @@ export default function WhatsAppPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contactId: activeId,
+          contactId,
           content,
+          replyToMessageId: quoted?.wa_message_id || undefined,
           ...(pending
             ? { mediaType: pending.kind, mediaUrl: pending.url, filename: pending.filename }
             : {}),
         }),
       })
       const data = await res.json()
-      setMessages((prev) => {
+      if (activeIdRef.current === contactId) setMessages((prev) => {
         const withoutOptimistic = prev.filter((m) => m.id !== optimistic.id)
         const stored = (data.messages || []) as Message[]
         if (stored.length === 0) {
@@ -382,15 +438,46 @@ export default function WhatsAppPage() {
         const seen = new Set(withoutOptimistic.map((m) => m.id))
         return [...withoutOptimistic, ...stored.filter((m) => !seen.has(m.id))]
       })
-      if (!res.ok) setSendError(data.error || 'Failed to send message')
+      if (!res.ok && activeIdRef.current === contactId) setSendError(data.error || 'Failed to send message')
     } catch {
-      setMessages((prev) =>
+      if (activeIdRef.current === contactId) setMessages((prev) =>
         prev.map((m) => (m.id === optimistic.id ? { ...m, status: 'failed', error_message: 'Network error' } : m))
       )
-      setSendError('Network error')
+      if (activeIdRef.current === contactId) setSendError('Delivery could not be confirmed. Refresh before sending again.')
     }
     setSending(false)
     loadConversations()
+  }
+
+  const reactToMessage = async (message: Message, emoji: string) => {
+    if (reactionBusy || !canEdit) return
+    setReactionBusy(message.id)
+    try {
+      const response = await fetch('/api/whatsapp/messages/' + message.id + '/reaction', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ emoji }) })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Could not send reaction')
+      if (activeIdRef.current === message.contact_id) setMessages((prev) => prev.map((item) => item.id === message.id ? { ...item, ...data.message } : item))
+    } catch (error) { addToast({ title: error instanceof Error ? error.message : 'Could not send reaction', type: 'error', variant: 'compact' }) }
+    finally { setReactionBusy(null) }
+  }
+
+  const loadOlder = async () => {
+    const contactId = activeId
+    if (!contactId || !historyCursor || loadingHistory) return
+    setLoadingHistory(true)
+    nearBottomRef.current = false
+    try {
+      const response = await fetch(`/api/whatsapp/conversations/${contactId}?before=${encodeURIComponent(historyCursor)}`)
+      if (!response.ok) throw new Error('Could not load older messages')
+      const data = await response.json()
+      if (activeIdRef.current !== contactId) return
+      setMessages((prev) => {
+        const seen = new Set(prev.map((message) => message.id))
+        return [...(data.messages as Message[]).filter((message) => !seen.has(message.id)), ...prev]
+      })
+      setHistoryCursor(data.nextCursor || null)
+    } catch { addToast({ title: 'Could not load older messages', type: 'error', variant: 'compact' }) }
+    finally { setLoadingHistory(false) }
   }
 
   const patchConversation = useCallback((id: string, patch: Partial<Conversation>) => {
@@ -403,26 +490,35 @@ export default function WhatsAppPage() {
       : conversation.assigned_to
         ? { key: `agent:${conversation.assigned_to}`, label: conversation.assignee?.full_name || 'Sales Agent', color: '#7c3aed' }
         : { key: 'open', label: 'Open', color: '#16a34a' }
-    patchConversation(conversation.id, { status, system_tag })
-    await fetch(`/api/crm/contacts/${conversation.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
-    })
+    if (conversationBusy) return
+    setConversationBusy(true)
+    try {
+      const response = await fetch(`/api/crm/contacts/${conversation.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.error || 'Could not update conversation status')
+      patchConversation(conversation.id, { status, system_tag })
+      void loadConversations()
+    } catch (error) { addToast({ title: error instanceof Error ? error.message : 'Could not update conversation status', type: 'error', variant: 'compact' }) }
+    finally { setConversationBusy(false) }
   }
 
   const toggleBot = async (conversation: Conversation) => {
+    if (conversationBusy) return
+    setConversationBusy(true)
+    try {
     const next = conversation.bot_status === 'active' ? 'paused' : 'active'
     const response = await fetch(`/api/whatsapp/conversations/${conversation.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ bot_status: next }),
     })
-    if (!response.ok) return
+    if (!response.ok) throw new Error('Could not update AI replies')
     if (next === 'active') {
       // Handing back to AI releases the human transfer. A Sales Agent should
       // no longer retain the thread once it is AI-owned again.
-      if (!isOwner) setActiveId(null)
+      if (!isOwner && activeIdRef.current === conversation.id) setActiveId(null)
       await loadConversations()
     } else {
       patchConversation(conversation.id, {
@@ -433,6 +529,8 @@ export default function WhatsAppPage() {
           : { key: 'waiting', label: 'Waiting', color: '#d97706' },
       })
     }
+    } catch (error) { addToast({ title: error instanceof Error ? error.message : 'Could not update AI replies', type: 'error', variant: 'compact' }) }
+    finally { setConversationBusy(false) }
   }
 
   const transferChat = async (conversation: Conversation, userId: string) => {
@@ -454,7 +552,6 @@ export default function WhatsAppPage() {
         bot_status: 'paused',
         system_tag: { key: `agent:${userId}`, label: agent?.full_name || 'Sales Agent', color: '#7c3aed' },
       })
-      setTransferOpen(false)
       addToast({ title: `Chat transferred to ${agent?.full_name || 'Sales Agent'}`, type: 'success', variant: 'compact' })
     } catch (error) {
       addToast({ title: error instanceof Error ? error.message : 'Could not transfer chat', type: 'error', variant: 'compact' })
@@ -471,7 +568,11 @@ export default function WhatsAppPage() {
       const res = await fetch(`/api/whatsapp/conversations/${activeId}`, { method: 'DELETE' })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || 'Failed to clear chat')
-      setMessages([])
+      if (activeIdRef.current === activeId) {
+        setMessages([])
+        setHistoryCursor(null)
+        setReplyTo(null)
+      }
       setConversations((prev) =>
         prev.map((c) => (c.id === activeId ? { ...c, last_message: null, last_message_at: null, unread_count: 0 } : c))
       )
@@ -533,7 +634,7 @@ export default function WhatsAppPage() {
   }
 
   const notConnected = !config || config.connection_status !== 'connected' || !config.is_active
-  const groups = groupByDay(messages)
+  const groups = groupByDay(threadSearch.trim() ? messages.filter((message) => message.content.toLowerCase().includes(threadSearch.trim().toLowerCase())) : messages)
   const theme = dark ? WA.dark : WA.light
 
   return (
@@ -575,7 +676,7 @@ export default function WhatsAppPage() {
       <div className="flex-1 min-h-0 flex">
         {/* ---------------------------------------------- Chat list panel */}
         <aside
-          className={cn('w-full sm:w-[340px] lg:w-[400px] shrink-0 flex flex-col', active && 'hidden sm:flex')}
+          className={cn('w-full sm:w-[290px] xl:w-[340px] shrink-0 flex flex-col', active && 'hidden sm:flex')}
           style={{ background: theme.panelBg, borderRight: `1px solid ${theme.border}` }}
         >
           {/* Panel header */}
@@ -781,13 +882,6 @@ export default function WhatsAppPage() {
                 style={{ background: theme.headerBg, borderLeft: `1px solid ${theme.border}` }}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <button
-                    onClick={() => setActiveId(null)}
-                    className="sm:hidden p-1 -ml-1 rounded-full"
-                    style={{ color: theme.textSecondary }}
-                  >
-                    <ArrowLeft className="w-5 h-5" />
-                  </button>
                   <Avatar name={active.name} phone={active.phone_number} size={40} />
                   <div className="min-w-0">
                     <p className="text-[16px] truncate" style={{ color: theme.text }}>
@@ -799,87 +893,28 @@ export default function WhatsAppPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  {canEdit ? (
-                    <select
-                      value={active.status}
-                      onChange={(event) => void setStatus(active, event.target.value as 'open' | 'pending' | 'closed')}
-                      className="hidden h-8 rounded-full border-0 px-2 text-[11px] font-medium outline-none sm:block"
-                      style={{ background: dark ? '#111b21' : '#ffffff', color: theme.textSecondary }}
-                      aria-label="Conversation status"
-                    >
-                      {!active.assigned_to ? <option value="open">Open</option> : null}
-                      {active.assigned_to ? <option value="pending">In progress</option> : null}
-                      <option value="closed">Closed</option>
-                    </select>
-                  ) : null}
-                  {active.system_tag ? (
-                    <span
-                      className="hidden rounded-full px-2.5 py-1 text-[11px] font-semibold md:inline-flex"
-                      style={{ background: `${active.system_tag.color}1f`, color: active.system_tag.color }}
-                    >
-                      {active.system_tag.label}
-                    </span>
-                  ) : null}
-                  {isOwner && canEdit ? (
-                    <div className="relative">
-                      <button
-                        type="button"
-                        onClick={() => setTransferOpen((open) => !open)}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium"
-                        style={{ background: dark ? '#111b21' : '#ffffff', color: theme.textSecondary }}
-                      >
-                        {transferring ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserRound className="h-3.5 w-3.5" />}
-                        Transfer chat <ChevronDown className="h-3 w-3" />
-                      </button>
-                      {transferOpen ? (
-                        <>
-                          <button className="fixed inset-0 z-40" onClick={() => setTransferOpen(false)} aria-label="Close transfer menu" />
-                          <div className="absolute right-0 top-10 z-50 min-w-[220px] rounded-lg border py-1 shadow-xl" style={{ background: dark ? '#233138' : '#ffffff', borderColor: theme.border }}>
-                            {salesAgents.length === 0 ? (
-                              <p className="px-3 py-2 text-xs" style={{ color: theme.textSecondary }}>No agent has WhatsApp Full Access.</p>
-                            ) : salesAgents.map((agent) => (
-                              <button
-                                key={agent.user_id}
-                                onClick={() => void transferChat(active, agent.user_id)}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px]"
-                                style={{ color: theme.text }}
-                              >
-                                <UserRound className="h-3.5 w-3.5" />
-                                <span className="flex-1">{agent.full_name}</span>
-                                {active.assigned_to === agent.user_id ? <Check className="h-3.5 w-3.5" style={{ color: WA.green }} /> : null}
-                              </button>
-                            ))}
-                          </div>
-                        </>
-                      ) : null}
-                    </div>
-                  ) : null}
-                  {canEdit ? <div
-                    className="hidden md:flex items-center gap-2 rounded-full px-3 py-1.5"
-                    style={{ background: dark ? '#111b21' : '#ffffff' }}
-                  >
-                    <span className="text-[12px]" style={{ color: theme.textSecondary }}>
-                      AI
-                    </span>
-                    <Switch size="sm" checked={active.bot_status === 'active'} onChange={() => toggleBot(active)} />
-                  </div> : null}
-                  {canEdit ? (
-                    <IconButton
-                      title="Clear chat"
-                      onClick={() => setClearConfirmOpen(true)}
-                      theme={theme}
-                    >
-                      <Trash2 className="w-5 h-5" />
-                    </IconButton>
-                  ) : null}
-                  <IconButton
-                    title={sidebarOpen ? 'Hide contact info' : 'Contact info'}
-                    onClick={() => setSidebarOpen(!sidebarOpen)}
-                    theme={theme}
-                  >
-                    <PanelRight className="w-5 h-5" />
-                  </IconButton>
+                <div className="flex items-center gap-1 shrink-0">
+                  <IconButton title={sidebarOpen ? 'Hide contact details' : 'Show contact details'} onClick={() => setSidebarOpen(!sidebarOpen)} theme={theme} active={sidebarOpen}><PanelRight className="w-5 h-5" /></IconButton>
+                  <DropdownMenu><DropdownMenuTrigger asChild><button type="button" aria-label="Conversation options" title="Conversation options" className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-black/5 focus-visible:outline focus-visible:outline-2" style={{ color: theme.textSecondary }}><MoreVertical className="h-5 w-5" /></button></DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-60 rounded-xl p-1.5">
+                      <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{active.system_tag?.label || active.status} · AI {active.bot_status === 'active' ? 'active' : 'paused'}</DropdownMenuLabel>
+                      <DropdownMenuItem onSelect={() => setActiveId(null)}><ArrowLeft />Back to chats</DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => setThreadSearchOpen(true)}><Search />Search messages</DropdownMenuItem>
+                      {canEdit && <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuSub><DropdownMenuSubTrigger disabled={conversationBusy}><Check />Conversation status</DropdownMenuSubTrigger><DropdownMenuSubContent>
+                          {(['open', 'pending', 'closed'] as const).map((status) => <DropdownMenuItem key={status} disabled={Boolean(active.assigned_to) && status === 'open'} onSelect={() => void setStatus(active, status)}>{status === 'pending' ? 'In progress' : status === 'open' ? 'Open' : 'Closed'}{active.status === status && <Check className="ml-auto" />}</DropdownMenuItem>)}
+                        </DropdownMenuSubContent></DropdownMenuSub>
+                        <DropdownMenuItem disabled={conversationBusy} onSelect={() => void toggleBot(active)}><BotOff />{active.bot_status === 'active' ? 'Pause AI replies' : 'Hand back to AI'}</DropdownMenuItem>
+                        {isOwner && <DropdownMenuSub><DropdownMenuSubTrigger disabled={transferring}><UserRound />Transfer chat</DropdownMenuSubTrigger><DropdownMenuSubContent className="max-h-72 overflow-y-auto">
+                          {salesAgents.length === 0 && <DropdownMenuItem disabled>No agents available</DropdownMenuItem>}
+                          {salesAgents.map((agent) => <DropdownMenuItem key={agent.user_id} onSelect={() => void transferChat(active, agent.user_id)}>{agent.full_name}{active.assigned_to === agent.user_id && <Check className="ml-auto" />}</DropdownMenuItem>)}
+                        </DropdownMenuSubContent></DropdownMenuSub>}
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem className="text-red-600 focus:text-red-600" onSelect={() => setClearConfirmOpen(true)}><Trash2 />Clear chat</DropdownMenuItem>
+                      </>}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </div>
               </header>
 
@@ -890,15 +925,22 @@ export default function WhatsAppPage() {
                 </div>
               ) : null}
 
+              {threadSearchOpen && <div className="flex items-center gap-2 border-b px-4 py-2" style={{ background: theme.panelBg, borderColor: theme.border }}>
+                <Search className="h-4 w-4 shrink-0" /><input autoFocus aria-label="Search loaded messages" placeholder="Search loaded messages" className="min-w-0 flex-1 bg-transparent py-1 text-sm outline-none" value={threadSearch} onChange={(event) => setThreadSearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') { setThreadSearchOpen(false); setThreadSearch('') } }} />
+                <button aria-label="Close message search" onClick={() => { setThreadSearchOpen(false); setThreadSearch('') }}><X className="h-4 w-4" /></button>
+              </div>}
+              {threadError && <div role="alert" className="flex items-center justify-between px-4 py-2 text-sm text-red-600">{threadError}<button className="underline" onClick={() => void loadThread(active.id)}>Retry</button></div>}
               {/* Message list */}
               <div
-                className="flex-1 overflow-y-auto py-4 space-y-2"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-5 space-y-2"
+                onScroll={(event) => { const el = event.currentTarget; const near = el.scrollHeight - el.scrollTop - el.clientHeight < 120; nearBottomRef.current = near; setNearBottom(near) }}
                 style={{
                   background: theme.chatBg,
                   backgroundImage: CHAT_BACKGROUND,
                   backgroundBlendMode: dark ? 'soft-light' : 'normal',
                 }}
               >
+                {historyCursor && !loadingThread && <div className="flex justify-center pb-3"><button type="button" disabled={loadingHistory} onClick={() => void loadOlder()} className="rounded-full bg-white px-4 py-2 text-xs font-medium text-emerald-700 shadow-sm disabled:opacity-50 dark:bg-slate-800 dark:text-emerald-300">{loadingHistory ? 'Loading…' : 'Load older messages'}</button></div>}
                 {loadingThread ? (
                   <div className="h-full flex items-center justify-center">
                     <Loader2 className="w-6 h-6 animate-spin" style={{ color: theme.textSecondary }} />
@@ -909,7 +951,7 @@ export default function WhatsAppPage() {
                       className="rounded-lg px-4 py-2 text-[13px] text-center max-w-sm"
                       style={{ background: dark ? '#182229' : '#ffeecd', color: theme.text }}
                     >
-                      No messages yet. Send the first one below.
+                      {threadSearch ? 'No messages match your search.' : 'No messages yet. Send the first one below.'}
                     </p>
                   </div>
                 ) : (
@@ -924,7 +966,15 @@ export default function WhatsAppPage() {
                         </span>
                       </div>
                       {group.messages.map((message) => (
-                        <Bubble key={message.id} message={message} dark={dark} />
+                        <Bubble key={message.id} message={message} dark={dark}
+                          quotedMessage={messages.find((original) => original.wa_message_id === message.reply_to_wa_message_id)}
+                          onJump={message.reply_to_wa_message_id && messages.some((original) => original.wa_message_id === message.reply_to_wa_message_id) ? () => {
+                            const original = messages.find((item) => item.wa_message_id === message.reply_to_wa_message_id)
+                            if (original) document.getElementById('message-' + original.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                          } : undefined}
+                          onReply={canEdit ? () => { setReplyTo(message); composerRef.current?.focus() } : undefined}
+                          onReact={canEdit ? (emoji) => void reactToMessage(message, emoji) : undefined}
+                          reactionBusy={reactionBusy !== null} />
                       ))}
                     </div>
                   ))
@@ -932,6 +982,8 @@ export default function WhatsAppPage() {
                 <div ref={bottomRef} />
               </div>
 
+              {!nearBottom && !threadSearch && <button type="button" className="flex shrink-0 items-center justify-center gap-2 py-2 text-xs font-medium" style={{ background: theme.panelBg, color: WA.green }} onClick={() => { nearBottomRef.current = true; bottomRef.current?.scrollIntoView({ behavior: 'smooth' }) }}><ArrowDown className="h-4 w-4" />Jump to latest</button>}
+              {replyTo && <div className="flex shrink-0 items-start gap-2 border-t px-4 pt-3" style={{ background: theme.composerBg, borderColor: theme.border }}><Reply className="mt-2 h-4 w-4 shrink-0" /><div className="min-w-0 flex-1"><QuotedMessage message={replyTo} /></div><button type="button" aria-label="Cancel reply" className="p-2" onClick={() => setReplyTo(null)}><X className="h-4 w-4" /></button></div>}
               {/* Errors */}
               {sendError && (
                 <div
@@ -1052,6 +1104,7 @@ export default function WhatsAppPage() {
                     rows={1}
                     className="w-full bg-transparent resize-none outline-none px-3 py-[9px] text-[15px] leading-[21px] max-h-[100px]"
                     style={{ color: theme.text }}
+                    aria-label="Message"
                     placeholder={attachment ? 'Add a caption' : 'Type a message'}
                     value={draft}
                     onChange={(e) => {
@@ -1060,7 +1113,8 @@ export default function WhatsAppPage() {
                       autoGrow(e.target)
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey && !quickOpen) {
+                      if (e.key === 'Escape') setReplyTo(null)
+                      if (e.key === 'Enter' && !e.shiftKey && !quickOpen && !e.nativeEvent.isComposing) {
                         e.preventDefault()
                         sendMessage()
                       }
@@ -1072,8 +1126,9 @@ export default function WhatsAppPage() {
                   onClick={sendMessage}
                   disabled={(!draft.trim() && !attachment) || sending || uploading}
                   title="Send"
+                  aria-label="Send message"
                   className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center transition-opacity disabled:opacity-40"
-                  style={{ color: theme.textSecondary }}
+                  style={{ color: '#ffffff', background: WA.green }}
                 >
                   {sending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
                 </button>
@@ -1087,12 +1142,13 @@ export default function WhatsAppPage() {
         </section>
 
         {/* ------------------------------------------------ Contact panel */}
-        {active && sidebarOpen && (
+        {active && sidebarOpen && wideScreen && (
           <aside
-            className="hidden lg:flex w-[320px] shrink-0 flex-col overflow-hidden"
+            className="hidden lg:flex w-[290px] xl:w-[320px] shrink-0 flex-col overflow-hidden"
             style={{ background: theme.panelBg, borderLeft: `1px solid ${theme.border}` }}
           >
             <ContactSidebar
+              key={active.id}
               conversation={active}
               readOnly={!canEdit}
               onClose={() => setSidebarOpen(false)}
@@ -1101,6 +1157,13 @@ export default function WhatsAppPage() {
           </aside>
         )}
       </div>
+
+      <Dialog open={Boolean(active && sidebarOpen && !wideScreen)} onOpenChange={setSidebarOpen}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto p-0" style={{ background: theme.panelBg, color: theme.text }}>
+          <DialogHeader className="sr-only"><DialogTitle>Contact details</DialogTitle></DialogHeader>
+          {active && <ContactSidebar key={active.id} conversation={active} readOnly={!canEdit} onClose={() => setSidebarOpen(false)} onUpdated={(patch) => patchConversation(active.id, patch)} />}
+        </DialogContent>
+      </Dialog>
 
       {/* Hidden picker — one input reused for every attachment kind. */}
       <input

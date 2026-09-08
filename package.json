@@ -9,6 +9,7 @@
     "lint": "eslint src",
     "type-check": "tsc --noEmit",
     "test:whatsapp-drafts": "node --test tests/whatsapp-drafts.test.cjs",
+    "test:whatsapp-inbox": "node --test tests/whatsapp-inbox.test.cjs",
     "clear": "rm -rf node_modules package-lock.json .next"
   },
   "dependencies": {

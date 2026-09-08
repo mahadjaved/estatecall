@@ -297,6 +297,16 @@ export async function sendInteractiveList(
 }
 
 /** Blue ticks on the customer's side + (optionally) the typing indicator. */
+export async function sendReactionMessage(
+  creds: WhatsAppCredentials, to: string, messageId: string, emoji: string
+): Promise<GraphResult<GraphSendResponse>> {
+  return graphFetch<GraphSendResponse>(`${GRAPH_API_BASE}/${creds.phoneNumberId}/messages`, {
+    method: 'POST', accessToken: creds.accessToken,
+    body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual',
+      to: normalizePhone(to), type: 'reaction', reaction: { message_id: messageId, emoji } }),
+  })
+}
+
 export async function markMessageAsRead(
   creds: WhatsAppCredentials,
   waMessageId: string,

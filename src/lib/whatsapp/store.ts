@@ -9,6 +9,7 @@
 import { createServiceClient } from './supabase'
 import { normalizePhone } from './graph'
 import type { MessageSender, MessageStatus, StoredContact, StoredMessage } from './types'
+import type { InteractiveContent } from './message-features'
 
 export interface UpsertContactInput {
   businessId: string
@@ -96,6 +97,8 @@ export async function upsertContact(input: UpsertContactInput): Promise<StoredCo
 }
 
 export interface RecordMessageInput {
+  replyToMessageId?: string | null
+  interactivePayload?: InteractiveContent | null
   contactId: string
   businessId: string
   sender: MessageSender
@@ -134,6 +137,8 @@ export async function recordMessage(input: RecordMessageInput): Promise<StoredMe
     status: input.status || 'sent',
     error_message: input.errorMessage ?? null,
     interactive_reply_id: input.interactiveReplyId ?? null,
+    ...(input.replyToMessageId ? { reply_to_wa_message_id: input.replyToMessageId } : {}),
+    ...(input.interactivePayload ? { interactive_payload: input.interactivePayload } : {}),
     ...(input.timestamp ? { timestamp: input.timestamp } : {}),
   }
 
