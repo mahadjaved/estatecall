@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
-import { BarChart3, Bot, BookOpen, Globe2, Loader2, Settings2, Sparkles } from 'lucide-react'
+import { BarChart3, Bot, BookOpen, Globe2, Loader2, Settings2, Sparkles, Phone } from 'lucide-react'
 import AgentsList from './agents-list'
 import AiSetup from './ai-setup'
+import AiCalling from './ai-calling'
 import AiPlayground from './ai-playground'
 import AiKnowledge from './ai-knowledge'
 import WebsiteKnowledgeImport from './website-knowledge-import'
@@ -17,10 +18,11 @@ import { useModuleAccess } from '@/hooks/use-business-access'
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card'
 import { Info } from 'lucide-react'
 
-type Tab = 'setup' | 'playground' | 'knowledge' | 'website-import' | 'usage' | 'agents'
+type Tab = 'calling' | 'setup' | 'playground' | 'knowledge' | 'website-import' | 'usage' | 'agents'
 
 const TABS: Array<{ id: Tab; label: string; icon: typeof Bot }> = [
   { id: 'setup', label: 'Setup', icon: Settings2 },
+  { id: 'calling', label: 'Calling', icon: Phone },
   { id: 'playground', label: 'Playground', icon: Sparkles },
   { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
   { id: 'website-import', label: 'Website Import', icon: Globe2 },
@@ -137,6 +139,7 @@ export default function AgentsPage() {
             transition={{ duration: 0.2 }}
           >
             {tab === 'setup' && config && <AiSetup config={config} providers={providers} onSaved={setConfig} />}
+            {tab === 'calling' && <AiCalling />}
             {tab === 'playground' && config && <AiPlayground config={config} />}
             {tab === 'knowledge' && <AiKnowledge />}
             {tab === 'website-import' && <WebsiteKnowledgeImport />}
@@ -149,3 +152,4 @@ export default function AgentsPage() {
     </div>
   )
 }
+

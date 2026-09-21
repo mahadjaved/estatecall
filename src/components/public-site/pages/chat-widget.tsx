@@ -1,5 +1,7 @@
 'use client'
 
+import VoiceControl from '@/components/voice/voice-control'
+
 import { useState, useEffect, useRef } from 'react'
 import { useChat } from '@/hooks/useChat'
 import { Send, X, Calendar, Loader2, CheckCircle2, Plus, Sparkles } from 'lucide-react'
@@ -235,7 +237,7 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
   const [open, setOpen] = useState(fullPage || defaultOpen)
   const [visitorEmail, setVisitorEmail] = useState<string | null>(() => getStoredEmail(businessSlug))
   const [showEmailGate, setShowEmailGate] = useState(false)
-  const { messages, isLoading, error, sendMessage, bookingData, clearBookingData, clearMessages } = useChat(
+  const { messages, isLoading, error, sendMessage, bookingData, clearBookingData, clearMessages, appendVoiceSummary } = useChat(
     businessName,
     businessSlug,
     visitorEmail || undefined,
@@ -383,6 +385,7 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
             )}
           </div>
 
+          <VoiceControl businessSlug={businessSlug} messages={messages} onSummary={appendVoiceSummary} active={open} />
           {!showChat || (!visitorEmail && !fullPage) ? (
             <EmailGate onEmailSubmit={handleEmailSubmit} businessName={businessName} chrome={chrome} />
           ) : (
@@ -503,3 +506,4 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
     </div>
   )
 }
+

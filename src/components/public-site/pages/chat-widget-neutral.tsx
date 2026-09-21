@@ -1,5 +1,7 @@
 'use client'
 
+import VoiceControl from '@/components/voice/voice-control'
+
 /**
  * Neutral concierge — the widget shown when the built-in website builder is
  * switched off.
@@ -237,7 +239,7 @@ export default function ChatWidgetNeutral({
     getStoredEmail(businessSlug)
   )
   const [showEmailGate, setShowEmailGate] = useState(false)
-  const { messages, isLoading, error, sendMessage, bookingData, clearBookingData, clearMessages } =
+  const { messages, isLoading, error, sendMessage, bookingData, clearBookingData, clearMessages, appendVoiceSummary } =
     useChat(businessName, businessSlug, visitorEmail || undefined, {
       channel: fullPage ? 'widget' : 'website',
       agentId,
@@ -351,6 +353,7 @@ export default function ChatWidgetNeutral({
         </div>
       </div>
       {!settings.tinted_header && <Separator />}
+      <VoiceControl businessSlug={businessSlug} messages={messages} onSummary={appendVoiceSummary} active={open} />
 
       {showEmailGate && !showChat ? (
         <EmailGate
@@ -502,3 +505,4 @@ export default function ChatWidgetNeutral({
     </div>
   )
 }
+

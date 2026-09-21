@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { createProviderToolChat } from '@/lib/ai/tool-chat'
 import { getGeminiModel } from '@/lib/gemini'
 import { functionDeclarations, getSystemPrompt, meaningfulListingQuery } from '@/ai/tools'
 import { createClient } from '@/lib/supabase/server'
@@ -207,6 +208,7 @@ export async function POST(request: Request) {
     // Always append the business's own AI config instructions + any knowledge
     // the resolver didn't already add (for non-resolved paths).
     const aiConfig = resolvedBusinessId ? await loadAiConfig(resolvedBusinessId) : null
+    if (aiConfig && !aiConfig.isActive) return NextResponse.json({ error: 'The AI assistant is currently disabled.' }, { status: 409 })
     let baseSystem = getSystemPrompt(
       resolvedBusinessName,
       listingsContext || undefined,
@@ -238,9 +240,10 @@ export async function POST(request: Request) {
       ? functionDeclarations
       : functionDeclarations.filter((declaration) => declaration.name !== 'get_property_info')
 
-    const model = getGeminiModel(aiConfig?.model, aiConfig?.apiKey || undefined)
-
-    const chat = model.startChat({
+    const chat = aiConfig && aiConfig.provider !== 'google'
+      ? createProviderToolChat(aiConfig, baseSystem, messages.slice(0, -1), activeFunctionDeclarations)
+      : getGeminiModel(aiConfig?.model, aiConfig?.apiKey || undefined).startChat({
+      generationConfig: { temperature: aiConfig?.temperature ?? 0.7 },
       systemInstruction: {
         role: 'system',
         parts: [{ text: baseSystem }],
@@ -551,3 +554,4 @@ export async function PUT(request: Request) {
     return NextResponse.json({ success: true })
   }
 }
+
