@@ -79,7 +79,7 @@ export function anthropicStream(model: string) {
   const chunk = (delta: unknown, finish: string | null = null) => `data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
   return new TransformStream<Uint8Array, Uint8Array>({
     transform(bytes, controller) {
-      buffer += decoder.decode(bytes, { stream: true }).replace(/\r\n/g, '\n')
+      buffer = (buffer + decoder.decode(bytes, { stream: true })).replace(/\r\n/g, '\n')
       let boundary: number
       while ((boundary = buffer.indexOf('\n\n')) >= 0) {
         const event = buffer.slice(0, boundary); buffer = buffer.slice(boundary + 2)

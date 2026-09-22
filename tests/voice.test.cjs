@@ -77,6 +77,26 @@ test('Anthropic SSE survives byte boundaries and preserves tool argument fragmen
   assert.equal(data[3].choices[0].delta.tool_calls[0].function.arguments, '{"reason":"done"}')
   assert.equal(data[4].choices[0].finish_reason, 'tool_calls')
 })
+test('Anthropic SSE handles CRLF delimiters split across chunks', async () => {
+  const { anthropicStream } = loader()('src/lib/voice/completions.ts')
+  const events = [
+    { type: 'message_start', message: { id: 'msg-1' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Café' } },
+    { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'tool-1', name: 'end_call' } },
+    { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{"reason":"done"}' } },
+    { type: 'message_delta', delta: { stop_reason: 'tool_use' } }, { type: 'message_stop' },
+  ]
+  const bytes = new TextEncoder().encode(events.map(e => `event: ${e.type}\r\ndata: ${JSON.stringify(e)}\r\n\r\n`).join(''))
+  const stream = new ReadableStream({ start(c) { for (const b of bytes) c.enqueue(new Uint8Array([b])); c.close() } })
+  const text = await new Response(stream.pipeThrough(anthropicStream('claude'))).text()
+  const chunks = text.split('\n\n').filter(Boolean).map(s => s.slice(6))
+  assert.equal(chunks.at(-1), '[DONE]')
+  const data = chunks.slice(0, -1).map(JSON.parse)
+  assert.equal(data[1].choices[0].delta.content, 'Café')
+  assert.equal(data[2].choices[0].delta.tool_calls[0].function.name, 'end_call')
+  assert.equal(data[3].choices[0].delta.tool_calls[0].function.arguments, '{"reason":"done"}')
+  assert.equal(data[4].choices[0].finish_reason, 'tool_calls')
+})
 test('provider proxy uses effective credentials/settings and forwards the voice tool protocol', async () => {
   let sent
   const { voiceCompletion } = loader({}, { fetch: async (url, options) => { sent = { url, ...options }; return Response.json({ choices: [{ message: { content: 'ok' } }] }) } })('src/lib/voice/completions.ts')
@@ -166,4 +186,20 @@ test('webhook uses trusted run metadata, not forged browser phone/direction fiel
   assert.equal(response.status, 200)
   assert.equal(saved.business_id, 'our-business'); assert.equal(saved.direction, 'web'); assert.equal(saved.phone_number, null)
   assert.equal(saved.summary, 'Requested a viewing.'); assert.equal(saved.session_token_hash.length, 64)
+})
+
+test('browser voice cannot be enabled without the Dograh key needed for verified summaries', async () => {
+  let written = false
+  const route = loader({
+    '@/lib/business/require-role': { requirePermission: async () => ({ businessId: 'b' }), isDenied: () => false },
+    '@/lib/ai/config': { loadAiConfig: async () => base },
+    '@/lib/voice/config': {
+      loadVoiceConfig: async () => ({ business_id: 'b', enabled: false, widget_enabled: false, api_key: null, bridge_key: 'existing', overrides: {}, widget_script_url: 'https://app.dograh.com/dograh-widget.js?token=test' }),
+      voiceDb: () => { written = true; throw new Error('Should not write invalid configuration') },
+    },
+  })('src/app/api/voice/config/route.ts')
+  const response = await route.PATCH(new Request('https://crm.test/api/voice/config', { method: 'PATCH', body: JSON.stringify({ widget_enabled: true }) }))
+  assert.equal(response.status, 400)
+  assert.match((await response.json()).error, /Dograh API key/)
+  assert.equal(written, false)
 })

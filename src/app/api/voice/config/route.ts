@@ -38,6 +38,7 @@ export async function PATCH(request: Request) {
     const bridgeKey = !existing || rotate_bridge_key ? newBridgeKey() : existing.bridge_key
     const merged = { ...existing, ...patch, business_id: auth.businessId, bridge_key: bridgeKey, updated_at: new Date().toISOString() }
     if (merged.enabled && (!merged.api_key || !merged.trigger_id)) return NextResponse.json({ error: 'Save a Dograh API key and API trigger ID before enabling calls.' }, { status: 400 })
+    if (merged.widget_enabled && !merged.api_key) return NextResponse.json({ error: 'Save a Dograh API key before enabling browser voice so completed calls can be verified.' }, { status: 400 })
     if (merged.widget_enabled && !merged.widget_script_url) return NextResponse.json({ error: 'Save a headless voice widget script URL first.' }, { status: 400 })
     const { data, error } = await voiceDb().from('voice_configs').upsert(merged).select('*').single()
     if (error) throw error

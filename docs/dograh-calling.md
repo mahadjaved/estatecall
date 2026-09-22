@@ -32,6 +32,10 @@ Use Dograh's own deployment instructions for its Python/Postgres/Redis/media sta
 Use a **BYOK pipeline**, not a realtime speech-to-speech model: the pipeline's LLM
 must call EstateCall for the shared settings and retrieval to take effect.
 
+Create the workflow and its API Trigger first, then copy the trigger UUID into
+EstateCall and enable calling. The bridge must be enabled before Dograh validates
+the custom LLM connection. Keep the widget disabled until the workflow is ready.
+
 Configure the workflow's speech-to-text and text-to-speech providers, voice,
 language, turn-taking, maximum duration and telephony in Dograh. These are voice
 specific and have no corresponding website/WhatsApp setting.
@@ -99,7 +103,8 @@ A workflow draft does not change production calls until it is published.
 
 In Dograh's Configure Widget dialog, choose **Voice → Headless**, enable embedding,
 set usage limits and allowed origins, and copy the generated script's `src` URL
-into EstateCall's Calling settings. Only the script URL is needed, not the entire
+into EstateCall's Calling settings. A saved Dograh API key is also required to
+verify completed calls and retrieve their summaries. Only the script URL is needed, not the entire
 HTML snippet. Set the CRM origin as an allowed domain: in an embedded CRM chat,
 Dograh runs inside the CRM iframe. Enable voice in the chat widget.
 
