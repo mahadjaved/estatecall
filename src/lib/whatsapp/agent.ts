@@ -346,6 +346,7 @@ export async function generateWhatsAppReply(params: {
       const resolved = await resolveAgentForTurn({
         businessId: params.businessId,
         channel: 'whatsapp',
+      customerPhone: params.customerPhone,
         incomingText: params.incomingText,
         knowledgeQuery,
         listingLimit: 12,
@@ -467,6 +468,7 @@ export async function generateWhatsAppReply(params: {
     const resolved = await resolveAgentForTurn({
       businessId: params.businessId,
       channel: 'whatsapp',
+      customerPhone: params.customerPhone,
       incomingText: params.incomingText,
       knowledgeQuery,
       listingLimit: 12,
@@ -691,3 +693,4 @@ export async function generateWhatsAppReply(params: {
     return reply
   }
 }
+

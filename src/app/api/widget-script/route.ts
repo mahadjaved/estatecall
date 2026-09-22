@@ -27,6 +27,7 @@ export async function GET(request: Request) {
     container.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:999999;';
 
     var iframe = document.createElement('iframe');
+    iframe.allow = 'microphone';
     iframe.src = APP_URL + '/widget-demo' + (BUSINESS_ID ? '?business_id=' + BUSINESS_ID : '');
     iframe.style.cssText = 'width:380px;height:520px;border:none;border-radius:16px;box-shadow:0 8px 32px rgba(0,0,0,0.15);';
 
@@ -52,3 +53,4 @@ export async function GET(request: Request) {
     },
   })
 }
+

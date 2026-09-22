@@ -236,6 +236,12 @@ export function useChat(businessName?: string, businessSlug?: string, visitorEma
     }
   }, [businessName, businessSlug, visitorEmail, options?.channel, options?.agentId, options?.contextListingId])
 
+  const appendVoiceSummary = useCallback((text: string) => {
+    const additions: ChatMessage[] = [{ role: 'user', parts: '[Voice call]' }, { role: 'model', parts: text }]
+    messagesRef.current = [...messagesRef.current, ...additions]
+    setState(prev => ({ ...prev, messages: [...prev.messages, ...additions] }))
+  }, [])
+
   const clearBookingData = useCallback(() => {
     setState((prev: ChatState) => ({ ...prev, bookingData: null }))
   }, [])
@@ -253,5 +259,7 @@ export function useChat(businessName?: string, businessSlug?: string, visitorEma
     sendMessage,
     clearMessages,
     clearBookingData,
+    appendVoiceSummary,
   }
 }
+

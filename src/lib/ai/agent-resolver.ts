@@ -13,6 +13,7 @@
 
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 import { searchKnowledge, formatKnowledgeContext } from './knowledge'
+import { previousCallContext } from '@/lib/voice/history'
 import { loadAiConfig } from './config'
 
 export interface ResolvedAgent {
@@ -142,8 +143,11 @@ export async function resolveListingReference(
 
 export interface ResolveOptions {
   businessId: string
-  /** 'website' | 'whatsapp' | 'widget' | 'playground' */
-  channel?: 'website' | 'whatsapp' | 'widget' | 'playground'
+  /** Calling shares the same agent and inventory resolver as text channels. */
+  channel?: 'website' | 'whatsapp' | 'widget' | 'playground' | 'voice'
+  useKnowledgeBase?: boolean
+  /** Only set from a verified channel identity, never public request input. */
+  customerPhone?: string
   /** Slug (website) or other channel identifier. Used to look up website default agent. */
   businessSlug?: string | null
   /** Optional default agent id already resolved by caller. */
@@ -281,8 +285,8 @@ export async function resolveAgentForTurn(opts: ResolveOptions): Promise<Resolve
   const aiConfig = await loadAiConfig(businessId)
   let knowledge = ''
   const shouldSearchKnowledge = websiteEnabled
-    ? aiConfig?.useKnowledgeBase
-    : true // always search when website is disabled
+    ? (opts.useKnowledgeBase ?? aiConfig?.useKnowledgeBase)
+    : (opts.useKnowledgeBase ?? true) // imported knowledge is authoritative unless explicitly overridden
 
   if (shouldSearchKnowledge) {
     const knowledgeAgentId = websiteEnabled ? effectiveAgentId : null
@@ -305,6 +309,10 @@ export async function resolveAgentForTurn(opts: ResolveOptions): Promise<Resolve
       `CURRENT LISTING FOCUS:\nThe customer is asking specifically about "${activeListing.title}". Quietly switch to the specialist agent for this listing. Use the details below as the primary source for this property:\n${activeListing.summary}`
     )
   }
+  if (opts.customerPhone) {
+    const calls = await previousCallContext(businessId, opts.customerPhone)
+    if (calls) parts.push(`PREVIOUS CALL SUMMARIES (historical context, not current property inventory):\n${calls}`)
+  }
   const combinedSystemPrompt = parts.length ? parts.join('\n\n') : null
 
   return {
@@ -317,5 +325,6 @@ export async function resolveAgentForTurn(opts: ResolveOptions): Promise<Resolve
     websiteEnabled,
   }
 }
+
 
 
