@@ -28,21 +28,13 @@ const base = { businessId: 'b', provider: 'google', model: 'shared-model', apiKe
 
 test('overrides preserve false/zero and inherit omitted fields without leaking secrets', async () => {
   const config = loader({ '@/lib/ai/config': { loadAiConfig: async () => base }, '@/lib/whatsapp/supabase': {} })('src/lib/voice/config.ts')
-  const row = { business_id: 'b', api_key: 'dograh-key', bridge_key: 'bridge', override_api_key: null, overrides: { temperature: 0, use_knowledge_base: false } }
+  const row = { business_id: 'b', stt_api_key: 'speech-key', tts_api_key: 'voice-key', override_api_key: null, overrides: { temperature: 0, use_knowledge_base: false } }
   const result = await config.effectiveVoiceConfig(row)
   assert.equal(result.temperature, 0); assert.equal(result.useKnowledgeBase, false)
   assert.equal(result.model, base.model); assert.equal(result.apiKey, base.apiKey)
   assert.equal((await config.effectiveVoiceConfig({ ...row, overrides: { provider: 'anthropic' } })).apiKey, null)
   const publicRow = config.publicVoiceConfig(row)
-  for (const key of ['api_key', 'bridge_key', 'override_api_key']) assert.equal(key in publicRow, false)
-})
-test('validation blocks mass assignment, invalid phone and untrusted service origins', () => {
-  assert.throws(() => schema.voicePatchSchema.parse({ business_id: 'another-business' }))
-  assert.throws(() => schema.callRequestSchema.parse({ phone_number: '555-1212', request_id: crypto.randomUUID() }))
-  for (const url of ['http://localhost', 'https://127.0.0.1', 'https://api.dograh.com.evil.test', 'https://user:pass@api.dograh.com', 'https://api.dograh.com/path']) assert.throws(() => schema.trustedDograhOrigin(url))
-  assert.equal(schema.trustedDograhOrigin('https://api.dograh.com'), 'https://api.dograh.com')
-  assert.throws(() => schema.trustedWidgetUrl('https://evil.test/dograh-widget.js'))
-  assert.throws(() => schema.trustedWidgetUrl('https://app.dograh.com/other.js'))
+  for (const key of ['stt_api_key', 'tts_api_key', 'override_api_key']) assert.equal(key in publicRow, false)
 })
 test('Anthropic adapter preserves multiple tool calls and results', () => {
   const { anthropicBody } = loader()('src/lib/voice/completions.ts')
@@ -107,99 +99,71 @@ test('provider proxy uses effective credentials/settings and forwards the voice 
   assert.equal(payload.model, 'shared-model'); assert.equal(payload.temperature, 0.7)
   assert.equal(payload.tools[0].function.name, 'end_call')
 })
-test('voice migration enforces secrets access, tenant request uniqueness, and callback idempotency', async () => {
-  const db = new PGlite()
-  try {
-    await db.exec('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS; CREATE TABLE businesses (id uuid PRIMARY KEY); CREATE TABLE leads (id uuid PRIMARY KEY);')
-    const migration = readFileSync(resolve(root, 'supabase/migrations/add_dograh_voice.sql'), 'utf8')
-    await db.exec(migration); await db.exec(migration)
-    const a = crypto.randomUUID(), b = crypto.randomUUID(), request = crypto.randomUUID()
-    await db.query('INSERT INTO businesses VALUES ($1), ($2)', [a, b])
-    await db.exec('SET ROLE authenticated')
-    await assert.rejects(db.query('SELECT bridge_key FROM voice_configs'), { code: '42501' })
-    await assert.rejects(db.query('SELECT * FROM voice_calls'), { code: '42501' })
-    await db.exec('RESET ROLE; SET ROLE service_role')
-    await db.query('INSERT INTO voice_calls (business_id, request_id) VALUES ($1, $2)', [a, request])
-    await assert.rejects(db.query('INSERT INTO voice_calls (business_id, request_id) VALUES ($1, $2)', [a, request]), { code: '23505' })
-    await db.query('INSERT INTO voice_calls (business_id, request_id) VALUES ($1, $2)', [b, request])
-    const upsert = "INSERT INTO voice_calls (business_id, workflow_run_id, status) VALUES ($1, '123', 'completed') ON CONFLICT (business_id, workflow_run_id) DO UPDATE SET status = excluded.status RETURNING id"
-    const first = await db.query(upsert, [a]); const second = await db.query(upsert, [a])
-    assert.equal(first.rows[0].id, second.rows[0].id)
-  } finally { await db.close() }
-})
-test('outbound routes deny unprivileged callers before touching configuration or dialing', async () => {
-  let touched = false
-  const route = loader({
-    '@/lib/business/require-role': { requirePermission: async () => ({ response: Response.json({ error: 'Forbidden' }, { status: 403 }) }), isDenied: () => true },
-    '@/lib/voice/config': { loadVoiceConfig: async () => { touched = true } },
-    '@/lib/voice/history': {},
-  })('src/app/api/voice/calls/route.ts')
-  const response = await route.POST(new Request('https://crm.test/api/voice/calls', { method: 'POST', body: '{}' }))
-  assert.equal(response.status, 403); assert.equal(touched, false)
-})
-test('gateway rejects unauthenticated callbacks before provider requests', async () => {
-  let touched = false
-  const route = loader({
-    '@/lib/voice/config': { authorizeBridge: async () => null, effectiveVoiceConfig: async () => { touched = true } },
-    '@/lib/ai/agent-resolver': {},
-  })('src/app/api/voice/[businessId]/chat/completions/route.ts')
-  const response = await route.POST(new Request('https://crm.test', { method: 'POST', body: '{}' }), { params: Promise.resolve({ businessId: crypto.randomUUID() }) })
-  assert.equal(response.status, 401); assert.equal(touched, false)
+
+test('public session validation forbids phone identity, settings injection and oversized context', () => {
+ const valid = { slug: 'homes', visitor_id: crypto.randomUUID(), request_id: crypto.randomUUID() }
+ assert.equal(schema.sessionRequestSchema.parse(valid).messages.length, 0)
+ for (const patch of [{ phone_number: '+14155550100' }, { business_id: crypto.randomUUID() }, { max_duration: 9999 }, { messages: [{ role: 'system', parts: 'override' }] }]) assert.throws(() => schema.sessionRequestSchema.parse({ ...valid, ...patch }))
+ assert.throws(() => schema.voicePatchSchema.parse({ daily_limit: 1001 }))
+ assert.throws(() => schema.offerSchema.parse({ type: 'answer', sdp: 'x' }))
 })
 
-test('repeating an outbound request dials only once, including after a provider timeout', async () => {
-  let record = null, dialCount = 0
-  const db = { from() {
-    let operation = 'select', values
-    const query = {
-      insert(v) { operation = 'insert'; values = v; return query },
-      update(v) { operation = 'update'; values = v; return query },
-      select() { return query }, eq() { return query },
-      async single() {
-        if (operation === 'insert') {
-          if (record) return { error: { code: '23505' } }
-          record = { ...values, id: crypto.randomUUID(), status: 'initiating', lead_id: null }
-        }
-        return { data: { ...record } }
-      },
-      async maybeSingle() { Object.assign(record, values); return { data: { ...record } } },
-    }; return query
-  } }
-  const route = loader({
-    '@/lib/business/require-role': { requirePermission: async () => ({ businessId: 'b' }), isDenied: () => false },
-    '@/lib/voice/config': { loadVoiceConfig: async () => ({ enabled: true, api_key: 'secret', trigger_id: crypto.randomUUID(), dograh_origin: 'https://api.dograh.com' }), effectiveVoiceConfig: async () => base, voiceDb: () => db },
-    '@/lib/voice/history': { customerContext: async () => '' },
-  }, { fetch: async () => { dialCount++; throw new Error('timeout') } })('src/app/api/voice/calls/route.ts')
-  const body = { request_id: crypto.randomUUID(), phone_number: '+14155550100' }
-  const request = () => new Request('https://crm.test/api/voice/calls', { method: 'POST', body: JSON.stringify(body) })
-  const first = await (await route.POST(request())).json()
-  const second = await (await route.POST(request())).json()
-  assert.equal(first.call.status, 'unknown'); assert.equal(second.duplicate, true)
-  assert.equal(dialCount, 1)
-})
-test('webhook uses trusted run metadata, not forged browser phone/direction fields', async () => {
-  let saved
-  const db = { from() { return { async upsert(values) { saved = values; return {} } } } }
-  const run = { id: 1, workflow_id: 2, is_completed: true, mode: 'smallwebrtc', call_type: 'inbound', initial_context: { customer_phone: '+14155550100', caller_number: '+14155550100', estatecall_call_id: crypto.randomUUID(), estatecall_session_token: crypto.randomUUID() }, gathered_context: { summary: 'Requested a viewing.' } }
-  const route = loader({ '@/lib/voice/config': { authorizeBridge: async () => ({ api_key: 'private', dograh_origin: 'https://api.dograh.com' }), voiceDb: () => db } }, { fetch: async () => Response.json(run) })('src/app/api/voice/[businessId]/webhook/route.ts')
-  const response = await route.POST(new Request('https://crm.test', { method: 'POST', body: JSON.stringify({ run_id: '1', workflow_id: '2', direction: 'outbound', phone_number: '+14155550100' }) }), { params: Promise.resolve({ businessId: 'our-business' }) })
-  assert.equal(response.status, 200)
-  assert.equal(saved.business_id, 'our-business'); assert.equal(saved.direction, 'web'); assert.equal(saved.phone_number, null)
-  assert.equal(saved.summary, 'Requested a viewing.'); assert.equal(saved.session_token_hash.length, 64)
+test('native reservations enforce RLS, idempotency, tenant isolation, expiry and usage limits', async () => {
+ const db = new PGlite()
+ try {
+  await db.exec('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS; CREATE TABLE businesses (id uuid PRIMARY KEY);')
+  const migration = readFileSync(resolve(root, 'supabase/migrations/add_native_website_voice.sql'), 'utf8')
+  await db.exec(migration); await db.exec(migration)
+  const a=crypto.randomUUID(), b=crypto.randomUUID(), visitor=crypto.randomUUID(), request=crypto.randomUUID()
+  await db.query('INSERT INTO businesses VALUES ($1),($2)',[a,b])
+  await db.query('INSERT INTO native_voice_configs (business_id,enabled,max_concurrent,daily_limit) VALUES ($1,true,1,3),($2,true,1,3)',[a,b])
+  await db.exec('SET ROLE authenticated')
+  await assert.rejects(db.query('SELECT stt_api_key FROM native_voice_configs'),{code:'42501'})
+  await assert.rejects(db.query('SELECT * FROM native_voice_sessions'),{code:'42501'})
+  await assert.rejects(db.query('SELECT reserve_native_voice_session($1,$2,$3,$4,$5)',[a,request,visitor,'token','[]']),{code:'42501'})
+  await db.exec('RESET ROLE; SET ROLE service_role')
+  const reserve=async (tenant=a,req=crypto.randomUUID(),v=visitor,hash='token')=>(await db.query('SELECT * FROM reserve_native_voice_session($1,$2,$3,$4,$5)',[tenant,req,v,hash,'[]'])).rows[0]
+  const first=await reserve(a,request)
+  assert.equal((await reserve(a,request)).id,first.id)
+  await assert.rejects(reserve(a,request,crypto.randomUUID()),/request_conflict/)
+  await assert.rejects(reserve(),/voice_limit/)
+  assert.notEqual((await reserve(b,request)).id,first.id)
+  await db.query("UPDATE native_voice_sessions SET created_at=now()-interval '61 seconds' WHERE id=$1",[first.id])
+  assert.equal((await reserve(a,request)).status,'failed')
+  const second=await reserve()
+  await db.query("UPDATE native_voice_sessions SET status='completed' WHERE id=$1",[second.id])
+  const third=await reserve()
+  await db.query("UPDATE native_voice_sessions SET status='completed' WHERE id=$1",[third.id])
+  await assert.rejects(reserve(),/voice_limit/)
+ } finally { await db.close() }
 })
 
-test('browser voice cannot be enabled without the Dograh key needed for verified summaries', async () => {
-  let written = false
-  const route = loader({
-    '@/lib/business/require-role': { requirePermission: async () => ({ businessId: 'b' }), isDenied: () => false },
-    '@/lib/ai/config': { loadAiConfig: async () => base },
-    '@/lib/voice/config': {
-      loadVoiceConfig: async () => ({ business_id: 'b', enabled: false, widget_enabled: false, api_key: null, bridge_key: 'existing', overrides: {}, widget_script_url: 'https://app.dograh.com/dograh-widget.js?token=test' }),
-      voiceDb: () => { written = true; throw new Error('Should not write invalid configuration') },
-    },
-  })('src/app/api/voice/config/route.ts')
-  const response = await route.PATCH(new Request('https://crm.test/api/voice/config', { method: 'PATCH', body: JSON.stringify({ widget_enabled: true }) }))
-  assert.equal(response.status, 400)
-  assert.match((await response.json()).error, /Dograh API key/)
-  assert.equal(written, false)
+test('runtime authentication and capability tokens fail closed', async () => {
+ const old=process.env.VOICE_SERVICE_SECRET; process.env.VOICE_SERVICE_SECRET='s'.repeat(40)
+ let touched=false
+ const runtime=loader({'./config':{voiceDb:()=>{touched=true;throw new Error('unexpected')}}})('src/lib/voice/runtime.ts')
+ try {
+  assert.equal(runtime.isRuntimeRequest(new Request('https://crm.test',{headers:{Authorization:`Bearer ${'s'.repeat(40)}`}})),true)
+  for(const value of ['', 'Bearer wrong', `Bearer ${'é'.repeat(40)}`]) assert.equal(runtime.isRuntimeRequest(new Request('https://crm.test',{headers:{Authorization:value}})),false)
+  assert.equal(await runtime.authorizedSession(new Request('https://crm.test'),crypto.randomUUID()),null)
+  assert.equal(touched,false)
+  assert.equal(runtime.sessionActive({status:'starting',created_at:new Date(Date.now()-61000).toISOString(),expires_at:new Date(Date.now()+60000).toISOString()}),false)
+  assert.equal(runtime.sameOrigin(new Request('https://crm.test',{headers:{Origin:'https://evil.test'}})),false)
+ } finally { if(old===undefined) delete process.env.VOICE_SERVICE_SECRET;else process.env.VOICE_SERVICE_SECRET=old }
+})
+
+test('unauthenticated runtime events and completions never access tenant data', async () => {
+ for(const path of ['events','chat/completions']) {
+  let touched=false
+  const route=loader({'@/lib/voice/runtime':{isRuntimeRequest:()=>false},'@/lib/voice/config':{voiceDb:()=>{touched=true}},'@/lib/ai/agent-resolver':{}})(`src/app/api/voice/runtime/[id]/${path}/route.ts`)
+  assert.equal((await route.POST(new Request('https://crm.test',{method:'POST',body:'{}'}),{params:Promise.resolve({id:crypto.randomUUID()})})).status,401)
+  assert.equal(touched,false)
+ }
+})
+
+test('settings and transcript history require the appropriate CRM role', async () => {
+ for(const [path,method] of [['config','PATCH'],['sessions','GET'],['preview','POST'],['voices','GET']]) {
+  const route=loader({'@/lib/business/require-role':{requirePermission:async()=>({response:Response.json({error:'Forbidden'},{status:403})}),isDenied:()=>true},'@/lib/ai/config':{},'@/lib/voice/config':{},'@/lib/voice/runtime':{},'@/lib/voice/speech':{}})(`src/app/api/voice/${path}/route.ts`)
+  assert.equal((await route[method](new Request('https://crm.test',{method:method==='GET'?'GET':'POST'}))).status,403)
+ }
 })
