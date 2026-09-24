@@ -22,7 +22,7 @@ type Tab = 'calling' | 'setup' | 'playground' | 'knowledge' | 'website-import' |
 
 const TABS: Array<{ id: Tab; label: string; icon: typeof Bot }> = [
   { id: 'setup', label: 'Setup', icon: Settings2 },
-  { id: 'calling', label: 'Calling', icon: Phone },
+  { id: 'calling', label: 'Voice', icon: Phone },
   { id: 'playground', label: 'Playground', icon: Sparkles },
   { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
   { id: 'website-import', label: 'Website Import', icon: Globe2 },

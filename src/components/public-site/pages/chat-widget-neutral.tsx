@@ -1,6 +1,6 @@
 'use client'
 
-import VoiceControl from '@/components/voice/voice-control'
+import VoiceWidget from '@/components/voice/voice-widget'
 
 /**
  * Neutral concierge — the widget shown when the built-in website builder is
@@ -353,7 +353,7 @@ export default function ChatWidgetNeutral({
         </div>
       </div>
       {!settings.tinted_header && <Separator />}
-      <VoiceControl businessSlug={businessSlug} messages={messages} onSummary={appendVoiceSummary} active={open} />
+
 
       {showEmailGate && !showChat ? (
         <EmailGate
@@ -469,13 +469,14 @@ export default function ChatWidgetNeutral({
   )
 
   if (fullPage) {
-    return <div className={cn('fixed inset-0 z-[2147483647]', surface)}>{panel}</div>
+    return <div className={cn('fixed inset-0 z-[2147483647]', surface)}>{panel}<VoiceWidget businessSlug={businessSlug} messages={messages} onSummary={appendVoiceSummary} fullPage /></div>
   }
 
   const side = settings.placement === 'bottom-left' ? 'left-6' : 'right-6'
 
   return (
     <div className={cn('fixed bottom-6 z-[2147483647]', side)}>
+      <VoiceWidget businessSlug={businessSlug} messages={messages} onSummary={appendVoiceSummary} side={settings.placement === 'bottom-left' ? 'left' : 'right'} onOpen={() => setOpen(false)} />
       {open ? (
         <div
           className={cn(

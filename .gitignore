@@ -35,3 +35,11 @@ yarn-error.log*
 # environment variables — never commit secrets
 test.txt
 test
+
+# Native voice runtime local artifacts
+__pycache__/
+.pytest_cache/
+*.pyc
+services/voice/.venv/
+services/voice/data/
+.env.voice

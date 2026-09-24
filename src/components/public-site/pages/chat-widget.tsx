@@ -1,6 +1,6 @@
 'use client'
 
-import VoiceControl from '@/components/voice/voice-control'
+import VoiceWidget from '@/components/voice/voice-widget'
 
 import { useState, useEffect, useRef } from 'react'
 import { useChat } from '@/hooks/useChat'
@@ -321,6 +321,7 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
 
   return (
     <div style={fullPage ? { position: 'fixed', inset: 0, zIndex: 2147483647, fontFamily: `'${font}', system-ui, sans-serif` } : { position: 'fixed', bottom: '24px', right: '24px', zIndex: 2147483647, fontFamily: `'${font}', system-ui, sans-serif` }}>
+      <VoiceWidget businessSlug={businessSlug} messages={messages} onSummary={appendVoiceSummary} fullPage={fullPage} onOpen={() => { if (!fullPage) setOpen(false) }} />
       {!fullPage && (
         <button
           onClick={handleOpen}
@@ -385,7 +386,7 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
             )}
           </div>
 
-          <VoiceControl businessSlug={businessSlug} messages={messages} onSummary={appendVoiceSummary} active={open} />
+
           {!showChat || (!visitorEmail && !fullPage) ? (
             <EmailGate onEmailSubmit={handleEmailSubmit} businessName={businessName} chrome={chrome} />
           ) : (

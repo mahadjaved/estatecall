@@ -1,0 +1,24 @@
+services:
+  voice:
+    build:
+      context: .
+      dockerfile: services/voice/Dockerfile
+    env_file: .env.voice
+    # Linux host networking lets ICE advertise the actual server interfaces.
+    # Bind HTTP to loopback; Next.js or the private reverse proxy is on this host.
+    network_mode: host
+    command: ["uvicorn", "estatecall_voice.app:app", "--host", "127.0.0.1", "--port", "8080", "--workers", "1", "--no-access-log"]
+    restart: unless-stopped
+    init: true
+    volumes:
+      - voice-data:/data
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request; r=urllib.request.Request('http://127.0.0.1:8080/health',headers={'Authorization':'Bearer '+os.environ['VOICE_SERVICE_SECRET']}); urllib.request.urlopen(r,timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  voice-data:
