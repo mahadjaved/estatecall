@@ -1,14 +1,14 @@
 import { NextResponse } from 'next/server'
 import { ZodError } from 'zod'
-export async function readVoiceJson(request: Request) {
-  if (Number(request.headers.get('content-length') || 0) > 262144) throw new ZodError([{ code: 'custom', path: [], message: 'Request is too large.' }])
+export async function readVoiceJson(request: Request, limit = 262144) {
+  if (Number(request.headers.get('content-length') || 0) > limit) throw new ZodError([{ code: 'custom', path: [], message: 'Request is too large.' }])
   const reader = request.body?.getReader()
   if (!reader) throw new ZodError([{ code: 'custom', path: [], message: 'JSON body required.' }])
   const chunks: Uint8Array[] = []; let bytes = 0
   while (true) {
     const next = await reader.read(); if (next.done) break
     bytes += next.value.length
-    if (bytes > 262144) { await reader.cancel(); throw new ZodError([{ code: 'custom', path: [], message: 'Request is too large.' }]) }
+    if (bytes > limit) { await reader.cancel(); throw new ZodError([{ code: 'custom', path: [], message: 'Request is too large.' }]) }
     chunks.push(next.value)
   }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) }

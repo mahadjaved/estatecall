@@ -8,7 +8,7 @@ const schema = z.object({ status: z.enum(['connected', 'completed', 'failed']), 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!isRuntimeRequest(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   try {
-    const { id } = await params; const body = schema.parse(await readVoiceJson(request))
+    const { id } = await params; const body = schema.parse(await readVoiceJson(request, 1048576))
     const final = body.status !== 'connected'
     const summary = body.transcript.slice(-12).map(t => `${t.role === 'user' ? 'Visitor' : 'Assistant'}: ${t.content}`).join('\n').slice(-12000)
     const values = final ? { ...body, summary, updated_at: new Date().toISOString() } : { status: 'connected', updated_at: new Date().toISOString() }

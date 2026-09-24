@@ -167,3 +167,31 @@ test('settings and transcript history require the appropriate CRM role', async (
   assert.equal((await route[method](new Request('https://crm.test',{method:method==='GET'?'GET':'POST'}))).status,403)
  }
 })
+
+test('voice CRM actions isolate contacts and make viewing retries idempotent', async () => {
+ const db = new PGlite()
+ try {
+  await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
+  CREATE TABLE businesses(id uuid PRIMARY KEY);
+  CREATE TABLE leads(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),business_id uuid,name text,email text,phone text,source text,notes text);
+  CREATE TABLE appointments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),business_id uuid,lead_name text,lead_email text,lead_phone text,scheduled_at timestamptz,status text,notes text);`)
+  for(const name of ['add_native_website_voice.sql','add_native_website_voice_actions.sql']) await db.exec(readFileSync(resolve(root,'supabase/migrations',name),'utf8'))
+  const business=crypto.randomUUID(),session=crypto.randomUUID(),other=crypto.randomUUID()
+  await db.query('INSERT INTO businesses VALUES ($1)',[business])
+  await db.query("INSERT INTO leads(id,business_id,name,email,notes) VALUES ($1,$2,'Private existing contact','visitor@example.com','Private notes')",[other,business])
+  await db.query("INSERT INTO native_voice_sessions(id,business_id,request_id,visitor_id,token_hash,status,expires_at) VALUES ($1,$2,$3,$4,'token','connected',now()+interval '5 minutes')",[session,business,crypto.randomUUID(),crypto.randomUUID()])
+  const action=async (kind,values)=>(await db.query('SELECT apply_native_voice_action($1,$2,$3) AS result',[session,kind,JSON.stringify(values)])).rows[0].result
+  await assert.rejects(action('request_viewing',{confirmed:true,scheduled_at:new Date(Date.now()+86400000).toISOString()}),/save_contact_first/)
+  await action('save_contact',{name:'Visitor',email:'visitor@example.com',notes:'Looking for a condo'})
+  await action('save_contact',{name:'Visitor',email:'visitor@example.com',notes:'Two bedrooms'})
+  assert.equal((await db.query('SELECT count(*) FROM leads')).rows[0].count,2)
+  assert.equal((await db.query('SELECT notes FROM leads WHERE id=$1',[other])).rows[0].notes,'Private notes')
+  await assert.rejects(action('request_viewing',{confirmed:false,scheduled_at:new Date(Date.now()+86400000).toISOString()}),/confirmation_required/)
+  const request={confirmed:true,scheduled_at:new Date(Date.now()+86400000).toISOString(),notes:'Condo viewing'}
+  assert.equal((await action('request_viewing',request)).success,true)
+  assert.equal((await action('request_viewing',request)).success,true)
+  assert.equal((await db.query('SELECT count(*) FROM appointments')).rows[0].count,1)
+  await db.query("UPDATE native_voice_sessions SET status='completed' WHERE id=$1",[session])
+  await assert.rejects(action('save_contact',{name:'Later',phone:'+14155550100'}),/call_expired/)
+ } finally { await db.close() }
+})

@@ -19,7 +19,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const turns = body.messages.filter(m => m.role === 'user' || m.role === 'assistant').map(m => ({ role: m.role as 'user' | 'assistant', content: textContent(m.content) }))
     const last = turns.findLastIndex(m => m.role === 'user')
     const query = knowledgeQueryForTurn(turns[last]?.content || 'Hello', turns.slice(0, Math.max(0, last)))
-    const agent = await resolveAgentForTurn({ businessId: session.business_id, channel: 'voice', incomingText: turns[last]?.content || '', knowledgeQuery: query, suggestedAgentId: voice.overrides.agent_id, contextListingId: session.context_listing_id, useKnowledgeBase: voice.overrides.use_knowledge_base })
+    const agent = await resolveAgentForTurn({ businessId: session.business_id, channel: 'voice', incomingText: turns[last]?.content || '', knowledgeQuery: query, suggestedAgentId: voice.overrides.agent_id, contextListingId: session.context_listing_id, useKnowledgeBase: config.useKnowledgeBase })
     const { data: business } = await voiceDb().from('businesses').select('name').eq('id', session.business_id).single()
     const prompt = [
       `You are the AI voice concierge for ${business?.name || 'this real estate business'}. Speak in ${voice.language}. Today is ${new Date().toISOString().slice(0,10)}.`,

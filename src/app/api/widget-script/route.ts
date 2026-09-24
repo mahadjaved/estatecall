@@ -29,7 +29,7 @@ export async function GET(request: Request) {
     var iframe = document.createElement('iframe');
     iframe.allow = 'microphone';
     iframe.src = APP_URL + '/widget-demo' + (BUSINESS_ID ? '?business_id=' + BUSINESS_ID : '');
-    iframe.style.cssText = 'width:380px;height:520px;border:none;border-radius:16px;box-shadow:0 8px 32px rgba(0,0,0,0.15);';
+    iframe.style.cssText = 'width:min(380px,calc(100vw - 40px));height:min(520px,calc(100dvh - 40px));border:none;border-radius:16px;box-shadow:0 8px 32px rgba(0,0,0,0.15);';
 
     container.appendChild(iframe);
     document.body.appendChild(container);

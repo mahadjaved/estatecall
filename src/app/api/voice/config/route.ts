@@ -27,6 +27,7 @@ export async function PATCH(request: Request) {
       if (!data) return NextResponse.json({ error: 'Choose an active agent in this business.' }, { status: 400 })
     }
     const merged = { ...current, ...patch, updated_at: new Date().toISOString() }; const keys = await speechCredentials(merged); const ai = await effectiveVoiceConfig(merged)
+    if (merged.enabled && merged.voice_id === 'default') return NextResponse.json({ error: 'Select a voice before enabling website calls.' }, { status: 400 })
     if (merged.enabled && (!runtimeReady() || !keys.stt || !keys.tts || !ai.isActive || !ai.apiKey)) return NextResponse.json({ error: 'Configure the voice runtime, speech credentials and shared AI before enabling website calls.' }, { status: 409 })
     const { data, error } = await voiceDb().from('native_voice_configs').upsert(merged).select('*').single(); if (error) throw error
     return NextResponse.json({ config: publicVoiceConfig(data) })
