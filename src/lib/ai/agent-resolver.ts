@@ -196,7 +196,7 @@ export async function resolveAgentForTurn(opts: ResolveOptions): Promise<Resolve
   if (!channelDefaultId && supabase) {
     if (opts.suggestedAgentId) {
       channelDefaultId = opts.suggestedAgentId
-    } else if (opts.channel === 'website' && opts.businessSlug && websiteEnabled) {
+    } else if ((opts.channel === 'website' || opts.channel === 'voice') && opts.businessSlug && websiteEnabled) {
       // Only use the website's assigned agent when the website is live.
       const { data: site } = await supabase
         .from('websites')
@@ -325,6 +325,5 @@ export async function resolveAgentForTurn(opts: ResolveOptions): Promise<Resolve
     websiteEnabled,
   }
 }
-
 
 
