@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import DashboardSidebar from './sidebar'
+import DashboardDock from './dock'
 import DashboardHeader from './header'
 import FloatingNotifications from './floating-notifications'
 import DashboardMain from './main-container'
@@ -40,6 +41,7 @@ export default async function DashboardLayout({
           <div className="relative flex-1 flex flex-col overflow-hidden min-w-0">
             <DashboardMain>{children}</DashboardMain>
             <DashboardHeader />
+            <DashboardDock user={user} />
           </div>
           <FloatingNotifications />
         </div>

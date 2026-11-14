@@ -3,6 +3,7 @@
 import { useRef, useState, useEffect } from 'react'
 import { AlertTriangle, BookOpen, Bot, Loader2, RotateCcw, Send, Sparkles, UserCog, Settings2, ArrowUp } from 'lucide-react'
 import type { PlaygroundTurn, PublicAiConfig } from './ai-types'
+import { useDockMode } from '@/hooks/use-dock-mode'
 import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -15,6 +16,7 @@ interface Props {
 }
 
 export default function AiPlayground({ config }: Props) {
+  const dock = useDockMode()
   const [turns, setTurns] = useState<PlaygroundTurn[]>([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
@@ -82,7 +84,12 @@ export default function AiPlayground({ config }: Props) {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
       {/* Conversation Area */}
-      <div className="lg:col-span-3 bg-card border rounded-xl overflow-hidden shadow-sm flex flex-col h-[calc(100vh-16rem)] min-h-[500px]">
+      <div
+        className={cn(
+          'lg:col-span-3 bg-card border rounded-xl overflow-hidden shadow-sm flex flex-col',
+          dock ? 'h-[calc(100vh-18rem)] min-h-[440px]' : 'h-[calc(100vh-16rem)] min-h-[500px]'
+        )}
+      >
         {/* Header */}
         <div className="p-4 border-b bg-muted/20 flex items-center justify-between">
            <div className="flex items-center gap-3">

@@ -24,6 +24,7 @@ skip straight to the table below.
 | `supabase/migrations/add_whatsapp_appointment_drafts.sql` | WhatsApp appointment confirmation state and YES/NO handling |
 | `supabase/migrations/repair_whatsapp_appointment_drafts.sql` | Run after the draft-table migration, even if it was already applied: repairs atomic upsert prerequisites and server privileges |
 | `supabase/migrations/white_label_cleanup.sql` | Adds `brand_name` to businesses, drops unused `subscriptions` table |
+| `supabase/migrations/add_dashboard_dock_mode.sql` | Settings → Experimental Bottom dock preference (`user_dashboard_preferences.dock_mode`) |
 
 **Until `white_label_cleanup.sql` runs**, Settings → Branding will fail
 with a "column does not exist" error. The sidebar brand name will fall back

@@ -109,6 +109,7 @@ export const COMMANDS: CommandItem[] = [
   { id: 'settings-whatsapp', label: 'Settings → WhatsApp', description: 'Workspace WhatsApp connection summary', group: 'Settings', icon: MessageCircle, kind: 'page', href: `/admin/settings?${TAB_PARAM}=whatsapp`, keywords: ['meta', 'cloud api'] },
   { id: 'settings-fields', label: 'Settings → Tags', description: 'Contact tags', group: 'Settings', icon: Tags, kind: 'page', href: `/admin/settings?${TAB_PARAM}=fields`, keywords: ['tags', 'contact tags'] },
   { id: 'settings-accounts', label: 'Settings → Created accounts', description: 'All created accounts (verified & unverified) and deletion', group: 'Settings', icon: Users, kind: 'page', href: `/admin/settings?${TAB_PARAM}=accounts`, keywords: ['accounts', 'users', 'created accounts', 'unverified', 'verified', 'delete account'] },
+  { id: 'settings-experimental', label: 'Settings → Experimental', description: 'Preview features like Bottom dock, Sticky sidebar, and Compact mode', group: 'Settings', icon: Sparkles, kind: 'page', href: `/admin/settings?${TAB_PARAM}=experimental`, keywords: ['experimental', 'bottom dock', 'dock', 'sticky sidebar', 'compact mode'] },
 
   // ----------------------------------------------------------- Actions
   {

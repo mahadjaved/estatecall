@@ -635,5 +635,12 @@ html[data-compact="true"] [role="dialog"] .space-y-6 > :not([hidden]) ~ :not([hi
   margin-top: var(--compact-padding-large) !important;
 }
 
+/* Prevent a pre-hydration sidebar flash when bottom dock mode is enabled */
+html[data-dock="true"] [data-slot="sidebar"],
+html[data-dock="true"] [data-slot="mobile-sidebar-trigger"] {
+  display: none !important;
+}
+
+
 
 

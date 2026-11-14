@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils'
 import { SelectMenu } from '@/components/ui/select-menu'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
+import { useDockMode } from '@/hooks/use-dock-mode'
 import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -91,6 +92,7 @@ export default function TicketsPage() {
   const [replyText, setReplyText] = useState('')
   const [sending, setSending] = useState(false)
   const [updatingStatus, setUpdatingStatus] = useState(false)
+  const dock = useDockMode()
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   const fetchTickets = useCallback(async () => {
@@ -236,7 +238,12 @@ export default function TicketsPage() {
   }
 
   return (
-    <div className="flex h-[calc(100vh-8rem)] flex-col gap-6 animate-in fade-in duration-500">
+    <div
+      className={cn(
+        'flex flex-col gap-6 animate-in fade-in duration-500',
+        dock ? 'h-[calc(100vh-12rem)] min-h-[420px]' : 'h-[calc(100vh-8rem)]'
+      )}
+    >
       <div className="flex flex-col gap-1">
         <h1 className="text-3xl font-bold tracking-tight">Tickets</h1>
         <p className="text-muted-foreground">Manage support conversations.</p>

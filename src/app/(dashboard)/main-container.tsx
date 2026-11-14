@@ -1,8 +1,10 @@
 'use client'
 
 import { usePathname } from 'next/navigation'
+import { useDockMode } from '@/hooks/use-dock-mode'
 import { useSidebarCollapsed } from '@/hooks/use-sidebar-collapsed'
 import { useStickySidebar } from '@/hooks/use-sticky-sidebar'
+import { cn } from '@/lib/utils'
 
 /**
  * Routes that render their own full-viewport chrome and must not sit inside
@@ -24,12 +26,19 @@ export default function DashboardMain({ children }: { children: React.ReactNode 
   const pathname = usePathname()
   const collapsed = useSidebarCollapsed()
   const sticky = useStickySidebar()
+  const dock = useDockMode()
   const fullBleed = FULL_BLEED_ROUTES.some((route) => pathname.startsWith(route))
   const headerless = NO_HEADER_ROUTES.some((route) => pathname.startsWith(route))
 
   if (fullBleed) {
     return (
-      <main className={`flex-1 min-h-0 overflow-hidden flex flex-col${headerless ? '' : ' pt-16'}`}>
+      <main
+        className={cn(
+          'flex-1 min-h-0 overflow-hidden flex flex-col',
+          !headerless && 'pt-16',
+          dock && 'pb-[5.25rem]'
+        )}
+      >
         {children}
       </main>
     )
@@ -46,11 +55,13 @@ export default function DashboardMain({ children }: { children: React.ReactNode 
   // The floating header pills are positioned separately and full-bleed, so the
   // page-name pill stays pinned to the left regardless of this.
   //
-  // The floating header pills occupy the top ~3rem (pt-3 + h-9); pt-16 keeps
+  // The floating header pills occupy the top ~3rem (pt-3 + h-9); pt-20 keeps
   // content clear of them while it scrolls underneath.
   // In sticky mode the sidebar is flush (no outer margin), so the
   // 12px left gutter used for the floating panel is not needed.
-  const useFloatingGutter = collapsed && !sticky
+  // In bottom dock mode the sidebar is disabled, so the gutter is symmetric
+  // and generous bottom padding keeps scrolled content clear of the dock.
+  const useFloatingGutter = !dock && collapsed && !sticky
 
   return (
     <main className="flex-1 overflow-y-auto">
@@ -59,7 +70,14 @@ export default function DashboardMain({ children }: { children: React.ReactNode 
           {children}
         </div>
       ) : (
-        <div className="container mx-auto px-4 pb-4 pt-20 lg:px-8 lg:pb-8">{children}</div>
+        <div
+          className={cn(
+            'container mx-auto px-4 pt-20 lg:px-8',
+            dock ? 'pb-24 lg:pb-28' : 'pb-4 lg:pb-8'
+          )}
+        >
+          {children}
+        </div>
       )}
     </main>
   )

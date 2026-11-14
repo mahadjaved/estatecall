@@ -5,6 +5,7 @@ import { AccentBootScript } from '@/components/accent-boot-script'
 import { AccentPersistence } from '@/components/accent-persistence'
 import { FontBootScript } from '@/components/font-boot-script'
 import { CompactModeBootScript } from '@/components/compact-mode-boot-script'
+import { DockModeBootScript } from '@/components/dock-mode-boot-script'
 import { ViewportDesktopFix } from '@/components/viewport-desktop-fix'
 import { Toaster } from '@/components/ui/sonner'
 
@@ -33,6 +34,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <AccentBootScript />
         <FontBootScript />
         <CompactModeBootScript />
+        <DockModeBootScript />
       </head>
       <body className="font-sans antialiased bg-background text-foreground">
         <ThemeProvider>
