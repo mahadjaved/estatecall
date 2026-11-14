@@ -1,9 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { format } from 'date-fns'
+import { format, parseISO } from 'date-fns'
 import { Activity, AlertTriangle, Clock, Coins, Loader2, MessageSquare } from 'lucide-react'
-import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts'
+import { CrmPeakChart } from '@/components/ui/crm-peak-chart'
 import type { UsageResponse } from './ai-types'
 
 const MODE_LABELS: Record<string, string> = {
@@ -84,32 +84,14 @@ export default function AiUsage() {
           Tokens per day
         </div>
         {hasData ? (
-          <div style={{ height: '220px' }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={data?.series || []} margin={{ top: 4, right: 8, left: -18, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="tokenFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.28} />
-                    <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--divider))" vertical={false} />
-                <XAxis
-                  dataKey="date"
-                  tick={{ fontSize: 10, fill: 'var(--text-4)' }}
-                  tickFormatter={(v: string) => format(new Date(v), 'MMM d')}
-                  interval="preserveStartEnd"
-                  minTickGap={28}
-                />
-                <YAxis tick={{ fontSize: 10, fill: 'var(--text-4)' }} allowDecimals={false} width={52} />
-                <Tooltip
-                  contentStyle={{ fontSize: '12px', borderRadius: '8px', border: '1px solid hsl(var(--divider))' }}
-                  labelFormatter={(v) => format(new Date(v as string), 'EEEE, MMM d')}
-                />
-                <Area type="monotone" dataKey="tokens" stroke="hsl(var(--primary))" strokeWidth={2} fill="url(#tokenFill)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+          <CrmPeakChart
+            points={(data?.series || []).map(day => ({ label: format(parseISO(day.date), 'MMM d, yyyy'), value: day.tokens }))}
+            value={totals?.total_tokens || 0}
+            valueLabel="tokens"
+            title="Total tokens"
+            caption={`Last ${data?.days ?? days} days`}
+            updatedText="Tokens per day"
+          />
         ) : (
           <Empty />
         )}
@@ -194,7 +176,6 @@ function Stat({ icon, label, value, danger }: { icon: React.ReactNode; label: st
 }
 
 function Breakdown({ title, rows }: { title: string; rows: Array<{ label: string; calls: number; tokens: number }> }) {
-  const max = Math.max(1, ...rows.map((r) => r.tokens))
   return (
     <div className="card-surface p-5">
       <div className="text-[13.5px] font-semibold" style={{ color: 'var(--text-1)', marginBottom: '12px' }}>
@@ -204,6 +185,14 @@ function Breakdown({ title, rows }: { title: string; rows: Array<{ label: string
         <Empty />
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <CrmPeakChart
+            points={rows.map(row => ({ label: row.label, value: row.tokens }))}
+            value={rows.reduce((sum, row) => sum + row.tokens, 0)}
+            valueLabel="tokens"
+            title={title === 'By surface' ? 'Tokens by surface' : 'Tokens by model'}
+            caption="Category comparison"
+            updatedText={title}
+          />
           {rows.map((r) => (
             <div key={r.label}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' }}>
@@ -211,9 +200,6 @@ function Breakdown({ title, rows }: { title: string; rows: Array<{ label: string
                 <span style={{ color: 'var(--text-4)' }}>
                   {r.tokens.toLocaleString()} tok · {r.calls} call{r.calls === 1 ? '' : 's'}
                 </span>
-              </div>
-              <div style={{ height: 6, borderRadius: 3, background: 'var(--bg-raised)', overflow: 'hidden' }}>
-                <div style={{ width: `${(r.tokens / max) * 100}%`, height: '100%', background: 'hsl(var(--primary))' }} />
               </div>
             </div>
           ))}

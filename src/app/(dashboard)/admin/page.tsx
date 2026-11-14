@@ -21,20 +21,7 @@ import {
   Link2,
   MousePointer,
 } from 'lucide-react'
-import {
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-  AreaChart,
-  Area,
-  Legend,
-} from 'recharts'
-import { useId } from 'react'
+import { CrmPeakChart } from '@/components/ui/crm-peak-chart'
 import { createClient } from '@/lib/supabase/client'
 import {
   format,
@@ -185,7 +172,6 @@ function getSourceIcon(name: string) {
 
 export default function DashboardPage() {
   const { currency } = useBusinessCurrency()
-  const chartGradId = useId().replace(/:/g, '')
   const [stats, setStats] = useState<Stats>({
     totalAgents: 0,
     upcomingAppointments: 0,
@@ -455,83 +441,17 @@ export default function DashboardPage() {
                 : 'Appointments scheduled over the next 7 days'}
             </CardDescription>
           </CardHeader>
-          {/* flex-1 lets the plot absorb the card's height instead of leaving a
-              dead band under a fixed-height chart. */}
-          <CardContent className="p-4 pt-5 flex-1 flex flex-col">
-            <div className="flex-1 min-h-[240px]">
-              {loading ? (
-                <Skeleton className="w-full h-full" />
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={weekData} margin={{ left: -18, right: 8, top: 4, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id={`areaGrad-${chartGradId}`} x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.4} />
-                        <stop offset="40%" stopColor="hsl(var(--primary))" stopOpacity={0.15} />
-                        <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0} />
-                      </linearGradient>
-                      <linearGradient id={`lineGrad-${chartGradId}`} x1="0" y1="0" x2="1" y2="0">
-                        <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.8} />
-                        <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={1} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} className="stroke-muted/30" />
-                    <XAxis
-                      dataKey="name"
-                      tick={{ fontSize: 12, fill: 'hsl(var(--muted-foreground))' }}
-                      axisLine={false}
-                      tickLine={false}
-                      // A 31-day month cannot show every label without
-                      // overlapping — draw roughly every third day.
-                      interval={chartRange === 'month' ? 2 : 0}
-                      minTickGap={4}
-                    />
-                    <YAxis
-                      allowDecimals={false}
-                      width={34}
-                      tick={{ fontSize: 12, fill: 'hsl(var(--muted-foreground))' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: 'hsl(var(--card))',
-                        border: '1px solid hsl(var(--border))',
-                        borderRadius: '12px',
-                        color: 'hsl(var(--card-foreground))',
-                        boxShadow: '0 8px 30px -10px rgba(0,0,0,0.2)',
-                      }}
-                      labelStyle={{ color: 'hsl(var(--card-foreground))', fontWeight: 600 }}
-                      itemStyle={{ color: 'hsl(var(--card-foreground))' }}
-                      formatter={(value: any) => [
-                        `${value} ${value === 1 ? 'appointment' : 'appointments'}`,
-                        'Count',
-                      ]}
-                      // In month mode the axis label is a bare day number, so
-                      // the tooltip carries the full date instead.
-                      labelFormatter={(label: any, payload: any) =>
-                        payload?.[0]?.payload?.fullDate ?? label
-                      }
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="appointments"
-                      stroke={`url(#lineGrad-${chartGradId})`}
-                      strokeWidth={2.5}
-                      fill={`url(#areaGrad-${chartGradId})`}
-                      // 31 dots crowd the line into noise; the hover dot still
-                      // marks the active day.
-                      dot={
-                        chartRange === 'month'
-                          ? false
-                          : { stroke: 'hsl(var(--primary))', strokeWidth: 2, r: 4, fill: 'hsl(var(--background))' }
-                      }
-                      activeDot={{ r: 6, stroke: 'hsl(var(--primary))', strokeWidth: 2, fill: 'hsl(var(--primary))' }}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              )}
-            </div>
+          <CardContent className="p-4 pt-5 flex-1">
+            {loading ? <Skeleton className="w-full h-[300px]" /> : (
+              <CrmPeakChart
+                points={weekData.map(day => ({ label: day.fullDate, value: day.appointments }))}
+                value={weekData.reduce((sum, day) => sum + day.appointments, 0)}
+                valueLabel="appointments"
+                title="Appointments"
+                caption={chartRange === 'month' ? 'Scheduled this month' : 'Scheduled in the next 7 days'}
+                updatedText="Scheduled per day"
+              />
+            )}
           </CardContent>
         </Card>
 
@@ -559,36 +479,14 @@ export default function DashboardPage() {
               </div>
             ) : (
               <div className="flex flex-1 flex-col gap-4">
-                <div className="h-[150px] w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={sourceData}
-                        innerRadius={55}
-                        outerRadius={85}
-                        paddingAngle={3}
-                        dataKey="count"
-                        nameKey="name"
-                        stroke="none"
-                      >
-                        {sourceData.map((_, idx) => (
-                          <Cell key={idx} fill={trafficColors[idx % trafficColors.length]} />
-                        ))}
-                      </Pie>
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: 'hsl(var(--card))',
-                          border: '1px solid hsl(var(--border))',
-                          borderRadius: '8px',
-                          color: 'hsl(var(--card-foreground))',
-                        }}
-                        labelStyle={{ color: 'hsl(var(--card-foreground))' }}
-                        itemStyle={{ color: 'hsl(var(--card-foreground))' }}
-                        formatter={(value: any, name: any, props: any) => [`${value} leads (${props.payload.percentage}%)`, props.payload.name]}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
+                <CrmPeakChart
+                  points={sourceData.map(source => ({ label: source.name, value: source.count }))}
+                  value={sourceData.reduce((sum, source) => sum + source.count, 0)}
+                  valueLabel="leads"
+                  title="Leads by source"
+                  caption="Top sources shown below"
+                  updatedText="Source comparison"
+                />
 
                 <div className="space-y-1">
                   {sourceData.map((source, idx) => {
@@ -606,20 +504,9 @@ export default function DashboardPage() {
                             <p className="text-sm font-medium truncate">{source.name}</p>
                             <span className="text-xs text-muted-foreground">{source.percentage}%</span>
                           </div>
-                          <div className="mt-1.5 flex items-center gap-2">
-                            <div className="h-1.5 flex-1 bg-muted rounded-full overflow-hidden">
-                              <div
-                                className="h-full rounded-full transition-all duration-500"
-                                style={{
-                                  width: `${source.percentage}%`,
-                                  background: trafficColors[idx % trafficColors.length],
-                                }}
-                              />
-                            </div>
-                            <span className="text-[11px] text-muted-foreground font-medium min-w-[3ch] text-right">
-                              {source.count}
-                            </span>
-                          </div>
+                          <p className="mt-1 text-[11px] text-muted-foreground font-medium">
+                            {source.count} {source.count === 1 ? 'lead' : 'leads'}
+                          </p>
                         </div>
                       </div>
                     )
@@ -777,51 +664,21 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent>
             <div className="flex flex-col md:flex-row items-center gap-8">
-              <div className="w-40 h-40">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <defs>
-                      <linearGradient id={`pieAvail-${chartGradId}`} x1="0" y1="0" x2="1" y2="1">
-                        <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={1} />
-                        <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0.45} />
-                      </linearGradient>
-                      <linearGradient id={`pieSold-${chartGradId}`} x1="0" y1="0" x2="1" y2="1">
-                        <stop offset="0%" stopColor="hsl(var(--success))" stopOpacity={1} />
-                        <stop offset="100%" stopColor="hsl(var(--success))" stopOpacity={0.4} />
-                      </linearGradient>
-                      <linearGradient id={`piePend-${chartGradId}`} x1="0" y1="0" x2="1" y2="1">
-                        <stop offset="0%" stopColor="hsl(var(--warning))" stopOpacity={1} />
-                        <stop offset="100%" stopColor="hsl(var(--warning))" stopOpacity={0.4} />
-                      </linearGradient>
-                    </defs>
-                    <Pie
-                      data={[
-                        { name: 'Available', value: listings.filter(l => l.status === 'available').length || 1 },
-                        { name: 'Sold/Rented', value: listings.filter(l => ['sold', 'rented'].includes(l.status)).length || 0 },
-                        { name: 'Pending', value: listings.filter(l => l.status === 'pending').length || 0 },
-                      ]}
-                      innerRadius={50}
-                      outerRadius={80}
-                      paddingAngle={5}
-                      dataKey="value"
-                      stroke="none"
-                    >
-                      <Cell fill={`url(#pieAvail-${chartGradId})`} />
-                      <Cell fill={`url(#pieSold-${chartGradId})`} />
-                      <Cell fill={`url(#piePend-${chartGradId})`} />
-                    </Pie>
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: 'hsl(var(--card))',
-                        border: '1px solid hsl(var(--border))',
-                        borderRadius: '8px',
-                        color: 'hsl(var(--card-foreground))',
-                      }}
-                      labelStyle={{ color: 'hsl(var(--card-foreground))' }}
-                      itemStyle={{ color: 'hsl(var(--card-foreground))' }}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
+              <div className="w-full md:w-[280px] shrink-0">
+                {loading ? <Skeleton className="w-full h-[300px]" /> : (
+                  <CrmPeakChart
+                    points={[
+                      { label: 'Available', value: listings.filter(l => l.status === 'available').length },
+                      { label: 'Sold/Rented', value: listings.filter(l => ['sold', 'rented'].includes(l.status)).length },
+                      { label: 'Pending', value: listings.filter(l => l.status === 'pending').length },
+                    ]}
+                    value={listings.filter(l => ['available', 'sold', 'rented', 'pending'].includes(l.status)).length}
+                    valueLabel="listings"
+                    title="Listing status"
+                    caption="From recent listings"
+                    updatedText="Status comparison"
+                  />
+                )}
               </div>
               <div className="flex-1 grid grid-cols-2 gap-4 w-full">
                 <div className="p-3 rounded-lg bg-muted/30 border">
