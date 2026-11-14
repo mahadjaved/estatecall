@@ -182,9 +182,18 @@ export default function DashboardHeader() {
         </div>
 
         <div className="pointer-events-auto flex min-w-0 flex-1 justify-center px-2">
-          {/* Width matches GlobalSearch's trigger so the bar does not resize
-              when it hydrates. */}
-          <Suspense fallback={<div className="h-9 w-full max-w-[436px] rounded-xl border bg-background shadow-soft" />}>
+          {/* Matches GlobalSearch's gooey trigger (pill + ⌘K hint) so the bar
+              does not resize when it hydrates. */}
+          <Suspense
+            fallback={
+              <div className="flex h-10 w-full max-w-[436px] items-center justify-center gap-2">
+                <div className="h-10 w-[115px] shrink-0 rounded-full border bg-background shadow-soft" />
+                <kbd className="hidden sm:inline-flex items-center gap-0.5 rounded border bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                  ⌘ + K
+                </kbd>
+              </div>
+            }
+          >
             <GlobalSearch />
           </Suspense>
         </div>

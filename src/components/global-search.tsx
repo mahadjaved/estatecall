@@ -1,9 +1,10 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
-import { Search, CornerDownLeft, ArrowUp, ArrowDown } from 'lucide-react'
+import { CornerDownLeft, ArrowUp, ArrowDown } from 'lucide-react'
+import { GooeyInput } from '@/components/ui/gooey-input'
 import { searchCommands, type CommandItem } from '@/lib/search/registry'
 import { cn } from '@/lib/utils'
 import { useBusinessAccess } from '@/hooks/use-business-access'
@@ -13,8 +14,12 @@ import { permissionForHref } from '@/lib/permissions'
 /**
  * Global command palette.
  *
- * Opens with ⌘K / Ctrl+K (or by clicking the floating header field) and can both
- * navigate and trigger in-page actions — see `src/lib/search/registry.ts`.
+ * Opens with ⌘K / Ctrl+K (or by clicking the floating header field, which is
+ * now a gooey-input-demo style search bar) and can both navigate and trigger
+ * in-page actions — see `src/lib/search/registry.ts`.
+ *
+ * The suggestion list below the bar keeps the gooey look: rounded bubble rows
+ * merged by the same SVG gooey filter the search bar itself uses.
  */
 export function GlobalSearch() {
   const router = useRouter()
@@ -24,8 +29,10 @@ export function GlobalSearch() {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [highlighted, setHighlighted] = useState(0)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const searchWrapRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
+
+  const suggestionsFilterId = `gooey-suggestions-${useId().replace(/:/g, '')}`
 
   const results = useMemo(
     () =>
@@ -65,8 +72,11 @@ export function GlobalSearch() {
     if (open) {
       setQuery('')
       setHighlighted(0)
-      // Focus after the dialog paints so the caret lands in the field.
-      const id = window.setTimeout(() => inputRef.current?.focus(), 10)
+      // Expand the gooey input (and focus it) after the dialog paints, so the
+      // caret lands in the field when opened via ⌘K / Ctrl+K.
+      const id = window.setTimeout(() => {
+        searchWrapRef.current?.querySelector('button')?.click()
+      }, 10)
       return () => window.clearTimeout(id)
     }
   }, [open])
@@ -96,7 +106,7 @@ export function GlobalSearch() {
     [router, setTheme, resolvedTheme]
   )
 
-  const onInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+  const onSearchKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'ArrowDown') {
       event.preventDefault()
       setHighlighted((prev) => (results.length ? (prev + 1) % results.length : 0))
@@ -126,21 +136,26 @@ export function GlobalSearch() {
     return Array.from(map.entries())
   }, [results])
 
+  const gooeyInputProps = {
+    placeholder: 'Search, create, or jump to...',
+    value: query,
+    onValueChange: setQuery,
+    // Only opening comes from the input — collapsing on blur must not close
+    // the palette, otherwise clicking a suggestion would dismiss it first.
+    onOpenChange: (next: boolean) => {
+      if (next) setOpen(true)
+    },
+  }
+
   return (
     <>
-      {/* Floating search trigger */}
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="group flex items-center gap-2 h-9 w-full max-w-[436px] rounded-xl border bg-background px-3 text-sm text-muted-foreground shadow-soft transition-colors hover:bg-muted hover:border-input"
-        aria-label="Open global search"
-      >
-        <Search className="w-4 h-4 shrink-0" />
-        <span className="flex-1 text-left truncate">Search, create, or jump to...</span>
+      {/* Floating gooey search trigger */}
+      <div className="flex h-10 w-full max-w-[436px] items-center justify-center gap-2">
+        <GooeyInput {...gooeyInputProps} />
         <kbd className="hidden sm:inline-flex items-center gap-0.5 rounded border bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
           ⌘ + K
         </kbd>
-      </button>
+      </div>
 
       {open && (
         <div
@@ -149,26 +164,35 @@ export function GlobalSearch() {
           role="presentation"
         >
           <div
-            className="w-full max-w-xl popover-surface overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+            className="w-full max-w-xl popover-surface overflow-hidden rounded-3xl animate-in fade-in zoom-in-95 duration-150"
             onClick={(event) => event.stopPropagation()}
             role="dialog"
             aria-modal="true"
             aria-label="Global search"
           >
-            <div className="flex items-center gap-3 border-b px-4">
-              <Search className="w-4 h-4 text-muted-foreground shrink-0" />
-              <input
-                ref={inputRef}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={onInputKeyDown}
-                placeholder="Search pages and actions..."
-                className="flex-1 h-14 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-              />
-              <kbd className="rounded border bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">ESC</kbd>
+            {/* Gooey search bar */}
+            <div ref={searchWrapRef} className="px-4 pt-4">
+              <GooeyInput {...gooeyInputProps} />
             </div>
 
-            <div ref={listRef} className="max-h-[min(60vh,420px)] overflow-y-auto p-2">
+            <div ref={listRef} className="max-h-[min(60vh,420px)] overflow-y-auto px-2 pb-2 pt-1">
+              {/* Same SVG gooey filter the search bar uses — it merges the
+                  rounded suggestion bubbles below into one gooey surface. */}
+              <svg className="absolute hidden h-0 w-0" aria-hidden>
+                <defs>
+                  <filter id={suggestionsFilterId} x="-20%" y="-20%" width="140%" height="140%">
+                    <feGaussianBlur in="SourceGraphic" stdDeviation={4} result="blur" />
+                    <feColorMatrix
+                      in="blur"
+                      type="matrix"
+                      values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -10"
+                      result="goo"
+                    />
+                    <feComposite in="SourceGraphic" in2="goo" operator="atop" />
+                  </filter>
+                </defs>
+              </svg>
+
               {results.length === 0 ? (
                 <div className="px-4 py-10 text-center">
                   <p className="text-sm font-medium">No results for “{query}”</p>
@@ -179,43 +203,59 @@ export function GlobalSearch() {
               ) : (
                 grouped.map(([group, entries]) => (
                   <div key={group} className="mb-2 last:mb-0">
-                    <p className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <p className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                       {group}
                     </p>
-                    {entries.map(({ item, index }) => {
-                      const Icon = item.icon
-                      const active = index === highlighted
-                      return (
-                        <button
-                          key={item.id}
-                          data-index={index}
-                          onMouseEnter={() => setHighlighted(index)}
-                          onClick={() => run(item)}
-                          className={cn(
-                            'w-full flex items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors',
-                            active ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60'
-                          )}
-                        >
-                          <span
+                    <div
+                      className="flex flex-col gap-1 px-1.5 pb-1"
+                      style={{ filter: `url(#${suggestionsFilterId})` }}
+                    >
+                      {entries.map(({ item, index }) => {
+                        const Icon = item.icon
+                        const active = index === highlighted
+                        return (
+                          <button
+                            key={item.id}
+                            data-index={index}
+                            onMouseEnter={() => setHighlighted(index)}
+                            onClick={() => run(item)}
                             className={cn(
-                              'w-8 h-8 rounded-md flex items-center justify-center shrink-0 border',
-                              item.kind === 'action'
-                                ? 'bg-primary/10 text-primary border-primary/20'
-                                : 'bg-muted text-muted-foreground'
+                              'w-full flex items-center gap-3 rounded-full px-3 py-2 text-left transition-colors',
+                              active ? 'bg-foreground text-background' : 'hover:bg-muted'
                             )}
                           >
-                            <Icon className="w-4 h-4" />
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-sm font-medium truncate">{item.label}</span>
-                            {item.description && (
-                              <span className="block text-xs text-muted-foreground truncate">{item.description}</span>
+                            <span
+                              className={cn(
+                                'w-8 h-8 rounded-full flex items-center justify-center shrink-0 border',
+                                active
+                                  ? 'bg-background/15 text-background border-background/25'
+                                  : item.kind === 'action'
+                                    ? 'bg-primary/10 text-primary border-primary/20'
+                                    : 'bg-muted text-muted-foreground'
+                              )}
+                            >
+                              <Icon className="w-4 h-4" />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-sm font-medium truncate">{item.label}</span>
+                              {item.description && (
+                                <span
+                                  className={cn(
+                                    'block text-xs truncate',
+                                    active ? 'text-background/70' : 'text-muted-foreground'
+                                  )}
+                                >
+                                  {item.description}
+                                </span>
+                              )}
+                            </span>
+                            {active && (
+                              <CornerDownLeft className="w-3.5 h-3.5 shrink-0 opacity-70" />
                             )}
-                          </span>
-                          {active && <CornerDownLeft className="w-3.5 h-3.5 text-muted-foreground shrink-0" />}
-                        </button>
-                      )
-                    })}
+                          </button>
+                        )
+                      })}
+                    </div>
                   </div>
                 ))
               )}
