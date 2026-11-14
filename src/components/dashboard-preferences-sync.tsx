@@ -9,6 +9,10 @@ import {
   FONT_PREFERENCE_EVENT,
   FONT_STORAGE_KEY,
 } from '@/lib/fonts'
+import {
+  DOCK_MODE_STORAGE_KEY,
+  persistDockMode,
+} from '@/hooks/use-dock-mode'
 
 /**
  * Hydrates user-scoped preferences once per dashboard session.
@@ -127,6 +131,12 @@ export function DashboardPreferencesSync() {
               detail: preferences.compact_mode,
             })
           )
+        }
+
+        const storedDock =
+          typeof window !== 'undefined' ? window.localStorage.getItem(DOCK_MODE_STORAGE_KEY) : null
+        if (typeof preferences.dock_mode === 'boolean' && storedDock === null) {
+          persistDockMode(preferences.dock_mode)
         }
       })
       .catch(() => {})
