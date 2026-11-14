@@ -182,9 +182,9 @@ export default function DashboardHeader() {
         </div>
 
         <div className="pointer-events-auto flex min-w-0 flex-1 justify-center px-2">
-          {/* Width matches GlobalSearch's trigger so the bar does not resize
+          {/* Width matches GlobalSearch so the bar does not resize
               when it hydrates. */}
-          <Suspense fallback={<div className="h-9 w-full max-w-[436px] rounded-xl border bg-background shadow-soft" />}>
+          <Suspense fallback={<div className="h-9 w-full max-w-[436px] rounded-full border bg-card shadow-soft" />}>
             <GlobalSearch />
           </Suspense>
         </div>
