@@ -1,21 +1,16 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
-import { Search, CornerDownLeft, ArrowUp, ArrowDown } from 'lucide-react'
+import { Search, CornerDownLeft } from 'lucide-react'
 import { searchCommands, type CommandItem } from '@/lib/search/registry'
 import { cn } from '@/lib/utils'
 import { useBusinessAccess } from '@/hooks/use-business-access'
 import { useWebsiteEnabled } from '@/hooks/use-website-enabled'
 import { permissionForHref } from '@/lib/permissions'
 
-/**
- * Global command palette.
- *
- * Opens with ⌘K / Ctrl+K (or by clicking the floating header field) and can both
- * navigate and trigger in-page actions — see `src/lib/search/registry.ts`.
- */
+/** Search pages and actions directly from the dashboard header. */
 export function GlobalSearch() {
   const router = useRouter()
   const { setTheme, resolvedTheme } = useTheme()
@@ -24,15 +19,16 @@ export function GlobalSearch() {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [highlighted, setHighlighted] = useState(0)
+  const rootRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
+  const listId = useId()
 
   const results = useMemo(
     () =>
       searchCommands(query, 30)
         .filter((item) => {
           if ((item.id === 'invite-member' || item.id === 'team-members') && !isOwner) return false
-          // Listing manager turns off together with the website builder.
           if (!websiteEnabled && item.href?.startsWith('/admin/listings')) return false
           const permission = permissionForHref(item.href)
           if (!permission) return true
@@ -41,201 +37,173 @@ export function GlobalSearch() {
         .slice(0, 8),
     [query, can, isOwner, websiteEnabled]
   )
+  // Permissions can change while the search is open.
+  const activeIndex = Math.min(highlighted, Math.max(0, results.length - 1))
 
-  // Keep the highlight in range whenever the result set changes.
-  useEffect(() => {
+  const close = useCallback(() => {
+    setOpen(false)
+    setQuery('')
     setHighlighted(0)
-  }, [query])
+  }, [])
 
-  // ⌘K / Ctrl+K toggles; Esc closes.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
-        setOpen((prev) => !prev)
-        return
+        if (open) {
+          close()
+          inputRef.current?.blur()
+        } else {
+          setOpen(true)
+          inputRef.current?.focus()
+        }
+      } else if (event.key === 'Escape' && open) {
+        event.preventDefault()
+        close()
+        inputRef.current?.blur()
       }
-      if (event.key === 'Escape') setOpen(false)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [open, close])
 
-  useEffect(() => {
-    if (open) {
-      setQuery('')
-      setHighlighted(0)
-      // Focus after the dialog paints so the caret lands in the field.
-      const id = window.setTimeout(() => inputRef.current?.focus(), 10)
-      return () => window.clearTimeout(id)
-    }
-  }, [open])
-
-  // Lock background scroll while the palette is open.
   useEffect(() => {
     if (!open) return
-    const previous = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.body.style.overflow = previous
+    function onPointerDown(event: PointerEvent) {
+      if (!rootRef.current?.contains(event.target as Node)) close()
     }
-  }, [open])
+    function onFocusIn(event: FocusEvent) {
+      if (!rootRef.current?.contains(event.target as Node)) close()
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('focusin', onFocusIn)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('focusin', onFocusIn)
+    }
+  }, [open, close])
+
+  useEffect(() => {
+    if (!open) return
+    const node = listRef.current?.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`)
+    node?.scrollIntoView({ block: 'nearest' })
+  }, [activeIndex, open])
 
   const run = useCallback(
     (item: CommandItem) => {
-      setOpen(false)
-
-      // Theme toggle is a pure client action with no destination route.
+      close()
+      inputRef.current?.blur()
       if (item.id === 'toggle-theme') {
         setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')
         return
       }
-
       router.push(item.href)
     },
-    [router, setTheme, resolvedTheme]
+    [close, router, setTheme, resolvedTheme]
   )
 
   const onInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'ArrowDown') {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
-      setHighlighted((prev) => (results.length ? (prev + 1) % results.length : 0))
-    } else if (event.key === 'ArrowUp') {
+      if (!open) {
+        setOpen(true)
+        setHighlighted(0)
+      } else if (results.length) {
+        const direction = event.key === 'ArrowDown' ? 1 : -1
+        setHighlighted((activeIndex + direction + results.length) % results.length)
+      }
+    } else if (event.key === 'Enter' && open) {
       event.preventDefault()
-      setHighlighted((prev) => (results.length ? (prev - 1 + results.length) % results.length : 0))
-    } else if (event.key === 'Enter') {
-      event.preventDefault()
-      const item = results[highlighted]
+      const item = results[activeIndex]
       if (item) run(item)
+    } else if (event.key === 'Tab') {
+      close()
     }
   }
 
-  // Keep the active row scrolled into view during keyboard navigation.
-  useEffect(() => {
-    const node = listRef.current?.querySelector<HTMLElement>(`[data-index="${highlighted}"]`)
-    node?.scrollIntoView({ block: 'nearest' })
-  }, [highlighted])
-
-  const grouped = useMemo(() => {
-    const map = new Map<string, { item: CommandItem; index: number }[]>()
-    results.forEach((item, index) => {
-      const bucket = map.get(item.group) || []
-      bucket.push({ item, index })
-      map.set(item.group, bucket)
-    })
-    return Array.from(map.entries())
-  }, [results])
-
   return (
-    <>
-      {/* Floating search trigger */}
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="group flex items-center gap-2 h-9 w-full max-w-[436px] rounded-xl border bg-background px-3 text-sm text-muted-foreground shadow-soft transition-colors hover:bg-muted hover:border-input"
-        aria-label="Open global search"
+    <div ref={rootRef} className="relative w-full max-w-[436px]">
+      <div
+        onClick={() => {
+          setOpen(true)
+          inputRef.current?.focus()
+        }}
+        className={cn(
+          'flex h-9 w-full cursor-text items-center gap-2 rounded-full border border-input bg-card px-3 text-card-foreground shadow-soft transition-colors',
+          open && 'border-ring ring-1 ring-ring/30'
+        )}
       >
-        <Search className="w-4 h-4 shrink-0" />
-        <span className="flex-1 text-left truncate">Search, create, or jump to...</span>
-        <kbd className="hidden sm:inline-flex items-center gap-0.5 rounded border bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-          ⌘ + K
-        </kbd>
-      </button>
+        <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <input
+          ref={inputRef}
+          type="text"
+          role="combobox"
+          aria-label="Search pages and actions"
+          aria-autocomplete="list"
+          aria-expanded={open}
+          aria-controls={open ? listId : undefined}
+          aria-activedescendant={open && results.length ? `${listId}-${results[activeIndex].id}` : undefined}
+          autoComplete="off"
+          value={query}
+          onFocus={() => setOpen(true)}
+          onClick={() => setOpen(true)}
+          onChange={(event) => {
+            setQuery(event.target.value)
+            setHighlighted(0)
+            setOpen(true)
+          }}
+          onKeyDown={onInputKeyDown}
+          placeholder="Search, create, or jump to..."
+          className="h-full min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+        />
+      </div>
 
       {open && (
         <div
-          className="fixed inset-0 z-[100] flex items-start justify-center p-4 pt-[12vh] bg-black/50 backdrop-blur-sm"
-          onClick={() => setOpen(false)}
-          role="presentation"
+          ref={listRef}
+          className="absolute left-0 right-0 top-full z-50 mt-2 max-h-[min(60vh,420px)] overflow-y-auto rounded-2xl pb-1"
         >
-          <div
-            className="w-full max-w-xl popover-surface overflow-hidden animate-in fade-in zoom-in-95 duration-150"
-            onClick={(event) => event.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Global search"
-          >
-            <div className="flex items-center gap-3 border-b px-4">
-              <Search className="w-4 h-4 text-muted-foreground shrink-0" />
-              <input
-                ref={inputRef}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={onInputKeyDown}
-                placeholder="Search pages and actions..."
-                className="flex-1 h-14 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-              />
-              <kbd className="rounded border bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">ESC</kbd>
-            </div>
-
-            <div ref={listRef} className="max-h-[min(60vh,420px)] overflow-y-auto p-2">
-              {results.length === 0 ? (
-                <div className="px-4 py-10 text-center">
-                  <p className="text-sm font-medium">No results for “{query}”</p>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Try a page name like “listings”, or an action like “create new listing”.
-                  </p>
+          <div id={listId} role="listbox" aria-label="Search suggestions" className="space-y-1.5">
+            {results.map((item, index) => {
+              const Icon = item.icon
+              const active = index === activeIndex
+              return (
+                <div
+                  key={item.id}
+                  id={`${listId}-${item.id}`}
+                  data-index={index}
+                  role="option"
+                  aria-selected={active}
+                  onMouseEnter={() => setHighlighted(index)}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => run(item)}
+                  className={cn(
+                    'flex min-h-[52px] w-full cursor-pointer items-center gap-3 rounded-full border px-3 py-2 text-left shadow-soft transition-colors',
+                    active ? 'border-primary/40 bg-accent text-accent-foreground' : 'bg-popover text-popover-foreground hover:bg-accent'
+                  )}
+                >
+                  <span className={cn(
+                    'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
+                    item.kind === 'action' ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'
+                  )}>
+                    <Icon aria-hidden="true" className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{item.label}</span>
+                    {item.description && <span className="block truncate text-xs text-muted-foreground">{item.description}</span>}
+                  </span>
+                  {active && <CornerDownLeft aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
                 </div>
-              ) : (
-                grouped.map(([group, entries]) => (
-                  <div key={group} className="mb-2 last:mb-0">
-                    <p className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      {group}
-                    </p>
-                    {entries.map(({ item, index }) => {
-                      const Icon = item.icon
-                      const active = index === highlighted
-                      return (
-                        <button
-                          key={item.id}
-                          data-index={index}
-                          onMouseEnter={() => setHighlighted(index)}
-                          onClick={() => run(item)}
-                          className={cn(
-                            'w-full flex items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors',
-                            active ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60'
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              'w-8 h-8 rounded-md flex items-center justify-center shrink-0 border',
-                              item.kind === 'action'
-                                ? 'bg-primary/10 text-primary border-primary/20'
-                                : 'bg-muted text-muted-foreground'
-                            )}
-                          >
-                            <Icon className="w-4 h-4" />
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-sm font-medium truncate">{item.label}</span>
-                            {item.description && (
-                              <span className="block text-xs text-muted-foreground truncate">{item.description}</span>
-                            )}
-                          </span>
-                          {active && <CornerDownLeft className="w-3.5 h-3.5 text-muted-foreground shrink-0" />}
-                        </button>
-                      )
-                    })}
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="flex items-center gap-4 border-t px-4 py-2 text-[10px] text-muted-foreground">
-              <span className="flex items-center gap-1">
-                <ArrowUp className="w-3 h-3" />
-                <ArrowDown className="w-3 h-3" />
-                Navigate
-              </span>
-              <span className="flex items-center gap-1">
-                <CornerDownLeft className="w-3 h-3" />
-                Select
-              </span>
-              <span className="ml-auto">Esc to close</span>
-            </div>
+              )
+            })}
           </div>
+          {results.length === 0 && (
+            <div role="status" className="rounded-2xl border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-soft">
+              No results for “{query}”. Try another page or action.
+            </div>
+          )}
         </div>
       )}
-    </>
+    </div>
   )
 }
