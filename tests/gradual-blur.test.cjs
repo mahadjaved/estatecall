@@ -377,3 +377,23 @@ test('the tint wash only exists when a tint colour is given', () => {
   const wash = tinted.children[2]
   assert.match(wash.style.opacity, /--gradual-blur-reveal/)
 })
+
+test('with no tint the stack is pure blur — no colour is painted or boosted', () => {
+  // The page edge used to carry a translucent tint and, before that, a
+  // saturation boost. Both are colour the blur invented rather than blurred;
+  // in light mode they read as a haze over the page. Keeping saturation at its
+  // neutral default means no saturate() is emitted at all.
+  const plain = mount({ position: 'top', target: 'page', layers: 3, strength: 1.5, saturation: 1 })
+  for (const layer of Array.from(plain.children)) {
+    const filter = layer.style.backdropFilter || layer.style.getPropertyValue('backdrop-filter')
+    assert.ok(filter.includes('blur('), 'each layer should blur')
+    assert.ok(!filter.includes('saturate('), `neutral saturation must emit no saturate(), got ${filter}`)
+  }
+
+  const transparent = mount({ position: 'top', target: 'page', layers: 3, tint: 'transparent' })
+  assert.equal(transparent.children.length, 3, 'tint="transparent" must not add a wash layer')
+
+  // A real tint still works, for callers that want one.
+  const tinted = mount({ position: 'top', target: 'page', layers: 3, tint: 'rgba(0,0,0,0.2)' })
+  assert.equal(tinted.children.length, 4, 'an actual tint should add the wash layer')
+})

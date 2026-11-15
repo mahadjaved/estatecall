@@ -329,8 +329,10 @@ test('header drives the progressive top blur from scroll instead of a threshold 
   assert.match(header, /<GradualBlur/)
   assert.match(header, /scrollReveal/)
   assert.match(header, /position="top"/)
-  // Tint and reach come from the theme tokens, so all four palettes track.
-  assert.match(header, /tint="var\(--scroll-blur-tint\)"/)
+  // No tint: a wash over the blurred band is visible as a colour haze in
+  // light mode, so the ramp is pure blur. Only its reach is themed.
+  assert.doesNotMatch(header, /--scroll-blur-tint/)
+  assert.match(header, /tint="transparent"/)
   assert.match(header, /height="var\(--scroll-blur-reach\)"/)
   // A multi-layer ramp, not a single blur band.
   const layers = header.match(/layers=\{(\d+)\}/)

@@ -304,3 +304,40 @@
     pointer work at all.
   - Verified: node --test tests/*.test.cjs (58/58 pass), tsc --noEmit clean, eslint 0 errors, next build
     succeeds.
+
+[2026-11-15 18:40:00] Put the glass back to full transparency and take the colour out of the edge blur:
+  - The two revisions above both tried to fix search-bar contrast by making the field denser (0.90, then
+    0.72/0.75). The user rejected both: the fix has to be the colour of the text, not the opacity of the
+    glass. --glass-input-surface is now back to the original 0.525 in all four palettes (light
+    rgba(240,240,243,.525), dark rgba(34,34,34,.525), monochrome equivalents), with hover/active back in
+    the same family (0.64 / 0.58). 47.5% of the backdrop shows through every theme.
+  - Contrast is now bought entirely with ink: light --glass-input-ink 24% -> 11% (near-black) and
+    placeholder -> 12%; dark 88% -> 100% (pure white) and placeholder -> 100%. Measured over the worst
+    backdrop each theme faces: light clears 4.77:1 (ink) / 4.64:1 (placeholder) over the near-black chart
+    and 16.1:1 over a white card; dark is 18.0:1 over the page, 17.4:1 over a raised card and 6.0:1 over
+    a photo as the backdrop blur actually delivers it. For reference the original 0.525 tint with
+    --muted-foreground measured 1.3:1 (light) and 1.7:1 (dark) in the same spots.
+  - The one honest limit, kept visible in the tests rather than hidden: 0.525 dark glass over a full-bleed
+    paper-white photo composes to #818078, where pure white is 3.94:1 — under AA for 14px text. No ink can
+    clear 4.5:1 there without either densifying the glass (rejected) or darkening dark-mode text
+    (rejected). It still clears the 3:1 UI floor and is 1.5x the old grey, and the 20px backdrop blur
+    pulls real photos toward the mid-tone that measures 6:1.
+  - Removed the colour from the progressive blur. --scroll-blur-tint is deleted from all four palettes and
+    the header now passes tint="transparent" explicitly; GradualBlur only renders its wash for a real
+    tint, so there is no overlay left to be visible over a light page.
+  - Root cause of "the blur is not the same as before": the geometry had drifted while the earlier
+    revisions were tuned — strength 1.5 -> 1.6, layers 3 -> 5, curve linear -> ease-out, reach 6rem, and
+    saturation 1.12 (the original shipped 2.5, which amplified whatever colour sat under the edge — a
+    second source of the light-mode haze). Restored to the original 1.5 strength over 3 linear layers,
+    linear curve, 5.5rem reach, and saturation back to its neutral default of 1, which emits no
+    saturate() at all. Effective blur is 18.0px at rest easing to 5.4px under the pointer via the
+    original hoverIntensity 0.3 (was 0.45).
+  - The scroll ramp, the reduced-motion bypass and the hover response are unchanged: the blur still grows
+    out of the page over 56px / 380ms with no threshold.
+  - tests: glass-contrast now pins the field alpha to exactly 0.525 in every theme (a denser surface for a
+    passing number is the exact regression that shipped twice), pins the original blur geometry, and
+    asserts the tint token cannot come back. dock-mode's tint assertion is inverted to require the opt-out.
+    gradual-blur gained a case proving a tintless stack emits no saturate() and no wash. 60 tests total.
+  - Verified: node --test tests/*.test.cjs (60/60 pass), tsc --noEmit clean, eslint 0 errors (28
+    pre-existing warnings unchanged), next build succeeds; compiled CSS confirms #f0f0f386 (=0.525) and no
+    scroll-blur-tint in the shipped bundle.

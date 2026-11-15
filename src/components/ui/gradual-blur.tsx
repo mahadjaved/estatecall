@@ -107,6 +107,14 @@ export interface GradualBlurProps {
   curve?: Curve
   exponential?: boolean
   opacity?: number
+  /**
+   * Colour boost applied to the backdrop inside the blurred band.
+   *
+   * Above 1 amplifies whatever colour is behind the edge, which is what made
+   * the light-mode page edge read as a tinted haze rather than as blur; below 1
+   * drains colour. The default is exactly 1, i.e. no saturate() is emitted at
+   * all, so the effect is pure blur and cannot introduce colour of its own.
+   */
   saturation?: number
   tint?: string
   autoHide?: boolean

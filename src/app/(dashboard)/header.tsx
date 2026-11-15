@@ -146,20 +146,25 @@ export default function DashboardHeader() {
     <header className="pointer-events-none absolute inset-x-0 top-0 z-10">
       {/* Progressive top blur. The reveal is driven by scroll position, so the
           blur grows out of the page over the first few dozen pixels and
-          recedes the same way — no visible threshold, no pop. The old
-          gradient fade underneath it is gone; these blurred layers paint
-          their own theme-aware tint (see --scroll-blur-* in globals.css). */}
+          recedes the same way — no visible threshold, no pop.
+          No tint wash: any coloured wash over the blurred band is visible as a
+          haze in light mode (the top bar looked dirty-tinted rather than
+          blurred). The blur is the effect; nothing is painted on top of it. */}
       <GradualBlur
         position="top"
         target="page"
         height="var(--scroll-blur-reach)"
         width="100%"
-        strength={1.6}
-        layers={5}
-        curve="ease-out"
+        // The original blur geometry from before this round of changes: 1.5
+        // strength over 3 linear layers. Later revisions quietly thickened it
+        // to 1.6 / 5 / ease-out, which is why the edge stopped looking like the
+        // blur it used to be. Nothing here paints colour: saturation is left at
+        // its neutral default and the tint is explicitly transparent.
+        strength={1.5}
+        layers={3}
+        curve="linear"
         exponential
-        tint="var(--scroll-blur-tint)"
-        saturation={1.12}
+        tint="transparent"
         scrollReveal
         // The dashboard scrolls an inner <main>, not the window, so the
         // reveal has to watch that element. `target="page"` alone would read
@@ -167,10 +172,11 @@ export default function DashboardHeader() {
         container={MAIN_SCROLLER}
         revealDistance={56}
         revealDuration={380}
-        // Moving the pointer into the blurred edge eases it off (blur and tint
-        // together) so whatever is under the pointer sharpens up; leaving
-        // restores it. Kept gentle — a big drop reads as the blur flickering.
-        hoverIntensity={0.45}
+        // Moving the pointer into the blurred edge eases it off so whatever is
+        // under the pointer sharpens up; leaving restores it. 0.3 is the
+        // original value — it is a gentle dip, so the edge never appears to
+        // flicker or vanish as the pointer crosses it.
+        hoverIntensity={0.3}
         zIndex={10}
       />
 

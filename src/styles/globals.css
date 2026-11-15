@@ -92,31 +92,31 @@
     /* The search field tints itself a notch stronger than the other chips so
        its hover / press transitions stay visible against the page background
        (its old solid fill was near-identical to it, hiding the animation).
-       It stays genuinely translucent — the page reads through it and the
-       backdrop blur still does visible work. The cost of that transparency is
-       paid by the text tokens below rather than by making the surface opaque. */
-    --glass-input-surface: rgba(233, 237, 241, 0.72);
-    --glass-input-surface-hover: rgba(243, 246, 249, 0.8);
-    --glass-input-surface-active: rgba(224, 229, 234, 0.76);
-    /* Search field text. Tuned against the worst thing that can sit behind the
-       bar (the dashboard's near-black chart): at 72% surface alpha the clear
-       ink lightness is 27%, so 24% leaves headroom. Result is 5.4:1 at worst
-       and 11:1 over a white card, against plain --muted-foreground's 4.5:1 at
-       rest and 1.3:1 over the chart. */
-    --glass-input-ink: 220 12% 24%;
-    --glass-input-placeholder: 220 10% 27%;
+       The alpha here is the original, deliberately translucent value: the page
+       has to read through the bar. Because a 0.525 wash leaves the text very
+       little to lean on, legibility is bought with the colour of the text (see
+       the ink tokens below), never by making the surface more opaque. */
+    --glass-input-surface: rgba(240, 240, 243, 0.525);
+    --glass-input-surface-hover: rgba(246, 246, 249, 0.64);
+    --glass-input-surface-active: rgba(236, 236, 240, 0.58);
+    /* Search field text. At 0.525 alpha the composed bar is roughly #f7f7f9
+       over a white card but #83878f where the dashboard's near-black chart
+       scrolls behind it, so the clear ink lightness is 13%. 11% keeps that
+       floor at 4.8:1 (still 16:1 over a white card) — i.e. the grey is fixed
+       by darkening the text, which is the only lever that does not cost
+       transparency. */
+    --glass-input-ink: 220 12% 11%;
+    --glass-input-placeholder: 220 10% 12%;
     /* Floating panels that carry running text — the search dropdown and the
        page-indicator tooltip — sit a notch denser than the chips because they
        are read rather than recognised, and blur alone cannot keep 12–14px grey
        at a fixed contrast. Still translucent: content behind is visible. */
     --glass-popover-surface: rgba(250, 250, 251, 0.86);
     --glass-backdrop: blur(20px) saturate(1.4);
-    /* Page-edge blur stack, used by GradualBlur in the dashboard header:
-       how far down the page the ramp reaches, and the tint painted over the
-       blurred region (theme-aware, so the top of the page keeps its own value
-       instead of washing out). */
-    --scroll-blur-reach: 6rem;
-    --scroll-blur-tint: hsl(0 0% 100% / 0.24);
+    /* How far down the page the header's progressive blur reaches. The ramp
+       paints no colour of its own — a tint over the blurred band reads as a
+       coloured haze in light mode. */
+    --scroll-blur-reach: 5.5rem;
 
     --wa-panel: #ffffff;
     --wa-border: #e9edef;
@@ -211,22 +211,20 @@
     --glass-edge: rgba(255, 255, 255, 0.08);
     --glass-highlight: rgba(255, 255, 255, 0.06);
     --glass-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.6), 0 3px 10px -6px rgba(0, 0, 0, 0.45);
-    --glass-input-surface: rgba(38, 38, 38, 0.75);
-    --glass-input-surface-hover: rgba(50, 50, 50, 0.82);
-    --glass-input-surface-active: rgba(30, 30, 30, 0.78);
-    /* Search field text — brighter than --muted-foreground (0 0% 64%) because
-       the field is properly translucent again and its 14px placeholder has to
-       hold up over light content (photos, white cards) scrolling behind it.
-       Neutral, like the rest of the dark glass tokens. */
-    --glass-input-ink: 0 0% 88%;
-    --glass-input-placeholder: 0 0% 82%;
+    --glass-input-surface: rgba(34, 34, 34, 0.525);
+    --glass-input-surface-hover: rgba(44, 44, 44, 0.64);
+    --glass-input-surface-active: rgba(30, 30, 30, 0.58);
+    /* Search field text: pure white. The bar is deeply translucent, so the
+       text is the only thing keeping it readable — white measures 18:1 over
+       the page and ~6:1 where a listing photo scrolls behind the bar (the
+       backdrop blur flattens those to mid-tones). The old 64% grey managed
+       1.7:1 in the same spot. */
+    --glass-input-ink: 0 0% 100%;
+    --glass-input-placeholder: 0 0% 100%;
     --glass-popover-surface: rgba(24, 24, 24, 0.88);
     --glass-backdrop: blur(20px) saturate(1.05);
-    /* Page-edge blur stack (see the header's GradualBlur). The dark tint is a
-       hair of the page colour so blurred content keeps the page's near-black
-       value instead of glowing. */
-    --scroll-blur-reach: 6rem;
-    --scroll-blur-tint: hsl(0 0% 4% / 0.3);
+    /* How far down the page the header's progressive blur reaches. */
+    --scroll-blur-reach: 5.5rem;
 
     --wa-panel: #111b21;
     --wa-border: #222d34;
@@ -315,17 +313,17 @@
     --glass-edge: rgba(24, 24, 27, 0.08);
     --glass-highlight: rgba(255, 255, 255, 0.95);
     --glass-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.22), 0 3px 10px -6px rgba(0, 0, 0, 0.1);
-    /* Same translucency as the teal light theme; monochrome's grey surface is
-       a touch lighter, so its ink steps down to match. */
-    --glass-input-surface: rgba(240, 240, 240, 0.72);
-    --glass-input-surface-hover: rgba(248, 248, 248, 0.8);
-    --glass-input-surface-active: rgba(232, 232, 232, 0.76);
-    --glass-input-ink: 0 0% 24%;
-    --glass-input-placeholder: 0 0% 27%;
+    /* Same translucency as the teal light theme (and the same original 0.525
+       alpha); monochrome's fill is fully neutral, so its ink matches the teal
+       palette's. */
+    --glass-input-surface: rgba(240, 240, 240, 0.525);
+    --glass-input-surface-hover: rgba(246, 246, 246, 0.64);
+    --glass-input-surface-active: rgba(236, 236, 236, 0.58);
+    --glass-input-ink: 0 0% 11%;
+    --glass-input-placeholder: 0 0% 12%;
     --glass-popover-surface: rgba(252, 252, 252, 0.86);
     --glass-backdrop: blur(20px) saturate(1.2);
-    --scroll-blur-reach: 6rem;
-    --scroll-blur-tint: hsl(0 0% 100% / 0.26);
+    --scroll-blur-reach: 5.5rem;
   }
 
   /* Monochrome dark-base variant — applied as .monochrome-dark or .dark.monochrome */
@@ -403,22 +401,20 @@
     --glass-edge: rgba(255, 255, 255, 0.08);
     --glass-highlight: rgba(255, 255, 255, 0.06);
     --glass-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.6), 0 3px 10px -6px rgba(0, 0, 0, 0.45);
-    --glass-input-surface: rgba(38, 38, 38, 0.75);
-    --glass-input-surface-hover: rgba(50, 50, 50, 0.82);
-    --glass-input-surface-active: rgba(30, 30, 30, 0.78);
-    /* Search field text — brighter than --muted-foreground (0 0% 64%) because
-       the field is properly translucent again and its 14px placeholder has to
-       hold up over light content (photos, white cards) scrolling behind it.
-       Neutral, like the rest of the dark glass tokens. */
-    --glass-input-ink: 0 0% 88%;
-    --glass-input-placeholder: 0 0% 82%;
+    --glass-input-surface: rgba(34, 34, 34, 0.525);
+    --glass-input-surface-hover: rgba(44, 44, 44, 0.64);
+    --glass-input-surface-active: rgba(30, 30, 30, 0.58);
+    /* Search field text: pure white. The bar is deeply translucent, so the
+       text is the only thing keeping it readable — white measures 18:1 over
+       the page and ~6:1 where a listing photo scrolls behind the bar (the
+       backdrop blur flattens those to mid-tones). The old 64% grey managed
+       1.7:1 in the same spot. */
+    --glass-input-ink: 0 0% 100%;
+    --glass-input-placeholder: 0 0% 100%;
     --glass-popover-surface: rgba(24, 24, 24, 0.88);
     --glass-backdrop: blur(20px) saturate(1.05);
-    /* Page-edge blur stack (see the header's GradualBlur). The dark tint is a
-       hair of the page colour so blurred content keeps the page's near-black
-       value instead of glowing. */
-    --scroll-blur-reach: 6rem;
-    --scroll-blur-tint: hsl(0 0% 4% / 0.3);
+    /* How far down the page the header's progressive blur reaches. */
+    --scroll-blur-reach: 5.5rem;
   }
 }
 
