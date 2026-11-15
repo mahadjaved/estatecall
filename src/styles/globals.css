@@ -82,6 +82,23 @@
     /* Scroll fade base color — theme-aware via CSS variable */
     --scroll-fade: var(--primary);
 
+    /* Floating header glass — mirrors the dock panel treatment (see
+       src/components/dock/Dock.css THEMES): a translucent tinted surface
+       over a backdrop blur, hairline edge, inner top highlight, and a soft
+       drop shadow. Applied to the floating header chips via .glass-pill. */
+    --glass-surface: rgba(240, 240, 243, 0.8);
+    --glass-surface-hover: rgba(246, 246, 249, 0.88);
+    --glass-surface-active: rgba(236, 236, 240, 0.85);
+    --glass-edge: rgba(24, 24, 27, 0.07);
+    --glass-highlight: rgba(255, 255, 255, 0.95);
+    --glass-shadow: 0 10px 30px -12px rgba(24, 24, 27, 0.25), 0 3px 10px -6px rgba(24, 24, 27, 0.12);
+    /* The search field tints itself a notch stronger than the other chips so
+       its hover / press transitions stay visible against the page background
+       (its old solid fill was near-identical to it, hiding the animation). */
+    --glass-input-surface: rgba(233, 237, 241, 0.85);
+    --glass-input-surface-hover: rgba(243, 246, 249, 0.92);
+    --glass-input-surface-active: rgba(224, 229, 234, 0.9);
+
     --wa-panel: #ffffff;
     --wa-border: #e9edef;
     --wa-text: #111b21;
@@ -168,6 +185,19 @@
 
     --scroll-fade: 0 0% 0%;
 
+    /* Dark glass — matches the dock panel tokens (rgba(38, 35, 46, 0.66)
+       panel, white hairline edge) so header chips and the dock read as the
+       same material when dock mode is on. */
+    --glass-surface: rgba(38, 35, 46, 0.66);
+    --glass-surface-hover: rgba(48, 45, 57, 0.74);
+    --glass-surface-active: rgba(30, 28, 36, 0.72);
+    --glass-edge: rgba(255, 255, 255, 0.08);
+    --glass-highlight: rgba(255, 255, 255, 0.07);
+    --glass-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.55), 0 3px 10px -6px rgba(0, 0, 0, 0.4);
+    --glass-input-surface: rgba(46, 43, 55, 0.78);
+    --glass-input-surface-hover: rgba(58, 55, 68, 0.86);
+    --glass-input-surface-active: rgba(36, 34, 44, 0.84);
+
     --wa-panel: #111b21;
     --wa-border: #222d34;
     --wa-text: #e9edef;
@@ -249,6 +279,17 @@
     --chart-5: 0 0% 85%;
 
     --scroll-fade: 0 0% 82%;
+
+    /* Monochrome glass — the light glass with the brand tint removed. */
+    --glass-surface: rgba(248, 248, 248, 0.8);
+    --glass-surface-hover: rgba(252, 252, 252, 0.88);
+    --glass-surface-active: rgba(240, 240, 240, 0.85);
+    --glass-edge: rgba(24, 24, 27, 0.08);
+    --glass-highlight: rgba(255, 255, 255, 0.95);
+    --glass-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.22), 0 3px 10px -6px rgba(0, 0, 0, 0.1);
+    --glass-input-surface: rgba(240, 240, 240, 0.85);
+    --glass-input-surface-hover: rgba(248, 248, 248, 0.92);
+    --glass-input-surface-active: rgba(232, 232, 232, 0.9);
   }
 
   /* Monochrome dark-base variant — applied as .monochrome-dark or .dark.monochrome */
@@ -320,6 +361,17 @@
     --chart-5: 0 0% 20%;
 
     --scroll-fade: 0 0% 0%;
+
+    /* Monochrome dark glass — the dark glass with the violet tint removed. */
+    --glass-surface: rgba(40, 40, 40, 0.66);
+    --glass-surface-hover: rgba(50, 50, 50, 0.74);
+    --glass-surface-active: rgba(31, 31, 31, 0.72);
+    --glass-edge: rgba(255, 255, 255, 0.08);
+    --glass-highlight: rgba(255, 255, 255, 0.07);
+    --glass-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.55), 0 3px 10px -6px rgba(0, 0, 0, 0.4);
+    --glass-input-surface: rgba(48, 48, 48, 0.78);
+    --glass-input-surface-hover: rgba(58, 58, 58, 0.86);
+    --glass-input-surface-active: rgba(37, 37, 37, 0.84);
   }
 }
 
@@ -411,6 +463,62 @@
 @layer utilities {
   .text-balance {
     text-wrap: balance;
+  }
+
+  /* Floating glass pill — the shared treatment for the floating header
+     controls (page indicator, search field, back-to-site, notification bell,
+     theme toggle). Mirrors the dock panel: translucent tinted surface over a
+     backdrop blur, hairline border, inner top highlight, soft drop shadow.
+     The doubled class bumps specificity to 0-2-0 so the translucent surface
+     and the pill radius win over the opaque `bg-*` / `shadow-*` / `rounded-*`
+     utilities that shadcn primitives put on these elements (notably
+     `rounded-md` on Button and `rounded-xl` on Card, which sort after
+     `rounded-full` in the compiled stylesheet), while hover / active states
+     below stay glassy instead of snapping to the opaque accent backgrounds
+     those primitives also ship. */
+  .glass-pill.glass-pill {
+    border-radius: 9999px;
+    background-color: var(--glass-surface);
+    border-color: var(--glass-edge);
+    -webkit-backdrop-filter: blur(20px) saturate(1.6);
+    backdrop-filter: blur(20px) saturate(1.6);
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      var(--glass-shadow);
+  }
+
+  .glass-pill.glass-pill:hover {
+    background-color: var(--glass-surface-hover);
+  }
+
+  .glass-pill.glass-pill:active {
+    background-color: var(--glass-surface-active);
+  }
+
+  /* Focus ring replacement: the glass box-shadow would suppress the shadcn
+     ring utilities, so focus gets a matching halo as part of the same
+     shadow stack. */
+  .glass-pill.glass-pill:focus-visible {
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      var(--glass-shadow),
+      0 0 0 2px hsl(var(--ring) / 0.55);
+  }
+
+  /* Search field variant — one notch stronger tint than the other chips so
+     the hover / press color transitions are visible against the page
+     background. Declared after .glass-pill so it wins the equal-specificity
+     ties. */
+  .glass-input.glass-input {
+    background-color: var(--glass-input-surface);
+  }
+
+  .glass-input.glass-input:hover {
+    background-color: var(--glass-input-surface-hover);
+  }
+
+  .glass-input.glass-input:active {
+    background-color: var(--glass-input-surface-active);
   }
 
   .gradient-mesh {
