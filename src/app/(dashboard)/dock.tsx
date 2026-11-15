@@ -65,21 +65,13 @@ function DashboardDockInner({ user }: DashboardDockProps) {
     .slice(0, 2)
     .toUpperCase()
 
-  const { dockAccent, dockAccentInk, dockAccentMuted, dockBadge, monoDarkVars } = useMemo(() => {
+  const { dockAccent, dockAccentInk, dockAccentMuted, dockBadge } = useMemo(() => {
     if (isMono) {
       return {
-        dockAccent: isDark ? '#e4e4e7' : '#18181b',
-        dockAccentInk: isDark ? '#18181b' : '#ffffff',
-        dockAccentMuted: isDark ? 'rgba(24, 24, 27, 0.65)' : 'rgba(255, 255, 255, 0.72)',
-        dockBadge: isDark ? '#3f3f46' : '#18181b',
-        monoDarkVars: isDark
-          ? ({
-              '--dock-panel': 'rgba(24, 24, 27, 0.78)',
-              '--dock-tile': 'linear-gradient(180deg, #27272a 0%, #18181b 100%)',
-              '--dock-label': '#18181b',
-              '--dock-menu': 'rgba(24, 24, 27, 0.88)',
-            } as Record<string, string>)
-          : undefined,
+        dockAccent: isDark ? '#e5e5e5' : '#171717',
+        dockAccentInk: isDark ? '#171717' : '#ffffff',
+        dockAccentMuted: isDark ? 'rgba(23, 23, 23, 0.65)' : 'rgba(255, 255, 255, 0.72)',
+        dockBadge: isDark ? '#404040' : '#171717',
       }
     }
 
@@ -89,9 +81,8 @@ function DashboardDockInner({ user }: DashboardDockProps) {
     return {
       dockAccent: `hsl(${modeTokens.primary})`,
       dockAccentInk: `hsl(${modeTokens.foreground})`,
-      dockAccentMuted: lightInk ? 'rgba(24, 24, 27, 0.68)' : 'rgba(255, 255, 255, 0.72)',
+      dockAccentMuted: lightInk ? 'rgba(23, 23, 23, 0.68)' : 'rgba(255, 255, 255, 0.72)',
       dockBadge: '#ff453a',
-      monoDarkVars: undefined,
     }
   }, [hex, isDark, isMono])
 
@@ -202,7 +193,6 @@ function DashboardDockInner({ user }: DashboardDockProps) {
           zIndex: 30,
           '--dock-accent-ink': dockAccentInk,
           '--dock-accent-muted': dockAccentMuted,
-          ...monoDarkVars,
         } as React.CSSProperties
       }
     />

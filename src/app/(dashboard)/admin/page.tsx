@@ -37,11 +37,10 @@ import Link from 'next/link'
 import { cn, formatPrice } from '@/lib/utils'
 import { useBusinessCurrency } from '@/hooks/use-business-currency'
 import { getAccessibleBusiness } from '@/lib/business/access'
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SelectMenu } from '@/components/ui/select-menu'
 import { TodaysBrief } from './todays-brief'
@@ -149,18 +148,10 @@ function StatDelta({
   )
 }
 
-const sourceIcons: Record<string, any> = {
-  website: Globe,
-  referral: Share2,
-  social: MousePointer,
-  google: Search,
-  direct: Link2,
-  email: Mail,
-  unknown: Users,
-}
-
 function getSourceIcon(name: string) {
   const key = name.toLowerCase()
+  if (key.includes('ai') || key.includes('bot') || key.includes('chat')) return Bot
+  if (key.includes('whatsapp') || key.includes('wa')) return MessageCircle
   if (key.includes('web')) return Globe
   if (key.includes('refer')) return Share2
   if (key.includes('social') || key.includes('instagram') || key.includes('facebook')) return MousePointer
@@ -168,6 +159,28 @@ function getSourceIcon(name: string) {
   if (key.includes('direct')) return Link2
   if (key.includes('email')) return Mail
   return Users
+}
+
+const KNOWN_SOURCE_LABELS: Record<string, string> = {
+  ai_chat: 'AI Chat',
+  aichat: 'AI Chat',
+  whatsapp: 'WhatsApp',
+  website: 'Website',
+  social: 'Social',
+  referral: 'Referral',
+  google: 'Google',
+  direct: 'Direct',
+  email: 'Email',
+  unknown: 'Unknown',
+}
+
+function formatSourceLabel(name: string): string {
+  const normalized = name.trim().toLowerCase()
+  if (KNOWN_SOURCE_LABELS[normalized]) return KNOWN_SOURCE_LABELS[normalized]
+  if (!name.includes('_') && !name.includes('-')) return name
+  return name
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase())
 }
 
 export default function DashboardPage() {
@@ -373,13 +386,13 @@ export default function DashboardPage() {
     return format(new Date(date), 'MMM d')
   }
 
-  const trafficColors = [
-    'hsl(var(--chart-1))',
-    'hsl(var(--chart-2))',
-    'hsl(var(--chart-3))',
-    'hsl(var(--chart-4))',
-    'hsl(var(--chart-5))',
-    'hsl(var(--muted-foreground))',
+  const trafficColorVars = [
+    '--chart-1',
+    '--chart-2',
+    '--chart-3',
+    '--chart-4',
+    '--chart-5',
+    '--muted-foreground',
   ]
 
   return (
@@ -417,115 +430,142 @@ export default function DashboardPage() {
         })}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-7 gap-6">
-        {/* Appointments — Area Chart Gradient */}
-        <Card className="lg:col-span-4 overflow-hidden flex flex-col">
-          <CardHeader className="border-b bg-muted/20 py-4">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4 text-primary" />
-                  <CardTitle className="text-base">Appointments</CardTitle>
-                </div>
-                <SelectMenu
-                  size="sm"
-                  className="w-[130px]"
-                  aria-label="Appointments range"
-                  value={chartRange}
-                  options={RANGE_OPTIONS}
-                  onChange={(value) => setChartRange(value as ChartRange)}
-                />
+      <div className="grid grid-cols-1 lg:grid-cols-7 gap-6 items-stretch">
+        {/* Appointments — Frameless wide & tall hero graph widget */}
+        <section className="lg:col-span-4 flex flex-col gap-3.5 min-w-0">
+          <div className="flex items-start justify-between gap-3 px-0.5">
+            <div>
+              <div className="flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-primary" />
+                <h2 className="text-base font-semibold leading-none tracking-tight">Appointments</h2>
               </div>
-            <CardDescription>
-              {chartRange === 'month'
-                ? 'Appointments scheduled per day this month'
-                : 'Appointments scheduled over the next 7 days'}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="p-4 pt-5 flex-1">
-            {loading ? <Skeleton className="w-full h-[300px]" /> : (
-              <CrmPeakChart
-                points={weekData.map(day => ({ label: day.fullDate, value: day.appointments }))}
-                value={weekData.reduce((sum, day) => sum + day.appointments, 0)}
-                valueLabel="appointments"
-                title="Appointments"
-                caption={chartRange === 'month' ? 'Scheduled this month' : 'Scheduled in the next 7 days'}
-                updatedText="Scheduled per day"
-              />
-            )}
-          </CardContent>
-        </Card>
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                {chartRange === 'month'
+                  ? 'Appointments scheduled per day this month'
+                  : 'Appointments scheduled over the next 7 days'}
+              </p>
+            </div>
+            <SelectMenu
+              size="sm"
+              className="w-[136px] shrink-0"
+              aria-label="Appointments range"
+              value={chartRange}
+              options={RANGE_OPTIONS}
+              onChange={(value) => setChartRange(value as ChartRange)}
+            />
+          </div>
 
-        {/* Traffic Sources — More Intuitive Widget */}
-        <Card className="lg:col-span-3 flex flex-col">
-          <CardHeader className="border-b bg-muted/20 py-4">
-            <div className="flex items-center justify-between">
+          {loading ? (
+            <Skeleton className="w-full flex-1 min-h-[370px] rounded-[20px]" />
+          ) : (
+            <CrmPeakChart
+              className="flex-1"
+              height={370}
+              fillHeight
+              points={weekData.map(day => ({ label: day.fullDate, value: day.appointments }))}
+              value={weekData.reduce((sum, day) => sum + day.appointments, 0)}
+              valueLabel="appointments"
+              title="Appointments"
+              caption={chartRange === 'month' ? 'Scheduled this month' : 'Scheduled in the next 7 days'}
+              updatedText="Scheduled per day"
+            />
+          )}
+        </section>
+
+        {/* Traffic Sources — Frameless graph widget + polished source breakdown */}
+        <section className="lg:col-span-3 flex flex-col gap-3.5 min-w-0">
+          <div className="flex items-start justify-between gap-3 px-0.5">
+            <div>
               <div className="flex items-center gap-2">
                 <Globe className="w-4 h-4 text-primary" />
-                <CardTitle className="text-base">Traffic Sources</CardTitle>
+                <h2 className="text-base font-semibold leading-none tracking-tight">Traffic Sources</h2>
               </div>
-              <Badge variant="secondary" className="gap-1">
-                <Clock className="w-3 h-3" /> Live
-              </Badge>
+              <p className="mt-1.5 text-xs text-muted-foreground">Where your leads are coming from</p>
             </div>
-            <CardDescription>Where your leads are coming from</CardDescription>
-          </CardHeader>
-          <CardContent className="p-4 pt-5 flex-1 flex flex-col">
-            {loading ? (
-              <Skeleton className="h-[260px] w-full" />
-            ) : sourceData.length === 0 ? (
-              <div className="flex flex-col items-center justify-center text-center py-12">
-                <Users className="w-12 h-12 text-muted/30 mb-4" />
-                <p className="text-sm text-muted-foreground">No traffic data recorded</p>
-              </div>
-            ) : (
-              <div className="flex flex-1 flex-col gap-4">
-                <CrmPeakChart
-                  points={sourceData.map(source => ({ label: source.name, value: source.count }))}
-                  value={sourceData.reduce((sum, source) => sum + source.count, 0)}
-                  valueLabel="leads"
-                  title="Leads by source"
-                  caption="Top sources shown below"
-                  updatedText="Source comparison"
-                />
+            <Badge variant="secondary" className="gap-1 shrink-0">
+              <Clock className="w-3 h-3" /> Live
+            </Badge>
+          </div>
 
-                <div className="space-y-1">
+          {loading ? (
+            <Skeleton className="w-full flex-1 min-h-[370px] rounded-[20px]" />
+          ) : sourceData.length === 0 ? (
+            <div className="flex flex-1 flex-col items-center justify-center rounded-[20px] border border-dashed bg-card/50 py-14 text-center">
+              <Users className="w-10 h-10 text-muted-foreground/30 mb-3" />
+              <p className="text-sm font-medium text-muted-foreground">No traffic data recorded</p>
+              <p className="mt-1 text-xs text-muted-foreground/70">Lead channels will appear here once captured</p>
+            </div>
+          ) : (
+            <div className="flex flex-1 flex-col gap-3">
+              <CrmPeakChart
+                height={250}
+                collapsibleData={false}
+                points={sourceData.map(source => ({ label: formatSourceLabel(source.name), value: source.count }))}
+                value={sourceData.reduce((sum, source) => sum + source.count, 0)}
+                valueLabel="leads"
+                title="Leads by source"
+                caption="Top sources shown below"
+                updatedText="Source comparison"
+              />
+
+              <div className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm">
+                <div className="divide-y divide-border/50">
                   {sourceData.map((source, idx) => {
                     const Icon = getSourceIcon(source.name)
+                    const colorVar = trafficColorVars[idx % trafficColorVars.length]
+                    const pct = source.percentage ?? 0
                     return (
-                      <div key={source.name} className="group flex items-center gap-3 px-2 py-1.5 rounded-lg hover:bg-muted/50 transition-colors">
+                      <div key={source.name} className="flex items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-muted/35">
                         <div
-                          className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
-                          style={{ backgroundColor: `${trafficColors[idx % trafficColors.length]}15`, color: trafficColors[idx % trafficColors.length] }}
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+                          style={{
+                            backgroundColor: `hsl(var(${colorVar}) / 0.14)`,
+                            color: `hsl(var(${colorVar}))`,
+                          }}
                         >
                           <Icon className="w-4 h-4" />
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between gap-2">
-                            <p className="text-sm font-medium truncate">{source.name}</p>
-                            <span className="text-xs text-muted-foreground">{source.percentage}%</span>
+                            <span className="truncate text-xs font-semibold text-foreground">
+                              {formatSourceLabel(source.name)}
+                            </span>
+                            <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                              <span className="text-[11px] text-muted-foreground">
+                                {source.count} {source.count === 1 ? 'lead' : 'leads'}
+                              </span>
+                              <span className="min-w-[2.25rem] rounded-md bg-muted px-1.5 py-0.5 text-right text-[11px] font-semibold text-foreground">
+                                {pct}%
+                              </span>
+                            </div>
                           </div>
-                          <p className="mt-1 text-[11px] text-muted-foreground font-medium">
-                            {source.count} {source.count === 1 ? 'lead' : 'leads'}
-                          </p>
+                          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted/80">
+                            <div
+                              className="h-full rounded-full transition-all duration-500"
+                              style={{
+                                width: `${Math.max(pct, source.count > 0 ? 3 : 0)}%`,
+                                backgroundColor: `hsl(var(${colorVar}))`,
+                              }}
+                            />
+                          </div>
                         </div>
                       </div>
                     )
                   })}
                 </div>
 
-                <Separator className="mt-auto" />
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground flex items-center gap-1">
-                    <TrendingUp className="w-3 h-3" /> Top performer
+                <div className="flex items-center justify-between gap-2 border-t border-border/60 bg-muted/25 px-3.5 py-2 text-xs">
+                  <span className="flex items-center gap-1.5 text-muted-foreground">
+                    <TrendingUp className="w-3.5 h-3.5 text-primary" /> Top performer
                   </span>
-                  <span className="font-medium">
-                    {sourceData[0]?.name} — {sourceData[0]?.percentage}% of traffic
+                  <span className="font-semibold text-foreground">
+                    {formatSourceLabel(sourceData[0]?.name || '')} — {sourceData[0]?.percentage}% of traffic
                   </span>
                 </div>
               </div>
-            )}
-          </CardContent>
-        </Card>
+            </div>
+          )}
+        </section>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -657,50 +697,60 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        <Card className="lg:col-span-2">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-base flex items-center gap-2"><ArrowUpRight className="w-4 h-4" /> Market Share</CardTitle>
-            <Badge variant="outline" className="text-[10px] uppercase tracking-widest">Real-time</Badge>
-          </CardHeader>
-          <CardContent>
-            <div className="flex flex-col md:flex-row items-center gap-8">
-              <div className="w-full md:w-[280px] shrink-0">
-                {loading ? <Skeleton className="w-full h-[300px]" /> : (
-                  <CrmPeakChart
-                    points={[
-                      { label: 'Available', value: listings.filter(l => l.status === 'available').length },
-                      { label: 'Sold/Rented', value: listings.filter(l => ['sold', 'rented'].includes(l.status)).length },
-                      { label: 'Pending', value: listings.filter(l => l.status === 'pending').length },
-                    ]}
-                    value={listings.filter(l => ['available', 'sold', 'rented', 'pending'].includes(l.status)).length}
-                    valueLabel="listings"
-                    title="Listing status"
-                    caption="From recent listings"
-                    updatedText="Status comparison"
-                  />
-                )}
+        <section className="lg:col-span-2 flex flex-col gap-3.5 min-w-0">
+          <div className="flex items-center justify-between gap-3 px-0.5">
+            <div>
+              <div className="flex items-center gap-2">
+                <ArrowUpRight className="w-4 h-4 text-primary" />
+                <h2 className="text-base font-semibold leading-none tracking-tight">Market Share</h2>
               </div>
-              <div className="flex-1 grid grid-cols-2 gap-4 w-full">
-                <div className="p-3 rounded-lg bg-muted/30 border">
-                  <p className="text-xs text-muted-foreground">Available</p>
-                  <p className="text-xl font-bold">{listings.filter(l => l.status === 'available').length}</p>
-                </div>
-                <div className="p-3 rounded-lg bg-muted/30 border">
-                  <p className="text-xs text-muted-foreground">Contracted</p>
-                  <p className="text-xl font-bold">{listings.filter(l => ['sold', 'rented', 'pending'].includes(l.status)).length}</p>
-                </div>
-                <div className="p-3 rounded-lg bg-muted/30 border">
-                  <p className="text-xs text-muted-foreground">Leads Converted</p>
-                  <p className="text-xl font-bold">{clients.filter(c => c.status === 'converted').length}</p>
-                </div>
-                <div className="p-3 rounded-lg bg-muted/30 border">
-                  <p className="text-xs text-muted-foreground">Active Agents</p>
-                  <p className="text-xl font-bold">{stats.totalAgents}</p>
-                </div>
-              </div>
+              <p className="mt-1.5 text-xs text-muted-foreground">Portfolio status and conversion snapshot</p>
             </div>
-          </CardContent>
-        </Card>
+            <Badge variant="outline" className="text-[10px] uppercase tracking-widest shrink-0">Real-time</Badge>
+          </div>
+
+          {loading ? (
+            <Skeleton className="w-full h-[260px] rounded-[20px]" />
+          ) : (
+            <CrmPeakChart
+              height={250}
+              collapsibleData={false}
+              points={[
+                { label: 'Available', value: listings.filter(l => l.status === 'available').length },
+                { label: 'Sold/Rented', value: listings.filter(l => ['sold', 'rented'].includes(l.status)).length },
+                { label: 'Pending', value: listings.filter(l => l.status === 'pending').length },
+              ]}
+              value={listings.filter(l => ['available', 'sold', 'rented', 'pending'].includes(l.status)).length}
+              valueLabel="listings"
+              title="Listing status"
+              caption="From recent listings"
+              updatedText="Status comparison"
+            />
+          )}
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {[
+              { label: 'Available', value: listings.filter(l => l.status === 'available').length, dot: '--chart-1' },
+              { label: 'Contracted', value: listings.filter(l => ['sold', 'rented', 'pending'].includes(l.status)).length, dot: '--chart-2' },
+              { label: 'Leads Converted', value: clients.filter(c => c.status === 'converted').length, dot: '--chart-4' },
+              { label: 'Active Agents', value: stats.totalAgents, dot: '--chart-3' },
+            ].map((metric) => (
+              <div
+                key={metric.label}
+                className="rounded-xl border border-border/80 bg-card px-3.5 py-3 shadow-sm transition-colors hover:bg-muted/30"
+              >
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: `hsl(var(${metric.dot}))` }}
+                  />
+                  <span className="truncate text-[11px] font-medium text-muted-foreground">{metric.label}</span>
+                </div>
+                <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight">{metric.value}</p>
+              </div>
+            ))}
+          </div>
+        </section>
       </div>
     </div>
   )

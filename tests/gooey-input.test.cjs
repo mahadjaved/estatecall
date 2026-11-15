@@ -40,5 +40,5 @@ test('expanded search connects the input to its suggestions', () => {
   assert.match(html, /aria-controls="search-results"/)
   assert.match(html, /aria-activedescendant="search-option-0"/)
   assert.match(html, /value="listing"/)
-  assert.match(html, /bg-popover/)
+  assert.match(html, /goo-tint/)
 })

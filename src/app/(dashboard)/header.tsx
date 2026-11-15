@@ -26,7 +26,6 @@ import { GlobalSearch } from '@/components/global-search'
 import { NotificationsBell } from '@/components/notifications-bell'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useDockMode } from '@/hooks/use-dock-mode'
 import { useSidebarCollapsed } from '@/hooks/use-sidebar-collapsed'
@@ -164,21 +163,30 @@ export default function DashboardHeader() {
           !dock && !sticky && collapsed ? 'pl-3 pr-4 lg:pr-8' : 'px-4 lg:px-8'
         )}
       >
-        {/* Floating page pill — kept as floating element but built with shadcn Card */}
-        <div className="group pointer-events-auto relative z-10 hidden w-44 shrink-0 md:block" tabIndex={0}>
-          <Card className="glass-pill overflow-hidden rounded-full">
-            <div className="flex h-9 items-center gap-2 px-4">
-              <PageIcon className="h-4 w-4 shrink-0 text-primary" />
-              <span className="truncate text-sm font-semibold text-foreground">{page.label}</span>
-            </div>
-            <div className="grid grid-rows-[0fr] transition-[grid-template-rows] duration-300 ease-out group-hover:grid-rows-[1fr] group-focus-within:grid-rows-[1fr]">
-              <div className="min-h-0 overflow-hidden">
-                <p className="px-5 pb-3 pt-0.5 text-xs leading-relaxed text-muted-foreground opacity-0 transition-opacity delay-100 duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
-                  {page.description}
-                </p>
+        {/* Floating page pill — stays a crisp pill while showing the page description in a detached popover on hover/focus */}
+        <div className="pointer-events-none relative z-10 hidden w-44 shrink-0 items-center md:flex">
+          <div
+            tabIndex={0}
+            aria-describedby="dashboard-page-description"
+            className="glass-pill group pointer-events-auto relative inline-flex h-9 max-w-full items-center gap-2 rounded-full border px-3.5 outline-none transition-colors"
+          >
+            <PageIcon className="h-4 w-4 shrink-0 text-primary" />
+            <span className="truncate text-sm font-semibold text-foreground">{page.label}</span>
+
+            <div
+              id="dashboard-page-description"
+              role="tooltip"
+              className="popover-surface pointer-events-none invisible absolute left-0 top-full z-30 mt-2 w-64 origin-top-left translate-y-1 p-3 opacity-0 transition-all duration-150 ease-out group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:visible group-focus-visible:translate-y-0 group-focus-visible:opacity-100"
+            >
+              <div className="flex items-center gap-1.5">
+                <PageIcon className="h-3.5 w-3.5 shrink-0 text-primary" />
+                <span className="text-xs font-semibold text-foreground">{page.label}</span>
               </div>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                {page.description}
+              </p>
             </div>
-          </Card>
+          </div>
         </div>
 
         <div className="pointer-events-auto flex min-w-0 flex-1 justify-center px-2">
