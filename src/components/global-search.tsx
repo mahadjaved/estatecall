@@ -1,9 +1,10 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
-import { Search, CornerDownLeft, ArrowUp, ArrowDown } from 'lucide-react'
+import { CornerDownLeft, ArrowUp, ArrowDown } from 'lucide-react'
+import { GooeyInput } from '@/components/ui/gooey-input'
 import { searchCommands, type CommandItem } from '@/lib/search/registry'
 import { cn } from '@/lib/utils'
 import { useBusinessAccess } from '@/hooks/use-business-access'
@@ -11,9 +12,9 @@ import { useWebsiteEnabled } from '@/hooks/use-website-enabled'
 import { permissionForHref } from '@/lib/permissions'
 
 /**
- * Global command palette.
+ * Global command search.
  *
- * Opens with ⌘K / Ctrl+K (or by clicking the floating header field) and can both
+ * Opens with ⌘K / Ctrl+K (or by clicking the header field) and can both
  * navigate and trigger in-page actions — see `src/lib/search/registry.ts`.
  */
 export function GlobalSearch() {
@@ -26,6 +27,8 @@ export function GlobalSearch() {
   const [highlighted, setHighlighted] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const listId = `global-search-${useId().replace(/:/g, '')}`
 
   const results = useMemo(
     () =>
@@ -55,7 +58,10 @@ export function GlobalSearch() {
         setOpen((prev) => !prev)
         return
       }
-      if (event.key === 'Escape') setOpen(false)
+      if (event.key === 'Escape' && rootRef.current?.contains(document.activeElement)) {
+        setOpen(false)
+        window.requestAnimationFrame(() => rootRef.current?.querySelector<HTMLButtonElement>('button[aria-label="Open global search"]')?.focus())
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -65,19 +71,23 @@ export function GlobalSearch() {
     if (open) {
       setQuery('')
       setHighlighted(0)
-      // Focus after the dialog paints so the caret lands in the field.
+      // Focus after the input paints so the caret lands in the field.
       const id = window.setTimeout(() => inputRef.current?.focus(), 10)
       return () => window.clearTimeout(id)
     }
   }, [open])
 
-  // Lock background scroll while the palette is open.
+  // Close when interaction moves outside the search, without blocking the page.
   useEffect(() => {
     if (!open) return
-    const previous = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    function dismiss(event: PointerEvent | FocusEvent) {
+      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('focusin', dismiss)
     return () => {
-      document.body.style.overflow = previous
+      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('focusin', dismiss)
     }
   }, [open])
 
@@ -113,8 +123,8 @@ export function GlobalSearch() {
   // Keep the active row scrolled into view during keyboard navigation.
   useEffect(() => {
     const node = listRef.current?.querySelector<HTMLElement>(`[data-index="${highlighted}"]`)
-    node?.scrollIntoView({ block: 'nearest' })
-  }, [highlighted])
+    if (open) node?.scrollIntoView({ block: 'nearest' })
+  }, [highlighted, open])
 
   const grouped = useMemo(() => {
     const map = new Map<string, { item: CommandItem; index: number }[]>()
@@ -127,50 +137,22 @@ export function GlobalSearch() {
   }, [results])
 
   return (
-    <>
-      {/* Floating search trigger */}
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="group flex items-center gap-2 h-9 w-full max-w-[436px] rounded-xl border bg-background px-3 text-sm text-muted-foreground shadow-soft transition-colors hover:bg-muted hover:border-input"
-        aria-label="Open global search"
-      >
-        <Search className="w-4 h-4 shrink-0" />
-        <span className="flex-1 text-left truncate">Search, create, or jump to...</span>
-        <kbd className="hidden sm:inline-flex items-center gap-0.5 rounded border bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-          ⌘ + K
-        </kbd>
-      </button>
-
+    <div ref={rootRef} className="relative w-full max-w-[500px]">
+      <GooeyInput
+        open={open}
+        value={query}
+        onOpen={() => setOpen(true)}
+        onValueChange={setQuery}
+        onKeyDown={onInputKeyDown}
+        inputRef={inputRef}
+        listId={listId}
+        activeId={open && results[highlighted] ? `${listId}-option-${highlighted}` : undefined}
+      />
       {open && (
-        <div
-          className="fixed inset-0 z-[100] flex items-start justify-center p-4 pt-[12vh] bg-black/50 backdrop-blur-sm"
-          onClick={() => setOpen(false)}
-          role="presentation"
-        >
-          <div
-            className="w-full max-w-xl popover-surface overflow-hidden animate-in fade-in zoom-in-95 duration-150"
-            onClick={(event) => event.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Global search"
-          >
-            <div className="flex items-center gap-3 border-b px-4">
-              <Search className="w-4 h-4 text-muted-foreground shrink-0" />
-              <input
-                ref={inputRef}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={onInputKeyDown}
-                placeholder="Search pages and actions..."
-                className="flex-1 h-14 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-              />
-              <kbd className="rounded border bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">ESC</kbd>
-            </div>
-
-            <div ref={listRef} className="max-h-[min(60vh,420px)] overflow-y-auto p-2">
+        <div className="popover-surface absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden animate-in fade-in duration-150">
+            <div ref={listRef} id={listId} role="listbox" aria-label="Search suggestions" className="max-h-[min(60vh,420px)] overflow-y-auto p-2">
               {results.length === 0 ? (
-                <div className="px-4 py-10 text-center">
+                <div role="status" className="px-4 py-10 text-center">
                   <p className="text-sm font-medium">No results for “{query}”</p>
                   <p className="text-xs text-muted-foreground mt-1">
                     Try a page name like “listings”, or an action like “create new listing”.
@@ -188,7 +170,12 @@ export function GlobalSearch() {
                       return (
                         <button
                           key={item.id}
+                          id={`${listId}-option-${index}`}
+                          role="option"
+                          aria-selected={active}
+                          tabIndex={-1}
                           data-index={index}
+                          onMouseDown={(event) => event.preventDefault()}
                           onMouseEnter={() => setHighlighted(index)}
                           onClick={() => run(item)}
                           className={cn(
@@ -233,9 +220,8 @@ export function GlobalSearch() {
               </span>
               <span className="ml-auto">Esc to close</span>
             </div>
-          </div>
         </div>
       )}
-    </>
+    </div>
   )
 }
