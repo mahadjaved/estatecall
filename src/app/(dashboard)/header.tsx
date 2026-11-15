@@ -166,14 +166,14 @@ export default function DashboardHeader() {
       >
         {/* Floating page pill — kept as floating element but built with shadcn Card */}
         <div className="group pointer-events-auto relative z-10 hidden w-44 shrink-0 md:block" tabIndex={0}>
-          <Card className="glass-pill overflow-hidden rounded-full">
-            <div className="flex h-9 items-center gap-2 px-4">
+          <Card className="overflow-hidden shadow-soft transition-shadow duration-200 group-hover:shadow-card rounded-xl">
+            <div className="flex h-9 items-center gap-2 px-3">
               <PageIcon className="h-4 w-4 shrink-0 text-primary" />
               <span className="truncate text-sm font-semibold text-foreground">{page.label}</span>
             </div>
             <div className="grid grid-rows-[0fr] transition-[grid-template-rows] duration-300 ease-out group-hover:grid-rows-[1fr] group-focus-within:grid-rows-[1fr]">
               <div className="min-h-0 overflow-hidden">
-                <p className="px-5 pb-3 pt-0.5 text-xs leading-relaxed text-muted-foreground opacity-0 transition-opacity delay-100 duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
+                <p className="px-3 pb-2.5 pt-0.5 text-xs leading-relaxed text-muted-foreground opacity-0 transition-opacity delay-100 duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
                   {page.description}
                 </p>
               </div>
@@ -184,7 +184,7 @@ export default function DashboardHeader() {
         <div className="pointer-events-auto flex min-w-0 flex-1 justify-center px-2">
           {/* Width matches GlobalSearch's trigger so the bar does not resize
               when it hydrates. */}
-          <Suspense fallback={<div className="glass-pill glass-input h-9 w-full max-w-[436px] rounded-full" />}>
+          <Suspense fallback={<div className="h-10 w-full max-w-[500px] rounded-xl border bg-background shadow-soft" />}>
             <GlobalSearch />
           </Suspense>
         </div>
@@ -197,7 +197,7 @@ export default function DashboardHeader() {
                   variant="outline"
                   size="sm"
                   asChild
-                  className="glass-pill hidden h-9 rounded-full gap-1.5 text-xs sm:flex"
+                  className="hidden h-9 rounded-xl gap-1.5 text-xs shadow-soft sm:flex"
                 >
                   <Link href="/">
                     <Home size={14} />
