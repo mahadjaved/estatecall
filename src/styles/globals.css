@@ -86,9 +86,9 @@
        src/components/dock/Dock.css THEMES): a translucent tinted surface
        over a backdrop blur, hairline edge, inner top highlight, and a soft
        drop shadow. Applied to the floating header chips via .glass-pill. */
-    --glass-surface: rgba(240, 240, 243, 0.8);
-    --glass-surface-hover: rgba(246, 246, 249, 0.88);
-    --glass-surface-active: rgba(236, 236, 240, 0.85);
+    --glass-surface: rgba(240, 240, 243, 0.62);
+    --glass-surface-hover: rgba(246, 246, 249, 0.74);
+    --glass-surface-active: rgba(236, 236, 240, 0.7);
     --glass-edge: rgba(24, 24, 27, 0.07);
     --glass-highlight: rgba(255, 255, 255, 0.95);
     --glass-shadow: 0 10px 30px -12px rgba(24, 24, 27, 0.25), 0 3px 10px -6px rgba(24, 24, 27, 0.12);
@@ -465,9 +465,12 @@
   }
 
   .popover-surface {
-    @apply rounded-xl border bg-popover text-popover-foreground;
-    box-shadow: var(--shadow-dropdown);
-    background-color: hsl(var(--popover));
+    @apply rounded-xl border text-popover-foreground;
+    background-color: var(--glass-surface);
+    border-color: var(--glass-edge);
+    -webkit-backdrop-filter: var(--glass-backdrop);
+    backdrop-filter: var(--glass-backdrop);
+    box-shadow: var(--glass-shadow);
   }
 
   /* Gooey search liquid tint (src/components/ui/gooey-input.tsx). The color

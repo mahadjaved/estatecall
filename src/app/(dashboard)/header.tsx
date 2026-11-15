@@ -30,6 +30,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { useDockMode } from '@/hooks/use-dock-mode'
 import { useSidebarCollapsed } from '@/hooks/use-sidebar-collapsed'
 import { useStickySidebar } from '@/hooks/use-sticky-sidebar'
+import GradualBlur from '@/components/ui/gradual-blur'
 
 interface PageInfo {
   label: string
@@ -148,13 +149,23 @@ export default function DashboardHeader() {
 
   return (
     <header className="pointer-events-none absolute inset-x-0 top-0 z-10">
-      {/* Theme-aware scroll fade using --scroll-fade */}
-      <div
-        aria-hidden
-        className={cn(
-          'fixed inset-x-0 top-0 h-24 pointer-events-none z-10 scroll-fade-top transition-opacity duration-300',
-          scrolled ? 'opacity-100' : 'opacity-0'
-        )}
+      <GradualBlur
+        position="top"
+        target="page"
+        height="5.5rem"
+        strength={1.5}
+        layers={3}
+        curve="linear"
+        exponential
+        tint="transparent"
+        autoHide={false}
+        saturation={2.5}
+        hoverIntensity={0.3}
+        zIndex={10}
+        style={{
+          opacity: scrolled ? 1 : 0,
+          transition: 'opacity 300ms ease',
+        }}
       />
 
       <div

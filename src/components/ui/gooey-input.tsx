@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, type CSSProperties, type KeyboardEvent, type RefObject } from 'react'
+import { type CSSProperties, type KeyboardEvent, type RefObject } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { Search } from 'lucide-react'
 
@@ -42,32 +42,22 @@ export function GooeyInput({
   listId: string
   activeId?: string
 }) {
-  const filterId = `gooey-search-${useId().replace(/:/g, '')}`
   const reducedMotion = useReducedMotion()
   const transition = reducedMotion ? { duration: 0 } : { type: 'spring' as const, duration: 0.4, bounce: 0.25 }
 
   const glassBlur: CSSProperties = {
+    backgroundColor: 'var(--glass-goo-tint)',
     WebkitBackdropFilter: 'var(--glass-backdrop, blur(20px) saturate(1.2))',
     backdropFilter: 'var(--glass-backdrop, blur(20px) saturate(1.2))',
   }
   const glassEdge: CSSProperties = {
     borderColor: 'var(--glass-edge)',
-    boxShadow: 'inset 0 1px 0 var(--glass-highlight), var(--glass-shadow)',
+    boxShadow: 'var(--glass-shadow)',
   }
 
   return (
     <div className="relative h-10 w-full">
-      <svg className="absolute h-0 w-0" aria-hidden="true" focusable="false">
-        <defs>
-          <filter id={filterId} x="-30%" y="-100%" width="160%" height="300%" colorInterpolationFilters="sRGB">
-            <feGaussianBlur in="SourceGraphic" stdDeviation="5" result="blur" />
-            <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -10" />
-          </filter>
-        </defs>
-      </svg>
-
-      {/* 1. Real glass blur — outside the goo filter so backdrop-filter can
-          sample the page behind. */}
+      {/* 1. Real glass blur + tint */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
         <motion.div
           className="absolute inset-y-0 right-0 rounded-full"
@@ -85,23 +75,7 @@ export function GooeyInput({
         />
       </div>
 
-      {/* 2. Gooey liquid silhouette (filtered). */}
-      <div className="pointer-events-none absolute inset-0" style={{ filter: `url(#${filterId})` }} aria-hidden="true">
-        <motion.div
-          className="goo-tint absolute inset-y-0 right-0 rounded-full"
-          initial={false}
-          animate={{ left: open ? 48 : 0 }}
-          transition={transition}
-        />
-        <motion.div
-          className="goo-tint absolute left-0 top-0 h-10 w-10 rounded-full"
-          initial={false}
-          animate={{ scale: open ? 1 : 0 }}
-          transition={transition}
-        />
-      </div>
-
-      {/* 3. Crisp glass edges, highlight, and shadow. */}
+      {/* 2. Crisp glass edges and shadow. */}
       <motion.div
         aria-hidden="true"
         className="pointer-events-none absolute inset-y-0 right-0 rounded-full border"
