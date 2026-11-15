@@ -40,12 +40,53 @@ const hslToRgb = (h, s, l) => {
 }
 
 // --- token reading ----------------------------------------------------------
-/** The `:root` / theme block that contains `anchor`, as a string. */
-function blockAfter(anchor) {
-  const start = css.lastIndexOf('{', css.indexOf(anchor))
-  const end = css.indexOf('\n  }', css.indexOf(anchor))
-  return css.slice(start, end)
+/**
+ * The declaration block of a theme, by selector. Themes are matched by their
+ * selector rather than by a token value so palette tuning never breaks the
+ * test — only a missing or unreadable token does.
+ *
+ * `occurrence` picks among selectors that repeat (light/dark and their
+ * monochrome counterparts share `--glass-*` names).
+ */
+/**
+ * Bodies of every rule whose selector starts with `selector`, in file order.
+ * Matches the selector at the start of a line so `:root` does not also match
+ * `.foo:root`, and so comma-joined theme selectors are handled by the
+ * `startingWith` variant below.
+ */
+function ruleBodies(selector) {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const pattern = new RegExp(`^\\s*${escaped}\\s*\\{([^}]*)\\}`, 'gm')
+  return [...css.matchAll(pattern)].map((m) => m[1])
 }
+
+function themeBlock(selector, occurrence = 0) {
+  const bodies = ruleBodies(selector)
+  assert.ok(bodies.length > occurrence, `theme block ${selector} [${occurrence}] should exist`)
+  return bodies[occurrence]
+}
+
+/**
+ * Nth block whose selector *contains* `fragment`. Used for the monochrome-dark
+ * theme, whose selector is a three-way comma list that may be preceded by a
+ * comment on the same line.
+ */
+function themeBlockContaining(fragment, occurrence = 0) {
+  const pattern = /([^{}]+)\{([^}]*)\}/g
+  const matches = []
+  for (const m of css.matchAll(pattern)) {
+    const selector = m[1].replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ').trim()
+    if (selector.includes(fragment)) matches.push(m[2])
+  }
+  assert.ok(matches.length > occurrence, `theme block containing "${fragment}" should exist`)
+  return matches[occurrence]
+}
+
+const LIGHT = themeBlock(':root', 1)   // [0] is the font root; [1] the palette
+const DARK = themeBlock('.dark', 0)
+const MONO = themeBlock('.monochrome', 0)
+const MONO_DARK = themeBlockContaining('.monochrome-dark')
+
 function token(block, name) {
   const match = block.match(new RegExp(`--${name}:\\s*([^;]+);`))
   assert.ok(match, `--${name} should be defined`)
@@ -102,7 +143,7 @@ function assertContrastEverywhere(label, ink, surface, backdrops) {
 
 // --- light theme ------------------------------------------------------------
 test('light theme: search field text clears AA over every backdrop it floats on', () => {
-  const block = blockAfter('--glass-input-surface: rgba(233, 237, 241, 0.9);')
+  const block = LIGHT
   const surface = rgba(token(block, 'glass-input-surface'))
   const ink = hslTriplet(token(block, 'glass-input-ink'))
   const placeholder = hslTriplet(token(block, 'glass-input-placeholder'))
@@ -114,7 +155,7 @@ test('light theme: search field text clears AA over every backdrop it floats on'
 test('light theme: the old muted-foreground grey really was the problem', () => {
   // Guards the diagnosis: if this ever passes, the token is no longer needed
   // and the fix should be revisited rather than kept as ceremony.
-  const block = blockAfter('--glass-input-surface: rgba(233, 237, 241, 0.9);')
+  const block = LIGHT
   const surface = rgba(token(block, 'glass-input-surface'))
   const composed = composite(surface.rgb, surface.alpha, LIGHT_BACKDROPS['dark chart panel'])
   const mutedValue = css.match(/--muted-foreground:\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%/)
@@ -127,7 +168,7 @@ test('light theme: the old muted-foreground grey really was the problem', () => 
 })
 
 test('light theme: popover panels keep body copy readable', () => {
-  const block = blockAfter('--glass-popover-surface: rgba(250, 250, 251, 0.94);')
+  const block = LIGHT
   const surface = rgba(token(block, 'glass-popover-surface'))
   // --muted-foreground is what the suggestion rows and descriptions use.
   const muted = hslToRgb(220, 8, 46)
@@ -143,7 +184,7 @@ test('light theme: popover panels keep body copy readable', () => {
 
 // --- dark theme -------------------------------------------------------------
 test('dark theme: search field text clears AA over every backdrop it floats on', () => {
-  const block = blockAfter('--glass-input-surface: rgba(38, 38, 38, 0.88);')
+  const block = DARK
   const surface = rgba(token(block, 'glass-input-surface'))
   const ink = hslTriplet(token(block, 'glass-input-ink'))
   const placeholder = hslTriplet(token(block, 'glass-input-placeholder'))
@@ -154,7 +195,7 @@ test('dark theme: search field text clears AA over every backdrop it floats on',
 
 // --- monochrome -------------------------------------------------------------
 test('monochrome themes keep the same contrast contract', () => {
-  const light = blockAfter('--glass-input-surface: rgba(240, 240, 240, 0.9);')
+  const light = MONO
   assertContrastEverywhere(
     'monochrome search text',
     hslTriplet(token(light, 'glass-input-ink')),
@@ -168,8 +209,18 @@ test('monochrome themes keep the same contrast contract', () => {
     LIGHT_BACKDROPS
   )
 
-  const darkBlocks = css.split('--glass-input-surface: rgba(38, 38, 38, 0.88);').length - 1
-  assert.equal(darkBlocks, 2, 'both dark palettes (teal + monochrome) define the field surface')
+  assertContrastEverywhere(
+    'monochrome-dark search text',
+    hslTriplet(token(MONO_DARK, 'glass-input-ink')),
+    rgba(token(MONO_DARK, 'glass-input-surface')),
+    DARK_BACKDROPS
+  )
+  assertContrastEverywhere(
+    'monochrome-dark search placeholder',
+    hslTriplet(token(MONO_DARK, 'glass-input-placeholder')),
+    rgba(token(MONO_DARK, 'glass-input-surface')),
+    DARK_BACKDROPS
+  )
 })
 
 // --- page-edge blur ---------------------------------------------------------
@@ -185,4 +236,47 @@ test('the page-edge blur is theme-aware and keeps its tint subtle', () => {
   const reaches = [...css.matchAll(/--scroll-blur-reach:\s*([^;]+);/g)].map((m) => m[1].trim())
   assert.equal(reaches.length, 4)
   for (const value of reaches) assert.match(value, /^\d+(\.\d+)?rem$/)
+})
+
+// --- translucency -----------------------------------------------------------
+/**
+ * The header chrome is meant to be glass: the page has to read through it and
+ * the backdrop blur has to have something to do. An earlier fix for the
+ * contrast bug made the search field nearly opaque (0.90), which "solved" the
+ * number but killed the material — this pins the other half of the contract.
+ */
+test('the glass stays genuinely translucent in every theme', () => {
+  const surfaces = [
+    ['light field', LIGHT, 'glass-input-surface'],
+    ['light popover', LIGHT, 'glass-popover-surface'],
+    ['light chip', LIGHT, 'glass-surface'],
+    ['dark field', DARK, 'glass-input-surface'],
+    ['dark popover', DARK, 'glass-popover-surface'],
+    ['dark chip', DARK, 'glass-surface'],
+    ['monochrome field', MONO, 'glass-input-surface'],
+    ['monochrome-dark field', MONO_DARK, 'glass-input-surface'],
+  ]
+
+  for (const [label, block, name] of surfaces) {
+    const { alpha } = rgba(token(block, name))
+    assert.ok(alpha > 0, `${label} must not be fully transparent`)
+    assert.ok(
+      alpha <= 0.88,
+      `${label} is ${alpha} opaque — too dense to read as glass; restore transparency and pay for it with the ink tokens`
+    )
+  }
+
+  // The hover / press states have to stay in the same translucent family, or
+  // the control visibly firms up into a solid pill on interaction.
+  for (const name of ['glass-surface-hover', 'glass-surface-active']) {
+    assert.ok(rgba(token(LIGHT, name)).alpha <= 0.9, `light ${name} should stay translucent`)
+  }
+})
+
+test('the backdrop blur is actually configured, not a no-op', () => {
+  for (const [label, block] of [['light', LIGHT], ['dark', DARK], ['monochrome', MONO]]) {
+    const blur = token(block, 'glass-backdrop')
+    const radius = Number(blur.match(/blur\(([\d.]+)px\)/)[1])
+    assert.ok(radius >= 8, `${label} glass backdrop blur of ${radius}px is too weak to read as glass`)
+  }
 })

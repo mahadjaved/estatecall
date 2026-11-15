@@ -92,26 +92,24 @@
     /* The search field tints itself a notch stronger than the other chips so
        its hover / press transitions stay visible against the page background
        (its old solid fill was near-identical to it, hiding the animation).
-       It is also the most opaque glass surface: the placeholder and the
-       resting text are the smallest type in the header and sit on a surface
-       that keeps a readable floor even when a dark chart scrolls behind it.
-       See --glass-input-ink / --glass-input-placeholder for the text side of
-       that contrast contract. */
-    --glass-input-surface: rgba(233, 237, 241, 0.9);
-    --glass-input-surface-hover: rgba(243, 246, 249, 0.94);
-    --glass-input-surface-active: rgba(224, 229, 234, 0.92);
-    /* Search field text. Measured against the composed surface (90% over the
-       page, a white card, and the dashboard's near-black chart panel): the
-       14px ink is 7.7:1 at worst and the placeholder 6.1:1, both well past AA.
-       --muted-foreground, which the field used before, landed at 4.5:1 over a
-       card and 1.3:1 once a chart scrolled behind the bar. */
-    --glass-input-ink: 220 10% 30%;
-    --glass-input-placeholder: 220 9% 36%;
+       It stays genuinely translucent — the page reads through it and the
+       backdrop blur still does visible work. The cost of that transparency is
+       paid by the text tokens below rather than by making the surface opaque. */
+    --glass-input-surface: rgba(233, 237, 241, 0.72);
+    --glass-input-surface-hover: rgba(243, 246, 249, 0.8);
+    --glass-input-surface-active: rgba(224, 229, 234, 0.76);
+    /* Search field text. Tuned against the worst thing that can sit behind the
+       bar (the dashboard's near-black chart): at 72% surface alpha the clear
+       ink lightness is 27%, so 24% leaves headroom. Result is 5.4:1 at worst
+       and 11:1 over a white card, against plain --muted-foreground's 4.5:1 at
+       rest and 1.3:1 over the chart. */
+    --glass-input-ink: 220 12% 24%;
+    --glass-input-placeholder: 220 10% 27%;
     /* Floating panels that carry running text — the search dropdown and the
-       page-indicator tooltip — need a denser fill than the header chips: they
-       are read, not just recognised, and their body copy is 12–14px grey that
-       would otherwise land right at the AA floor over the page. */
-    --glass-popover-surface: rgba(250, 250, 251, 0.94);
+       page-indicator tooltip — sit a notch denser than the chips because they
+       are read rather than recognised, and blur alone cannot keep 12–14px grey
+       at a fixed contrast. Still translucent: content behind is visible. */
+    --glass-popover-surface: rgba(250, 250, 251, 0.86);
     --glass-backdrop: blur(20px) saturate(1.4);
     /* Page-edge blur stack, used by GradualBlur in the dashboard header:
        how far down the page the ramp reaches, and the tint painted over the
@@ -213,16 +211,16 @@
     --glass-edge: rgba(255, 255, 255, 0.08);
     --glass-highlight: rgba(255, 255, 255, 0.06);
     --glass-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.6), 0 3px 10px -6px rgba(0, 0, 0, 0.45);
-    --glass-input-surface: rgba(38, 38, 38, 0.88);
-    --glass-input-surface-hover: rgba(50, 50, 50, 0.92);
-    --glass-input-surface-active: rgba(30, 30, 30, 0.9);
-    /* Search field text — one step above --muted-foreground (0 0% 64%): the
-       field is the smallest type in the header and its 14px placeholder needs
-       the extra contrast on the near-black surface. Neutral, like the rest of
-       the dark glass tokens. */
-    --glass-input-ink: 0 0% 80%;
-    --glass-input-placeholder: 0 0% 70%;
-    --glass-popover-surface: rgba(24, 24, 24, 0.94);
+    --glass-input-surface: rgba(38, 38, 38, 0.75);
+    --glass-input-surface-hover: rgba(50, 50, 50, 0.82);
+    --glass-input-surface-active: rgba(30, 30, 30, 0.78);
+    /* Search field text — brighter than --muted-foreground (0 0% 64%) because
+       the field is properly translucent again and its 14px placeholder has to
+       hold up over light content (photos, white cards) scrolling behind it.
+       Neutral, like the rest of the dark glass tokens. */
+    --glass-input-ink: 0 0% 88%;
+    --glass-input-placeholder: 0 0% 82%;
+    --glass-popover-surface: rgba(24, 24, 24, 0.88);
     --glass-backdrop: blur(20px) saturate(1.05);
     /* Page-edge blur stack (see the header's GradualBlur). The dark tint is a
        hair of the page colour so blurred content keeps the page's near-black
@@ -317,12 +315,14 @@
     --glass-edge: rgba(24, 24, 27, 0.08);
     --glass-highlight: rgba(255, 255, 255, 0.95);
     --glass-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.22), 0 3px 10px -6px rgba(0, 0, 0, 0.1);
-    --glass-input-surface: rgba(240, 240, 240, 0.9);
-    --glass-input-surface-hover: rgba(248, 248, 248, 0.94);
-    --glass-input-surface-active: rgba(232, 232, 232, 0.92);
-    --glass-input-ink: 0 0% 30%;
-    --glass-input-placeholder: 0 0% 34%;
-    --glass-popover-surface: rgba(252, 252, 252, 0.94);
+    /* Same translucency as the teal light theme; monochrome's grey surface is
+       a touch lighter, so its ink steps down to match. */
+    --glass-input-surface: rgba(240, 240, 240, 0.72);
+    --glass-input-surface-hover: rgba(248, 248, 248, 0.8);
+    --glass-input-surface-active: rgba(232, 232, 232, 0.76);
+    --glass-input-ink: 0 0% 24%;
+    --glass-input-placeholder: 0 0% 27%;
+    --glass-popover-surface: rgba(252, 252, 252, 0.86);
     --glass-backdrop: blur(20px) saturate(1.2);
     --scroll-blur-reach: 6rem;
     --scroll-blur-tint: hsl(0 0% 100% / 0.26);
@@ -403,16 +403,16 @@
     --glass-edge: rgba(255, 255, 255, 0.08);
     --glass-highlight: rgba(255, 255, 255, 0.06);
     --glass-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.6), 0 3px 10px -6px rgba(0, 0, 0, 0.45);
-    --glass-input-surface: rgba(38, 38, 38, 0.88);
-    --glass-input-surface-hover: rgba(50, 50, 50, 0.92);
-    --glass-input-surface-active: rgba(30, 30, 30, 0.9);
-    /* Search field text — one step above --muted-foreground (0 0% 64%): the
-       field is the smallest type in the header and its 14px placeholder needs
-       the extra contrast on the near-black surface. Neutral, like the rest of
-       the dark glass tokens. */
-    --glass-input-ink: 0 0% 80%;
-    --glass-input-placeholder: 0 0% 70%;
-    --glass-popover-surface: rgba(24, 24, 24, 0.94);
+    --glass-input-surface: rgba(38, 38, 38, 0.75);
+    --glass-input-surface-hover: rgba(50, 50, 50, 0.82);
+    --glass-input-surface-active: rgba(30, 30, 30, 0.78);
+    /* Search field text — brighter than --muted-foreground (0 0% 64%) because
+       the field is properly translucent again and its 14px placeholder has to
+       hold up over light content (photos, white cards) scrolling behind it.
+       Neutral, like the rest of the dark glass tokens. */
+    --glass-input-ink: 0 0% 88%;
+    --glass-input-placeholder: 0 0% 82%;
+    --glass-popover-surface: rgba(24, 24, 24, 0.88);
     --glass-backdrop: blur(20px) saturate(1.05);
     /* Page-edge blur stack (see the header's GradualBlur). The dark tint is a
        hair of the page colour so blurred content keeps the page's near-black

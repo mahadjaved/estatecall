@@ -167,6 +167,10 @@ export default function DashboardHeader() {
         container={MAIN_SCROLLER}
         revealDistance={56}
         revealDuration={380}
+        // Moving the pointer into the blurred edge eases it off (blur and tint
+        // together) so whatever is under the pointer sharpens up; leaving
+        // restores it. Kept gentle — a big drop reads as the blur flickering.
+        hoverIntensity={0.45}
         zIndex={10}
       />
 

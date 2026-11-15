@@ -279,3 +279,28 @@
     (28 pre-existing warnings unchanged), next build succeeds; end-to-end scroll check against a real
     scrolling element shows the reveal easing 0 -> 0.171 -> 0.25 for a 14px scroll, 1.0 past the ramp, and
     back to 0 at the top.
+
+[2026-11-15 18:05:00] Restore the header's glass translucency and the progressive blur's hover response:
+  - The contrast fix above had pushed the search field to 0.90 opacity, which "solved" the number but
+    killed the material — only 10% of the page showed through, so it read as a solid grey pill. Restored
+    to 0.72 light / 0.75 dark (28% / 25% of the backdrop now shows through, ~3x the previous revision)
+    and paid for the transparency with the ink tokens instead: --glass-input-ink 30% -> 24% (light),
+    80% -> 88% (dark); --glass-input-placeholder 36% -> 27% (light), 70% -> 82% (dark). Popovers went
+    0.94 -> 0.86 / 0.88. Worst-case contrast is 5.15:1 ink / 4.57:1 placeholder (light) and 5.55:1 / 4.76:1
+    (dark) over the near-black chart and light photos respectively — still comfortably past AA, where the
+    original 0.525 tint + muted-foreground measured 1.3:1.
+  - src/components/ui/gradual-blur.tsx: the hover response only multiplied the tint wash, which is why it
+    was invisible — the blur itself never changed. `--gradual-blur-hover` now multiplies the blur radius of
+    every layer as well (and still the wash), so moving the pointer into the edge eases the whole ramp off
+    and leaving restores it. Header uses hoverIntensity 0.45, taking the effective blur from 19.2px to
+    8.6px. The backdrop-filter transition has a 280ms floor so the response reads as a fade, not a snap;
+    the factor multiplies the scroll reveal, so hovering an edge that has not begun to reveal cannot pull
+    it into view.
+  - tests/glass-contrast.test.cjs: theme blocks are now located by selector instead of by literal token
+    value (palette tuning no longer breaks the test), and two new cases pin the other half of the
+    contract — every glass surface must stay under 0.88 opacity, and every theme must configure a real
+    backdrop blur (>= 8px). tests/gradual-blur.test.cjs gained the hover behaviour: pointer in softens to
+    the configured factor without thrashing, pointer out restores 1, and hoverIntensity 1 attaches no
+    pointer work at all.
+  - Verified: node --test tests/*.test.cjs (58/58 pass), tsc --noEmit clean, eslint 0 errors, next build
+    succeeds.

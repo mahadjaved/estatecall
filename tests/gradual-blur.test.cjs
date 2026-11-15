@@ -303,13 +303,69 @@ test('autoHide ramps with scroll instead of popping on at a threshold', async ()
   assert.equal(readReveal(node), 0.25)
 })
 
-test('blur radii are driven by the reveal variable, so scrolling needs no re-render', () => {
+test('blur radii are driven by the reveal and hover variables, so scrolling needs no re-render', () => {
   const node = mount({ position: 'top', target: 'page', layers: 3, strength: 2 })
   const layers = Array.from(node.children)
   for (const layer of layers) {
     const filter = layer.style.backdropFilter || layer.style.getPropertyValue('backdrop-filter')
-    assert.match(filter, /blur\(calc\([\d.]+px \* var\(--gradual-blur-reveal, 1\)\)\)/)
+    assert.match(
+      filter,
+      /blur\(calc\([\d.]+px \* var\(--gradual-blur-reveal, 1\) \* var\(--gradual-blur-hover, 1\)\)\)/
+    )
   }
+})
+
+test('hovering the edge softens the whole ramp, and leaving restores it', async () => {
+  const node = mount({
+    position: 'top',
+    target: 'page',
+    layers: 3,
+    strength: 2,
+    tint: 'hsl(0 0% 4% / 0.3)',
+    hoverIntensity: 0.4,
+  })
+  await settle()
+
+  // At rest the factor is unset, i.e. the CSS fallback of 1 (full strength).
+  assert.equal(node.style.getPropertyValue('--gradual-blur-hover'), '')
+
+  // The edge is fixed to the top of the viewport; bind its box so the pointer
+  // maths has something real to test against.
+  node.getBoundingClientRect = () => ({ left: 0, right: 800, top: 0, bottom: 88, width: 800, height: 88, x: 0, y: 0 })
+
+  // Pointer inside the edge.
+  act(() => {
+    window.dispatchEvent(new window.PointerEvent('pointermove', { clientX: 400, clientY: 40 }))
+  })
+  advance(32)
+  assert.equal(node.style.getPropertyValue('--gradual-blur-hover'), '0.4')
+
+  // Moving within the edge must not thrash the property.
+  act(() => {
+    window.dispatchEvent(new window.PointerEvent('pointermove', { clientX: 500, clientY: 60 }))
+  })
+  advance(32)
+  assert.equal(node.style.getPropertyValue('--gradual-blur-hover'), '0.4')
+
+  // Pointer outside the edge restores full strength.
+  act(() => {
+    window.dispatchEvent(new window.PointerEvent('pointermove', { clientX: 400, clientY: 400 }))
+  })
+  advance(32)
+  assert.equal(node.style.getPropertyValue('--gradual-blur-hover'), '1')
+})
+
+test('hoverIntensity of 1 (the default) attaches no pointer work at all', async () => {
+  const node = mount({ position: 'top', target: 'page', layers: 2 })
+  await settle()
+  node.getBoundingClientRect = () => ({ left: 0, right: 800, top: 0, bottom: 88, width: 800, height: 88, x: 0, y: 0 })
+
+  act(() => {
+    window.dispatchEvent(new window.PointerEvent('pointermove', { clientX: 400, clientY: 40 }))
+  })
+  advance(32)
+  // Nothing to set: the feature is off, so the CSS fallback stays in charge.
+  assert.equal(node.style.getPropertyValue('--gradual-blur-hover'), '')
 })
 
 test('the tint wash only exists when a tint colour is given', () => {

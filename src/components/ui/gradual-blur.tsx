@@ -111,7 +111,6 @@ export interface GradualBlurProps {
   tint?: string
   autoHide?: boolean
   container?: string | HTMLElement | RefObject<HTMLElement | null>
-  hoverIntensity?: number
   duration?: number | string
   easing?: string
   zIndex?: number
@@ -119,6 +118,15 @@ export interface GradualBlurProps {
   style?: CSSProperties
   /** Controlled reveal, 0 (hidden) .. 1 (full). Used instead of `autoHide`. */
   reveal?: number
+  /**
+   * How strongly the pointer softens the edge. Below 1 the whole ramp eases
+   * off while the pointer is inside the edge (blur radii and tint wash alike)
+   * and returns to full strength on leave; above 1 deepens it. 1 disables the
+   * listeners entirely. Note this is *not* hover-brightening: moving into the
+   * blur makes it recede, which is what keeps the content under the pointer
+   * readable while the header is being used.
+   */
+  hoverIntensity?: number
   /** Drive `reveal` from the scroll container: 0 at the top, 1 after `revealDistance`. */
   scrollReveal?: boolean
   /** Scroll distance (px) over which `scrollReveal` ramps in. */
@@ -171,15 +179,23 @@ const GradualBlur = ({
       return maxBlur * (exponential ? (Math.pow(2, 4 * t) - 1) / 15 : t)
     }
     const boost = Math.pow(Math.max(saturation, 0), 1 / count)
-    const fade = `${toTime(duration)} ${easing}`
+    // The hover response rides on the same backdrop-filter transition, so it
+    // gets a floor that is slow enough to read as a fade rather than a snap.
+    const fadeTime = typeof duration === 'number' ? Math.max(duration, 0.28) : duration
+    const fade = `${toTime(fadeTime)} ${easing}`
     const direction = DIRECTIONS[edge]
     const steps: CSSProperties[] = []
     for (let i = 0; i < count; i++) {
       const from = level(i / count)
       const to = level((i + 1) / count)
       const radius = Math.sqrt(Math.max(to * to - from * from, 0))
+      // The hover factor multiplies the blur radius as well as the wash, so
+      // moving the pointer into the edge visibly softens the whole ramp
+      // instead of only lifting its tint. It multiplies the reveal rather than
+      // replacing it, so hovering an edge that has not begun to reveal cannot
+      // pull it into view.
       const filter = [
-        `blur(calc(${radius.toFixed(3)}px * var(--gradual-blur-reveal, 1)))`,
+        `blur(calc(${radius.toFixed(3)}px * var(--gradual-blur-reveal, 1) * var(--gradual-blur-hover, 1)))`,
         boost !== 1 ? `saturate(calc(1 + ${(boost - 1).toFixed(4)} * var(--gradual-blur-reveal, 1)))` : '',
       ]
         .filter(Boolean)
