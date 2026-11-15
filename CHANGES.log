@@ -240,3 +240,42 @@
   - src/app/(dashboard)/admin/page.tsx, src/app/(dashboard)/admin/agents/ai-usage.tsx: removed outer Card / .card-surface wrappers from graph widgets, sized Appointments wide & tall alongside Traffic Sources, widened Market Share, and polished source/breakdown rows with formatted channel names, valid HSL alpha icon chips, and proportional share bars.
   - Verified: node --test tests/*.test.cjs (38/38 pass), tsc --noEmit clean, eslint 0 errors, next build succeeds.
 
+[2026-11-15 17:20:00] Fix header search-bar contrast in light mode, and make the progressive top blur smooth:
+  - Root cause (contrast): the search field had been reduced to a flat 0.525-alpha tint when the gooey
+    filter was removed, and its text/placeholder/icon still used --muted-foreground — a grey tuned for
+    opaque cards. On a bar that floats over the page that measured 4.5:1 at best and 2.99:1 once the
+    dashboard's near-black chart scrolled behind it.
+  - src/styles/globals.css: search field now has dedicated text tokens in all four palettes
+    (--glass-input-ink / --glass-input-placeholder) instead of inheriting muted-foreground; the field
+    surface is denser (0.90 alpha light / 0.88 dark) so it keeps a readable floor over dark content;
+    popovers moved to their own denser --glass-popover-surface because the search dropdown and the page
+    tooltip carry running text rather than a single label. Removed the now-dead --glass-goo-tint and
+    .goo-tint (nothing has rendered them since the gooey filter removal).
+  - src/components/ui/gooey-input.tsx: the trigger, input, placeholder, search icon and ⌘K chip all use
+    the new ink token; the surface comes from --glass-input-surface rather than the removed goo tint.
+    Measured contrast after the change: light 7.69:1 (ink) / 6.07:1 (placeholder) over a white card,
+    6.19:1 / 4.88:1 over the dark chart; dark 9.84:1 / 7.49:1 over the page.
+  - src/components/ui/gradual-blur.tsx: was a mostly inert port — its `autoHide` reveal was unwired (dead
+    listeners), the tint wash multiplied by a `--gradual-blur-hover` variable nothing ever set, and the
+    header drove it with `opacity: scrolled ? 1 : 0`, which is the snap that read as choppy. Rewrote the
+    reveal as a rAF-tweened number written to `--gradual-blur-reveal`, which scales every layer's blur
+    radius and the tint wash. New props: `reveal` (controlled), `scrollReveal`/`revealDistance` (ramp from
+    scroll offset rather than a threshold) and `revealDuration`. Direct writes under
+    prefers-reduced-motion; first paint writes the current value so a hidden blur cannot flash at mount.
+    The tint wash now takes a real colour, so each theme paints its own wash.
+  - src/app/(dashboard)/header.tsx: replaced the threshold opacity toggle with `scrollReveal` over a
+    5-layer ramp (ease-out, exponential); the old `.scroll-fade-top` gradient and its scroll listener are
+    gone. Fixed a real wiring bug caught before merge: the dashboard scrolls an inner <main>, and
+    `target="page"` read window.scrollY — which never moves there — so the blur would never have revealed.
+    It now watches `[data-dashboard-scroll]` (added to both <main> variants in main-container.tsx).
+  - tests: new tests/gradual-blur.test.cjs (7 cases, real component in jsdom with a controllable clock:
+    ramp is continuous layer-to-layer, reveal tweens instead of snapping, controlled values are honoured,
+    blur radii follow the variable, tint wash only when tinted) and tests/glass-contrast.test.cjs
+    (WCAG maths over every backdrop the header floats on, reading the tokens out of globals.css).
+    tests/gooey-input.test.cjs updated — it still asserted the removed SVG filter, which was the suite's
+    only pre-existing failure. tests/dock-mode.test.cjs gained the header wiring + scroll-container cases.
+    jsdom added as a devDependency for the DOM-level tests.
+  - Verified: node --test tests/*.test.cjs (54/54 pass), tsc --noEmit clean, eslint 0 errors
+    (28 pre-existing warnings unchanged), next build succeeds; end-to-end scroll check against a real
+    scrolling element shows the reveal easing 0 -> 0.171 -> 0.25 for a 14px scroll, 1.0 past the ramp, and
+    back to 0 at the top.

@@ -5,23 +5,23 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { Search } from 'lucide-react'
 
 /**
- * Glass adaptation of Aceternity UI's Gooey Input for the CRM's controlled
- * search.
+ * The dashboard's global search field, styled as a glass pill that widens into
+ * a full input on open (the icon bubble detaches from the field).
  *
- * The gooey SVG filter thresholds the alpha channel (A_out = 20·A_in − 10), so
- * any translucent surface drawn inside it renders fully opaque — real glass
- * cannot live in the filtered layer. The material is therefore stacked:
+ * The material is deliberately stacked:
  *
- *   1. unfiltered backdrop-blur layers, which sample the page behind (they
- *      must sit outside the filtered wrapper: an SVG `filter` creates a
- *      backdrop root and would trap `backdrop-filter` inside it),
- *   2. the filtered goo tint — `--glass-goo-tint` is tuned to an input alpha
- *      of 0.525 so it renders at ~0.5 after the matrix; where the bubble and
- *      the field approach each other the blurred alphas stack past the
- *      threshold and the liquid bridge reads denser, which is the goo,
- *   3. crisp unfiltered glass edges, top highlight, and drop shadow.
+ *   1. a translucent tint over a backdrop blur — the same glass the other
+ *      header chips use, one notch stronger, so the bar reads as a field
+ *      rather than as another button,
+ *   2. crisp hairline edges and a drop shadow on their own layer, so text and
+ *      icons never sit inside a filter and stay sharp at any zoom.
  *
- * Only the surfaces are filtered, keeping text and icons crisp.
+ * Colour comes from tokens, not from `--muted-foreground`: the field floats
+ * over the scrolling page, and a grey tuned for opaque cards dropped under
+ * 4.5:1 here once dark content passed behind it. `--glass-input-ink` and
+ * `--glass-input-placeholder` keep both the resting label and the placeholder
+ * legible in every theme, including on top of the dashboard's near-black
+ * charts.
  */
 export function GooeyInput({
   open,
@@ -46,7 +46,7 @@ export function GooeyInput({
   const transition = reducedMotion ? { duration: 0 } : { type: 'spring' as const, duration: 0.4, bounce: 0.25 }
 
   const glassBlur: CSSProperties = {
-    backgroundColor: 'var(--glass-goo-tint)',
+    backgroundColor: 'var(--glass-input-surface)',
     WebkitBackdropFilter: 'var(--glass-backdrop, blur(20px) saturate(1.2))',
     backdropFilter: 'var(--glass-backdrop, blur(20px) saturate(1.2))',
   }
@@ -93,7 +93,7 @@ export function GooeyInput({
         style={glassEdge}
       />
 
-      <span className="pointer-events-none absolute left-0 top-0 flex h-10 w-10 items-center justify-center text-muted-foreground">
+      <span className="glass-input-ink pointer-events-none absolute left-0 top-0 flex h-10 w-10 items-center justify-center">
         <Search className="h-4 w-4" />
       </span>
       {open ? (
@@ -109,17 +109,17 @@ export function GooeyInput({
           aria-expanded="true"
           aria-controls={listId}
           aria-activedescendant={activeId}
-          className="absolute inset-y-0 left-12 right-0 w-[calc(100%-3rem)] bg-transparent px-3 text-sm text-popover-foreground outline-none placeholder:text-muted-foreground"
+          className="glass-input-ink absolute inset-y-0 left-12 right-0 w-[calc(100%-3rem)] bg-transparent px-3 text-sm outline-none"
         />
       ) : (
         <button
           type="button"
           onClick={onOpen}
           aria-label="Open global search"
-          className="absolute inset-0 flex items-center rounded-full pl-10 pr-3 text-left text-sm text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.04] focus-visible:ring-2 focus-visible:ring-ring"
+          className="glass-input-ink absolute inset-0 flex items-center rounded-full pl-10 pr-3 text-left text-sm outline-none transition-colors hover:bg-foreground/[0.04] focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="min-w-0 flex-1 truncate">Search, create, or jump to...</span>
-          <kbd className="ml-2 hidden shrink-0 rounded-full border bg-background/50 px-1.5 py-0.5 text-[10px] font-medium sm:inline-flex">⌘ + K</kbd>
+          <kbd className="ml-2 hidden shrink-0 rounded-full border border-[color:var(--glass-edge)] bg-background/50 px-1.5 py-0.5 text-[10px] font-medium text-foreground/70 sm:inline-flex">⌘ + K</kbd>
         </button>
       )}
     </div>

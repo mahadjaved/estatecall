@@ -195,7 +195,7 @@ export const Sidebar = React.forwardRef<
       data-sticky={sticky ? 'true' : 'false'}
       className={cn(
         'group/sidebar hidden shrink-0 lg:flex',
-        // z-30 keeps panel above header's scroll-fade (z-10) and its pills (z-20)
+        // z-30 keeps panel above the header's top blur (z-10) and its pills (z-20)
         'relative z-30 flex-col',
         'transition-[width] duration-300 ease-in-out',
         state === 'collapsed' ? 'w-[--sidebar-width-icon]' : 'w-[--sidebar-width]',

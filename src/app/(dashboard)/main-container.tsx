@@ -33,6 +33,7 @@ export default function DashboardMain({ children }: { children: React.ReactNode 
   if (fullBleed) {
     return (
       <main
+        data-dashboard-scroll
         className={cn(
           'flex-1 min-h-0 overflow-hidden flex flex-col',
           !headerless && 'pt-16',
@@ -64,7 +65,9 @@ export default function DashboardMain({ children }: { children: React.ReactNode 
   const useFloatingGutter = !dock && collapsed && !sticky
 
   return (
-    <main className="flex-1 overflow-y-auto">
+    // `data-dashboard-scroll` is the hook the header's progressive blur watches
+    // for its reveal — it is the element that actually scrolls.
+    <main data-dashboard-scroll className="flex-1 overflow-y-auto">
       {useFloatingGutter ? (
         <div className="w-full max-w-[1400px] mx-auto pl-3 pr-4 pb-4 pt-20 lg:pr-8 lg:pb-8">
           {children}

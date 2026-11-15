@@ -1,10 +1,55 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type RefObject } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from 'react'
 
 import './gradual-blur.css'
 
+/**
+ * Progressive edge blur — a stack of masked backdrop-blur layers that ramp from
+ * sharp at the inner edge to full blur at the viewport edge.
+ *
+ * Two behaviours matter for how it feels, and they are separate:
+ *
+ *  - The *ramp* is a property of the layer stack, so it always looks smooth.
+ *    Nothing here snaps: each layer carries its own gradient mask and the
+ *    blur is continuous across them. Earlier hand-rolled fades alternated
+ *    between a visible and invisible gradient, which is what made the top of
+ *    the dashboard look choppy while scrolling.
+ *
+ *  - The *reveal* is progressive and tied to scroll position. Instead of
+ *    toggling visibility at a threshold, `reveal` (0..1) scales the whole
+ *    ramp — every layer's blur radius and the tint wash — and the component
+ *    tweens that number in a rAF loop, so the effect grows out of the page
+ *    over the first few dozen pixels of scroll and recedes the same way. It is
+ *    written straight through under prefers-reduced-motion.
+ *
+ * Set `scrollReveal` to drive that from the scroll container, or pass
+ * `reveal` directly to own the value (e.g. from a scroll listener that also
+ * needs it for other chrome).
+ */
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
+
+/** Live `prefers-reduced-motion` flag; the reveal skips its tween when set. */
+function usePrefersReducedMotion() {
+  const [reduced, setReduced] = useState(false)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const update = () => setReduced(query.matches)
+    update()
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
+  return reduced
+}
 
 type Position = 'top' | 'bottom' | 'left' | 'right'
 type Target = 'parent' | 'page'
@@ -72,6 +117,20 @@ export interface GradualBlurProps {
   zIndex?: number
   className?: string
   style?: CSSProperties
+  /** Controlled reveal, 0 (hidden) .. 1 (full). Used instead of `autoHide`. */
+  reveal?: number
+  /** Drive `reveal` from the scroll container: 0 at the top, 1 after `revealDistance`. */
+  scrollReveal?: boolean
+  /** Scroll distance (px) over which `scrollReveal` ramps in. */
+  revealDistance?: number
+  /**
+   * How long the ramp takes to grow/shrink, in ms. 0 removes the animation.
+   * This is a duration rather than a CSS transition on purpose: the reveal
+   * moves a custom property, and custom properties only transition where
+   * they are registered with a type — animating the number here works
+   * everywhere and collapses to a no-op under prefers-reduced-motion.
+   */
+  revealDuration?: number
 }
 
 const GradualBlur = ({
@@ -94,6 +153,10 @@ const GradualBlur = ({
   zIndex = 1000,
   className = '',
   style,
+  reveal: revealProp,
+  scrollReveal = false,
+  revealDistance = 48,
+  revealDuration = 420,
 }: GradualBlurProps) => {
   const rootRef = useRef<HTMLDivElement>(null)
   const edge: Position = DIRECTIONS[position] ? position : 'bottom'
@@ -116,7 +179,7 @@ const GradualBlur = ({
       const to = level((i + 1) / count)
       const radius = Math.sqrt(Math.max(to * to - from * from, 0))
       const filter = [
-        `blur(calc(${radius.toFixed(3)}px * var(--gradual-blur-reveal, 1) * var(--gradual-blur-hover, 1)))`,
+        `blur(calc(${radius.toFixed(3)}px * var(--gradual-blur-reveal, 1)))`,
         boost !== 1 ? `saturate(calc(1 + ${(boost - 1).toFixed(4)} * var(--gradual-blur-reveal, 1)))` : '',
       ]
         .filter(Boolean)
@@ -130,7 +193,9 @@ const GradualBlur = ({
         WebkitBackdropFilter: filter,
         maskImage: mask,
         WebkitMaskImage: mask,
-        opacity,
+        // `opacity` scales the whole stack; the reveal is applied in the
+        // filter above so the ramp grows in place instead of cross-fading.
+        opacity: opacity === 1 ? undefined : opacity,
         transition: `backdrop-filter ${fade}, -webkit-backdrop-filter ${fade}`,
       })
     }
@@ -157,17 +222,105 @@ const GradualBlur = ({
     return { steps, wash }
   }, [layers, curve, strength, exponential, saturation, duration, easing, edge, opacity, tint])
 
+  /**
+   * Writes the reveal onto the root as a custom property.
+   *
+   * `--gradual-blur-reveal` drives every layer's blur radius (and the wash's
+   * opacity) through CSS, so scroll frames cost one property write instead of
+   * a React render of the whole stack.
+   *
+   * Values are tweened with rAF rather than left to a CSS transition: custom
+   * properties are only interpolable once registered via @property, which is
+   * not universal, and an unregistered one would snap. The tween is what keeps
+   * the blur growing smoothly out of the page over a few frames; it is
+   * skipped under prefers-reduced-motion, where the value is written straight
+   * through.
+   */
+  // Starts at 0, matching what the scroll effect writes on its first run (the
+  // top of the page). A ref seeded with 1 would make that first write a
+  // one-frame flash of full blur before the tween pulled it back down.
+  const revealRef = useRef(0)
+  const frameRef = useRef(0)
+  const targetRef = useRef(0)
+
+  /**
+   * The tween driver. Held in a ref rather than a useCallback because the
+   * loop restarts itself when a new target lands mid-flight — a self-reference
+   * that a const function cannot express without being read before it is
+   * assigned.
+   */
+  const writeRevealRef = useRef<(value: number, animate: boolean) => void>(() => {})
+
+  // Layout effect, not a passive one: the scroll effect below calls this on its
+  // very first run, which happens before passive effects flush.
+  useIsomorphicLayoutEffect(() => {
+    writeRevealRef.current = (value: number, animate: boolean) => {
+      const root = rootRef.current
+      if (!root) return
+      const to = clamp01(value)
+      targetRef.current = to
+      if (!animate || revealDuration <= 0) {
+        cancelAnimationFrame(frameRef.current)
+        frameRef.current = 0
+        revealRef.current = to
+        root.style.setProperty('--gradual-blur-reveal', to.toFixed(3))
+        return
+      }
+      if (frameRef.current) return // a tween is already running; it picks up the new target
+      const startValue = revealRef.current
+      // Paint the current value before the first frame is scheduled. Without
+      // this the root keeps its CSS default (fully revealed) for one frame, so
+      // a blur hidden at rest would flash on at mount.
+      root.style.setProperty('--gradual-blur-reveal', startValue.toFixed(3))
+      const startedAt = performance.now()
+      const tick = (now: number) => {
+        const t = Math.min((now - startedAt) / revealDuration, 1)
+        const eased = 1 - Math.pow(1 - t, 3)
+        const next = startValue + (targetRef.current - startValue) * eased
+        revealRef.current = next
+        root.style.setProperty('--gradual-blur-reveal', next.toFixed(3))
+        if (t < 1) {
+          frameRef.current = requestAnimationFrame(tick)
+        } else {
+          frameRef.current = 0
+          // Another target may have arrived mid-tween (a fast direction change).
+          if (Math.abs(targetRef.current - next) > 0.001) writeRevealRef.current(targetRef.current, true)
+        }
+      }
+      frameRef.current = requestAnimationFrame(tick)
+    }
+    return () => {
+      cancelAnimationFrame(frameRef.current)
+      frameRef.current = 0
+    }
+  }, [revealDuration])
+
+
+  const revealMotion = usePrefersReducedMotion()
+
+  /** Controlled reveal takes precedence over both scrollReveal and autoHide. */
+  useIsomorphicLayoutEffect(() => {
+    if (revealProp === undefined) return
+    writeRevealRef.current(revealProp, !revealMotion)
+  }, [revealProp, revealMotion])
+
+  /**
+   * Scroll-driven reveal. The offset is normalised over `revealDistance` so the
+   * effect ramps in continuously instead of appearing at a threshold. `autoHide`
+   * keeps its old meaning (show only once the edge has started scrolling) but
+   * now feeds that same ramp, so enabling it no longer causes a pop.
+   */
   useIsomorphicLayoutEffect(() => {
     const root = rootRef.current
-    if (!root) return undefined
-    if (!autoHide) {
-      root.style.removeProperty('--gradual-blur-reveal')
+    if (!root || revealProp !== undefined) return undefined
+    if (!scrollReveal && !autoHide) {
+      writeRevealRef.current(1, false)
       return undefined
     }
     const scroller = findScroller(container, root, target, vertical)
     if (!scroller) return undefined
     const element = scroller instanceof Element ? scroller : null
-    const start = edge === 'top' || edge === 'left'
+    const distance = Math.max(revealDistance, 1)
 
     const update = () => {
       const page = document.documentElement
@@ -178,35 +331,48 @@ const GradualBlur = ({
         : vertical
           ? window.scrollY
           : window.scrollX
-      const limit = element
-        ? vertical
-          ? element.scrollHeight - element.clientHeight
-          : element.scrollWidth - element.clientWidth
-        : vertical
-          ? page.scrollHeight - window.innerHeight
-          : page.scrollWidth - window.innerWidth
-      const box = root.getBoundingClientRect()
-      const reach = Math.max(vertical ? box.height : box.width, 1)
-      const room = start ? offset : limit - offset
-      root.style.setProperty('--gradual-blur-reveal', clamp01(room / reach).toFixed(3))
+      writeRevealRef.current(offset / distance, !revealMotion)
     }
 
     update()
     const source = element ?? window
     source.addEventListener('scroll', update, { passive: true })
-    window.addEventListener('resize', update)
     const observer = element && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null
-    if (observer && element) {
-      observer.observe(element)
-      if (element.firstElementChild) observer.observe(element.firstElementChild)
-    }
+    observer?.observe(element ?? root)
     return () => {
       source.removeEventListener('scroll', update)
-      window.removeEventListener('resize', update)
       observer?.disconnect()
+      cancelAnimationFrame(frameRef.current)
+      frameRef.current = 0
     }
-  }, [autoHide, container, target, edge, vertical])
+  }, [
+    autoHide,
+    scrollReveal,
+    revealDistance,
+    revealProp,
+    revealMotion,
+    container,
+    target,
+    vertical,
+  ])
 
+  /** Reduced motion bypass — mid-flight changes only, so it never pops at rest. */
+  useEffect(() => {
+    if (!revealMotion) return
+    cancelAnimationFrame(frameRef.current)
+    frameRef.current = 0
+    rootRef.current?.style.setProperty('--gradual-blur-reveal', targetRef.current.toFixed(3))
+  }, [revealMotion])
+
+  /**
+   * Hover response. The pointer softens the edge (strength > 1) or sharpens it
+   * (strength < 1); 1 is a no-op and skips the listeners entirely. The value is
+   * only written when the pointer actually crosses the edge, so a pointermove
+   * anywhere in the app costs one bounds check per frame at most.
+   *
+   * `--gradual-blur-hover` multiplies the reveal rather than replacing it, so
+   * hovering an edge that has not started revealing cannot pull it into view.
+   */
   useEffect(() => {
     const root = rootRef.current
     if (!root || hoverIntensity === 1) return undefined
