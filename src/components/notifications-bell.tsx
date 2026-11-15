@@ -207,7 +207,7 @@ export function NotificationsBell({ className }: { className?: string }) {
           variant="outline"
           size="icon"
           className={cn(
-            'glass-pill relative rounded-full w-9 h-9',
+            'relative rounded-xl w-9 h-9 border border-input bg-background shadow-soft',
             className
           )}
           aria-label="Notifications"

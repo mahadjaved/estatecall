@@ -137,21 +137,17 @@ export function GlobalSearch() {
   }, [results])
 
   return (
-    <>
-      {/* Floating search trigger */}
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="glass-pill glass-input group flex items-center gap-2 h-9 w-full max-w-[436px] rounded-full px-3 text-sm text-muted-foreground transition-colors"
-        aria-label="Open global search"
-      >
-        <Search className="w-4 h-4 shrink-0" />
-        <span className="flex-1 text-left truncate">Search, create, or jump to...</span>
-        <kbd className="hidden sm:inline-flex items-center gap-0.5 rounded-full border bg-background/50 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-          ⌘ + K
-        </kbd>
-      </button>
-
+    <div ref={rootRef} className="relative w-full max-w-[500px]">
+      <GooeyInput
+        open={open}
+        value={query}
+        onOpen={() => setOpen(true)}
+        onValueChange={setQuery}
+        onKeyDown={onInputKeyDown}
+        inputRef={inputRef}
+        listId={listId}
+        activeId={open && results[highlighted] ? `${listId}-option-${highlighted}` : undefined}
+      />
       {open && (
         <div className="popover-surface absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden animate-in fade-in duration-150">
             <div ref={listRef} id={listId} role="listbox" aria-label="Search suggestions" className="max-h-[min(60vh,420px)] overflow-y-auto p-2">
