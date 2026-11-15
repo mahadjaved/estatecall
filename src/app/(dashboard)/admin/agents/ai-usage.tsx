@@ -79,12 +79,16 @@ export default function AiUsage() {
         />
       </div>
 
-      <div className="card-surface p-5">
-        <div className="text-[13.5px] font-semibold" style={{ color: 'var(--text-1)', marginBottom: '14px' }}>
-          Tokens per day
+      <section className="flex flex-col gap-3 min-w-0">
+        <div className="px-0.5">
+          <h3 className="text-sm font-semibold tracking-tight text-foreground">Tokens per day</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Daily token consumption across the last {data?.days ?? days} days
+          </p>
         </div>
         {hasData ? (
           <CrmPeakChart
+            height={310}
             points={(data?.series || []).map(day => ({ label: format(parseISO(day.date), 'MMM d, yyyy'), value: day.tokens }))}
             value={totals?.total_tokens || 0}
             valueLabel="tokens"
@@ -93,11 +97,13 @@ export default function AiUsage() {
             updatedText="Tokens per day"
           />
         ) : (
-          <Empty />
+          <div className="rounded-[20px] border border-dashed bg-card/50">
+            <Empty />
+          </div>
         )}
-      </div>
+      </section>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '18px' }}>
         <Breakdown
           title="By surface"
           rows={(data?.by_mode || []).map((m) => ({ label: MODE_LABELS[m.mode] || m.mode, calls: m.calls, tokens: m.tokens }))}
@@ -175,37 +181,66 @@ function Stat({ icon, label, value, danger }: { icon: React.ReactNode; label: st
   )
 }
 
+const BREAKDOWN_COLOR_VARS = ['--chart-1', '--chart-2', '--chart-3', '--chart-4', '--chart-5']
+
 function Breakdown({ title, rows }: { title: string; rows: Array<{ label: string; calls: number; tokens: number }> }) {
+  const totalTokens = rows.reduce((sum, row) => sum + row.tokens, 0)
+
   return (
-    <div className="card-surface p-5">
-      <div className="text-[13.5px] font-semibold" style={{ color: 'var(--text-1)', marginBottom: '12px' }}>
-        {title}
+    <section className="flex flex-col gap-3 min-w-0">
+      <div className="px-0.5">
+        <h3 className="text-sm font-semibold tracking-tight text-foreground">{title}</h3>
       </div>
       {rows.length === 0 ? (
-        <Empty />
+        <div className="rounded-[20px] border border-dashed bg-card/50">
+          <Empty />
+        </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        <div className="flex flex-col gap-3">
           <CrmPeakChart
+            height={240}
+            collapsibleData={false}
             points={rows.map(row => ({ label: row.label, value: row.tokens }))}
-            value={rows.reduce((sum, row) => sum + row.tokens, 0)}
+            value={totalTokens}
             valueLabel="tokens"
             title={title === 'By surface' ? 'Tokens by surface' : 'Tokens by model'}
             caption="Category comparison"
             updatedText={title}
           />
-          {rows.map((r) => (
-            <div key={r.label}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' }}>
-                <span style={{ color: 'var(--text-2)' }}>{r.label}</span>
-                <span style={{ color: 'var(--text-4)' }}>
-                  {r.tokens.toLocaleString()} tok · {r.calls} call{r.calls === 1 ? '' : 's'}
-                </span>
-              </div>
-            </div>
-          ))}
+          <div className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm divide-y divide-border/50">
+            {rows.map((r, idx) => {
+              const pct = totalTokens > 0 ? Math.round((r.tokens / totalTokens) * 100) : 0
+              const colorVar = BREAKDOWN_COLOR_VARS[idx % BREAKDOWN_COLOR_VARS.length]
+              return (
+                <div key={r.label} className="px-3.5 py-2.5 transition-colors hover:bg-muted/35">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="flex min-w-0 items-center gap-2 font-medium text-foreground">
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: `hsl(var(${colorVar}))` }}
+                      />
+                      <span className="truncate">{r.label}</span>
+                    </span>
+                    <span className="shrink-0 tabular-nums text-[11px] text-muted-foreground">
+                      <span className="font-semibold text-foreground">{r.tokens.toLocaleString()}</span> tok · {r.calls} {r.calls === 1 ? 'call' : 'calls'}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted/80">
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{
+                        width: `${Math.max(pct, r.tokens > 0 ? 3 : 0)}%`,
+                        backgroundColor: `hsl(var(${colorVar}))`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         </div>
       )}
-    </div>
+    </section>
   )
 }
 

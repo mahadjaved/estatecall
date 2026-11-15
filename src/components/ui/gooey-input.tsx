@@ -47,8 +47,8 @@ export function GooeyInput({
   const transition = reducedMotion ? { duration: 0 } : { type: 'spring' as const, duration: 0.4, bounce: 0.25 }
 
   const glassBlur: CSSProperties = {
-    WebkitBackdropFilter: 'blur(20px) saturate(1.6)',
-    backdropFilter: 'blur(20px) saturate(1.6)',
+    WebkitBackdropFilter: 'var(--glass-backdrop, blur(20px) saturate(1.2))',
+    backdropFilter: 'var(--glass-backdrop, blur(20px) saturate(1.2))',
   }
   const glassEdge: CSSProperties = {
     borderColor: 'var(--glass-edge)',

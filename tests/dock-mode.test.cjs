@@ -437,3 +437,32 @@ test('boot script and globals.css suppress pre-hydration sidebar flash when dock
   assert.match(css, /html\[data-dock="true"\] \[data-slot="sidebar"\]/)
   assert.match(css, /html\[data-dock="true"\] \[data-slot="mobile-sidebar-trigger"\]/)
 })
+
+test('dark glass and dock tokens are pure neutral with no purple tint, and header page pill uses a detached tooltip', () => {
+  const css = readFileSync(resolve(root, 'src/styles/globals.css'), 'utf8')
+  const dockTsx = readFileSync(resolve(root, 'src/components/dock/Dock.tsx'), 'utf8')
+
+  // None of the old violet-tinted dark tokens remain
+  assert.doesNotMatch(css, /rgba\(38,\s*35,\s*46/)
+  assert.doesNotMatch(css, /rgba\(48,\s*45,\s*57/)
+  assert.doesNotMatch(css, /rgba\(46,\s*43,\s*55/)
+  assert.doesNotMatch(dockTsx, /rgba\(38,\s*35,\s*46/)
+  assert.doesNotMatch(dockTsx, /#3a3644|#27242f|#2a2731/)
+
+  // Header page indicator keeps a fixed h-9 pill and renders a detached popover-surface tooltip
+  const headerLoad = createLoader({
+    'next/navigation': { usePathname: () => '/admin/flows' },
+    '@/hooks/use-dock-mode': { useDockMode: () => true },
+    '@/hooks/use-sidebar-collapsed': { useSidebarCollapsed: () => false },
+    '@/hooks/use-sticky-sidebar': { useStickySidebar: () => false },
+    '@/components/mode-toggle': { ModeToggle: () => null },
+    '@/components/global-search': { GlobalSearch: () => null },
+    '@/components/notifications-bell': { NotificationsBell: () => null },
+  })
+  const DashboardHeader = headerLoad('src/app/(dashboard)/header.tsx').default
+  const headerHtml = renderToStaticMarkup(React.createElement(DashboardHeader))
+  assert.match(headerHtml, /Flows/)
+  assert.match(headerHtml, /role="tooltip"/)
+  assert.match(headerHtml, /popover-surface/)
+  assert.doesNotMatch(headerHtml, /grid-rows-\[0fr\]/)
+})

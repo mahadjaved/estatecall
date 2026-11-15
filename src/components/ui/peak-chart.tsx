@@ -1,21 +1,19 @@
 "use client"
 
-// Peak Chart by Louis Studios.
-// 200 more hand-made React components at https://studios.lou15.com/?ref=21st-code
+// Peak Chart by Louis Studios — adapted for responsive width & height in EstateCall CRM.
 
 import * as React from "react"
 
-/* Card geometry, in card units (the card is 540 units wide, 696 tall). */
+/* Reference card geometry (540 units wide, 696 tall). */
 const CW = 540
 const CH = 696
 const CR = 56
 const HN = CH / CW
-const RN = CR / CW
 const BX = 0.32 * CW
 const BY = 0.16 * CW
 
 /* The glow field, measured from the reference and fitted as painted layers: a blue fill, soft black
-   shades that carve the dark middle, hazes, then three inner rims pushed up from the bottom edge. Shapes are in card widths (cx, cy, sx, sy, angle; rims: offset, spread, softness). */
+   shades that carve the dark middle, hazes, then three inner rims pushed up from the bottom edge. */
 const FIELD_FILL = "#1678ff"
 const FIELD_SHADES = [
   { shape: [0.4748, 0.8152, 0.7509, 0.8801, 0.7026], color: "#000000", opacity: 1.0000 },
@@ -35,7 +33,7 @@ const BREATH_GAIN = 0.42
 const GRAIN = 1.7
 const BACKDROP = "#08101a"
 
-/* Plot frame and marks. */
+/* Legacy plot frame and marks (540x696 card space). */
 const PLOT_X0 = 20.29
 const PLOT_X1 = 503.69
 const PLOT_TOP = 158.49
@@ -112,8 +110,14 @@ export interface PeakChartProps {
   onPeriodChange?: (period: string) => void
   /** Glow colour. The glow, grid, line and dot are hue-shifted to it; the default is the reference blue. */
   accent?: string
-  /** Card width in pixels. Height follows the 540:696 card ratio and everything scales with it. */
+  /** Card width in pixels. */
   width?: number
+  /** Optional explicit card height in pixels. When omitted, height follows the classic 540:696 card ratio. */
+  height?: number
+  /** Optional explicit corner radius in pixels. */
+  borderRadius?: number
+  /** Paint outer ambient halo bleed outside the card bounds. Defaults to true in classic mode, false when explicit height is provided. */
+  halo?: boolean
   /** Seconds per reveal cycle. 0 plays the reveal once when the card scrolls into view, then rests with a slow glow breath. */
   loop?: number
   /** Paint the grainy near-black navy backdrop and centre the card in the parent (fills the parent box). */
@@ -153,14 +157,16 @@ function erf(x: number) {
   return s * y
 }
 const phi = (x: number) => 0.5 * (1 + erf(x / Math.SQRT2))
-/** Signed distance to the card outline in card widths, negative inside. */
-function sdf(u: number, v: number) {
-  const qx = Math.abs(u - 0.5) - (0.5 - RN)
-  const qy = Math.abs(v - HN / 2) - (HN / 2 - RN)
+
+/** Signed distance to a rounded rectangle [0..w] x [0..h] with corner radius r (negative inside). */
+function sdfRect(x: number, y: number, w: number, h: number, r: number) {
+  const qx = Math.abs(x - w / 2) - (w / 2 - r)
+  const qy = Math.abs(y - h / 2) - (h / 2 - r)
   const ox = Math.max(qx, 0)
   const oy = Math.max(qy, 0)
-  return Math.sqrt(ox * ox + oy * oy) + Math.min(Math.max(qx, qy), 0) - RN
+  return Math.sqrt(ox * ox + oy * oy) + Math.min(Math.max(qx, qy), 0) - r
 }
+
 function rng(seed: number) {
   let s = seed >>> 0
   return () => {
@@ -182,6 +188,7 @@ function rgbOf(color: string): [number, number, number] {
   return m ? [+m[1], +m[2], +m[3]] : [0, 0, 0]
 }
 const rgba = (color: string, a: number) => `rgba(${rgbOf(color).join(",")},${a.toFixed(4)})`
+
 /** Hue (degrees) and HSL saturation (0..1) of a hex or rgb() colour. */
 function hslOf(color: string): [number, number] | null {
   if (!/^\s*(#|rgb)/i.test(color)) return null
@@ -204,10 +211,11 @@ function makeCanvas(w: number, h: number) {
   return c
 }
 
-/** Paints the card glow at `px` pixels per card width: the resting field and a brighter copy for the breath. */
-function buildField(px: number, seed: number) {
-  const w = Math.round(px)
-  const h = Math.round(px * HN)
+/** Paints the card glow at `(wPx, hPx)` with corner radius `rPx`: resting field + brighter breath layer. */
+function buildField(wPx: number, hPx: number, rPx: number, seed: number) {
+  const w = Math.max(2, Math.round(wPx))
+  const h = Math.max(2, Math.round(hPx))
+  const r = Math.min(rPx, w / 2, h / 2)
   const rest = makeCanvas(w, h)
   const lift = makeCanvas(w, h)
   const c1 = rest.getContext("2d")!
@@ -221,35 +229,44 @@ function buildField(px: number, seed: number) {
   const shades = FIELD_SHADES.map(({ shape: [cx, cy, sx, sy, th], color, opacity }) => ({
     cx, cy, isx: 1 / Math.abs(sx), isy: 1 / Math.abs(sy), c: Math.cos(th), s: Math.sin(th), rgb: rgbOf(color), a: opacity,
   }))
-  const rims = FIELD_RIMS.map(({ shape: [off, sp, sg], color, opacity }) => ({ off, sp, sg, rgb: rgbOf(color), a: opacity }))
+  const rimUnit = Math.min(w, h / HN)
+  const rims = FIELD_RIMS.map(({ shape: [off, sp, sg], color, opacity }) => ({
+    offPx: off * rimUnit,
+    spPx: sp * rimUnit,
+    sgPx: Math.max(1e-4, sg * rimUnit),
+    rgb: rgbOf(color),
+    a: opacity,
+  }))
   const k2 = 1 + BREATH_GAIN
   for (let j = 0; j < h; j++) {
-    const v = (j + 0.5) / w
+    const y = j + 0.5
+    const v = (y / h) * HN
     for (let i = 0; i < w; i++) {
-      const u = (i + 0.5) / w
-      let r = fill[0], g = fill[1], b = fill[2]
+      const x = i + 0.5
+      const u = x / w
+      let r1 = fill[0], g1 = fill[1], b1 = fill[2]
       for (const o of shades) {
         const du = u - o.cx, dv = v - o.cy
-        const x = (o.c * du + o.s * dv) * o.isx
-        const y = (-o.s * du + o.c * dv) * o.isy
-        const m = o.a * Math.exp(-0.5 * (x * x + y * y))
-        r += m * (o.rgb[0] - r); g += m * (o.rgb[1] - g); b += m * (o.rgb[2] - b)
+        const sx = (o.c * du + o.s * dv) * o.isx
+        const sy = (-o.s * du + o.c * dv) * o.isy
+        const m = o.a * Math.exp(-0.5 * (sx * sx + sy * sy))
+        r1 += m * (o.rgb[0] - r1); g1 += m * (o.rgb[1] - g1); b1 += m * (o.rgb[2] - b1)
       }
-      let r2 = r, g2 = g, b2 = b
+      let r2 = r1, g2 = g1, b2 = b1
       for (const o of rims) {
-        // inner shadow of the card pushed up by `off`: a blurred box, with extra light in the round corners
-        const vs = v + o.off
-        const dx = Math.min(u, 1 - u), dy = Math.min(vs, HN - vs)
-        const ratio = Math.min(1, phi((-sdf(u, vs) - o.sp) / o.sg) / Math.max(1e-9, phi((Math.min(dx, dy) - o.sp) / o.sg)))
-        const k = 1 - phi((dx - o.sp) / o.sg) * phi((dy - o.sp) / o.sg) * ratio
+        const ys = y + o.offPx
+        const dx = Math.min(x, w - x), dy = Math.min(ys, h - ys)
+        const dist = -sdfRect(x, ys, w, h, r)
+        const ratio = Math.min(1, phi((dist - o.spPx) / o.sgPx) / Math.max(1e-9, phi((Math.min(dx, dy) - o.spPx) / o.sgPx)))
+        const k = 1 - phi((dx - o.spPx) / o.sgPx) * phi((dy - o.spPx) / o.sgPx) * ratio
         const m = o.a * k
-        r += m * (o.rgb[0] - r); g += m * (o.rgb[1] - g); b += m * (o.rgb[2] - b)
+        r1 += m * (o.rgb[0] - r1); g1 += m * (o.rgb[1] - g1); b1 += m * (o.rgb[2] - b1)
         const m2 = Math.min(1, m * k2)
         r2 += m2 * (o.rgb[0] - r2); g2 += m2 * (o.rgb[1] - g2); b2 += m2 * (o.rgb[2] - b2)
       }
       const n = (rand() + rand() + rand() - 1.5) * 2 * GRAIN
       const p = (j * w + i) * 4
-      d1[p] = r + n; d1[p + 1] = g + n; d1[p + 2] = b + n; d1[p + 3] = 255
+      d1[p] = r1 + n; d1[p + 1] = g1 + n; d1[p + 2] = b1 + n; d1[p + 3] = 255
       d2[p] = r2 + n; d2[p + 1] = g2 + n; d2[p + 2] = b2 + n; d2[p + 3] = 255
     }
   }
@@ -282,37 +299,50 @@ function buildHalo(px: number) {
 }
 
 /** Faint grid that fades out upward and toward the sides. */
-function buildGrid(px: number) {
-  const w = Math.round(px)
-  const h = Math.round(px * HN)
+function buildGrid(wPx: number, hPx: number, lw: number, lh: number, responsive: boolean) {
+  const w = Math.max(2, Math.round(wPx))
+  const h = Math.max(2, Math.round(hPx))
   const c = makeCanvas(w, h)
   const ctx = c.getContext("2d")!
-  const s = px / CW
-  ctx.scale(s, s)
+  const sx = w / lw
+  const sy = h / lh
+  ctx.scale(sx, sy)
   ctx.strokeStyle = GRID_COLOR
   ctx.lineWidth = 1
+
+  const dx = responsive ? 34 : GRID_DX
+  const dy = responsive ? 34 : GRID_DY
+  const yStart = responsive ? lh * 0.34 : 250
+  const yRef = responsive ? lh * 0.68 : GRID_Y0
+  const cols = Math.ceil(lw / (2 * dx)) + 1
+  const rows = Math.ceil(lh / dy) + 1
+
   ctx.beginPath()
-  for (let k = -6; k <= 6; k++) {
-    const x = CW / 2 + GRID_DX * k
-    ctx.moveTo(x, 250); ctx.lineTo(x, CH)
+  for (let k = -cols; k <= cols; k++) {
+    const x = lw / 2 + dx * k
+    if (x < 0 || x > lw) continue
+    ctx.moveTo(x, yStart); ctx.lineTo(x, lh)
   }
-  for (let k = -6; k <= 6; k++) {
-    const y = GRID_Y0 + GRID_DY * k
-    if (y < 250 || y > CH) continue
-    ctx.moveTo(0, y); ctx.lineTo(CW, y)
+  for (let k = -rows; k <= rows; k++) {
+    const y = yRef + dy * k
+    if (y < yStart || y > lh) continue
+    ctx.moveTo(0, y); ctx.lineTo(lw, y)
   }
   ctx.stroke()
-  // alpha mask: plateau in the lower middle, smooth fade up and out
-  const mw = 64, mh = Math.round(64 * HN)
+
+  const mw = 64, mh = Math.max(16, Math.round(64 * (lh / lw)))
   const m = makeCanvas(mw, mh)
   const mc = m.getContext("2d")!
   const img = mc.createImageData(mw, mh)
+  const spreadX = responsive ? lw * 0.25 : 92
+  const fadeY0 = responsive ? lh * 0.44 : 350
+  const fadeYSpan = responsive ? Math.max(60, lh * 0.36) : 230
   for (let j = 0; j < mh; j++) {
-    const y = (j + 0.5) / mh * CH
-    const my = smooth((y - 350) / 230)
+    const y = (j + 0.5) / mh * lh
+    const my = smooth((y - fadeY0) / fadeYSpan)
     for (let i = 0; i < mw; i++) {
-      const x = (i + 0.5) / mw * CW
-      const mx = Math.exp(-0.5 * Math.pow((x - CW / 2) / 92, 2))
+      const x = (i + 0.5) / mw * lw
+      const mx = Math.exp(-0.5 * Math.pow((x - lw / 2) / spreadX, 2))
       img.data[(j * mw + i) * 4 + 3] = Math.round(255 * GRID_ALPHA * mx * my)
     }
   }
@@ -342,11 +372,11 @@ function grainTile() {
 
 /* ---------- curve ---------- */
 
-type Curve = { ys: Float32Array; peakX: number; lo: number; hi: number; n: number }
+type Curve = { ys: Float32Array; peakX: number; lo: number; hi: number; n: number; maxX: number }
 
-/** Monotone cubic (Steffen) through evenly spaced points, sampled once per card unit. It never
-    overshoots, so the highest data point is the top of the curve and the dot sits on it. */
-function buildCurve(data: number[]): Curve {
+/** Monotone cubic (Steffen) through evenly spaced points, sampled once per logical unit. */
+function buildCurve(data: number[], lw: number, plotX0: number, plotX1: number, plotTop: number, plotBottom: number): Curve {
+  const maxX = Math.max(2, Math.ceil(lw))
   const vals = data.length >= 2 ? data : data.length === 1 ? [data[0], data[0]] : [0, 0]
   const n = vals.length
   let lo = Infinity, hi = -Infinity, pk = 0
@@ -355,8 +385,8 @@ function buildCurve(data: number[]): Curve {
     if (vals[i] > hi) { hi = vals[i]; pk = i }
   }
   const span = hi - lo || 1
-  const yv = vals.map((v) => (hi === lo ? (PLOT_TOP + PLOT_BOTTOM) / 2 : PLOT_TOP + (1 - (v - lo) / span) * (PLOT_BOTTOM - PLOT_TOP)))
-  const h = (PLOT_X1 - PLOT_X0) / (n - 1)
+  const yv = vals.map((v) => (hi === lo ? (plotTop + plotBottom) / 2 : plotTop + (1 - (v - lo) / span) * (plotBottom - plotTop)))
+  const h = (plotX1 - plotX0) / (n - 1)
   const sl: number[] = []
   for (let i = 0; i < n - 1; i++) sl.push((yv[i + 1] - yv[i]) / h)
   const m: number[] = [sl[0]]
@@ -365,13 +395,13 @@ function buildCurve(data: number[]): Curve {
     m.push((Math.sign(a) + Math.sign(b)) * Math.min(Math.abs(a), Math.abs(b), 0.25 * Math.abs(a + b)))
   }
   m.push(sl[n - 2])
-  const ys = new Float32Array(CW + 1)
-  for (let x = 0; x <= CW; x++) {
+  const ys = new Float32Array(maxX + 1)
+  for (let x = 0; x <= maxX; x++) {
     let y: number
-    if (x <= PLOT_X0) y = yv[0] + (x - PLOT_X0) * m[0]
-    else if (x >= PLOT_X1) y = yv[n - 1] + (x - PLOT_X1) * m[n - 1]
+    if (x <= plotX0) y = yv[0] + (x - plotX0) * m[0]
+    else if (x >= plotX1) y = yv[n - 1] + (x - plotX1) * m[n - 1]
     else {
-      const t = (x - PLOT_X0) / h
+      const t = (x - plotX0) / h
       const i = Math.min(n - 2, Math.floor(t))
       const f = t - i
       const f2 = f * f, f3 = f2 * f
@@ -379,15 +409,18 @@ function buildCurve(data: number[]): Curve {
     }
     ys[x] = y
   }
-  return { ys, peakX: PLOT_X0 + pk * h, lo, hi, n }
+  return { ys, peakX: plotX0 + pk * h, lo, hi, n, maxX }
 }
-function curveY(ys: Float32Array, x: number) {
-  const xc = Math.max(0, Math.min(CW, x))
-  const i = Math.min(CW - 1, Math.floor(xc))
+
+function curveY(ys: Float32Array, x: number, maxX: number) {
+  const xc = Math.max(0, Math.min(maxX, x))
+  const i = Math.min(maxX - 1, Math.floor(xc))
   const f = xc - i
   return ys[i] * (1 - f) + ys[i + 1] * f
 }
-const lineAlpha = (d: number) => Math.exp(-Math.pow(Math.abs(d) / LINE_FALLOFF, LINE_POWER))
+
+const lineAlpha = (d: number, falloff: number, floor: number) =>
+  floor + (1 - floor) * Math.exp(-Math.pow(Math.abs(d) / falloff, LINE_POWER))
 
 /* ---------- timeline ---------- */
 
@@ -455,6 +488,9 @@ export function PeakChart({
   onPeriodChange,
   accent = BASE_ACCENT,
   width = 420,
+  height,
+  borderRadius,
+  halo: haloProp,
   loop = 0,
   backdrop = false,
   formatValue,
@@ -466,7 +502,37 @@ export function PeakChart({
   const current = period ?? innerPeriod
   const [open, setOpen] = React.useState(false)
   const [grain, setGrain] = React.useState<string | null>(null)
-  const u = width / CW
+
+  const responsive = height !== undefined
+  const cardW = Math.max(180, responsive ? Math.round(width) : width)
+  const cardH = responsive ? Math.max(200, Math.round(height)) : cardW * HN
+  const showHalo = haloProp ?? !responsive
+
+  const u = responsive ? 1 : cardW / CW
+  const lw = responsive ? cardW : CW
+  const lh = responsive ? cardH : CH
+  const cardR = borderRadius !== undefined
+    ? Math.min(borderRadius, cardW / 2, cardH / 2)
+    : CR * (cardW / CW)
+  const lr = responsive ? cardR : cardR / u
+  const uiScale = responsive
+    ? Math.max(0.56, Math.min(0.76, Math.min(cardW / 520, cardH / 500)))
+    : u
+
+  const padX = responsive ? Math.round(Math.max(20, Math.min(28, cardW * 0.042))) : 45.6 * u
+  const topY = responsive ? Math.round(Math.max(18, Math.min(24, cardH * 0.062))) : 43.6 * u
+  const captionTop = responsive ? Math.round(cardH - Math.max(32, cardH * 0.11)) : 560.9 * u
+  const rawDigitsLen = value.toLocaleString("en-US", { maximumFractionDigits: decimals }).length
+  const baseValFont = responsive ? Math.round(Math.max(36, Math.min(60, cardH * 0.16))) : 89.2 * u
+  const valFontPx = rawDigitsLen > 7 ? (responsive ? Math.round(baseValFont * 0.72) : 58 * u) : baseValFont
+  const valueTop = responsive ? captionTop - valFontPx - 10 : 469 * u
+  const titleTop = responsive ? valueTop - 22 : 441.4 * u
+
+  const plotX0 = responsive ? Math.round(Math.max(20, cardW * 0.04)) : PLOT_X0
+  const plotX1 = responsive ? Math.round(cardW - Math.max(22, cardW * 0.045)) : PLOT_X1
+  const plotTop = responsive ? Math.round(Math.max(topY + 34, cardH * 0.19)) : PLOT_TOP
+  const plotBottom = responsive ? Math.round(Math.max(plotTop + 44, titleTop - 20)) : PLOT_BOTTOM
+
   const series = data ?? SERIES[current]?.data ?? MONTH_DATA
   const builtIn = SERIES[current]
   const pointLabels = labels ?? (builtIn && builtIn.data.length === series.length ? builtIn.labels : undefined)
@@ -484,7 +550,7 @@ export function PeakChart({
   const menuRef = React.useRef<HTMLDivElement>(null)
 
   const live = React.useRef({
-    curve: buildCurve(series),
+    curve: buildCurve(series, lw, plotX0, plotX1, plotTop, plotBottom),
     from: null as Curve | null,
     morph: 1,
     labels: pointLabels,
@@ -509,26 +575,39 @@ export function PeakChart({
   live.current.decimals = decimals
   live.current.loop = loop
 
-  // data changes morph the line
   const key = series.join(",")
+  const geomKey = `${lw}:${lh}:${plotX0}:${plotX1}:${plotTop}:${plotBottom}`
+  const prevGeomRef = React.useRef(geomKey)
   const firstData = React.useRef(true)
+
+  // Rebuild immediately on geometry resize; morph smoothly when only data changes.
   React.useEffect(() => {
-    if (firstData.current) { firstData.current = false; return }
     const L = live.current
-    const next = buildCurve(series)
+    if (prevGeomRef.current !== geomKey) {
+      prevGeomRef.current = geomKey
+      L.curve = buildCurve(series, lw, plotX0, plotX1, plotTop, plotBottom)
+      L.from = null
+      L.morph = 1
+      L.hover = null
+      L.hoverMix = 0
+      L.kick()
+      return
+    }
+    if (firstData.current) { firstData.current = false; return }
+    const next = buildCurve(series, lw, plotX0, plotX1, plotTop, plotBottom)
     const t = easeInOut(L.morph)
-    if (L.from && L.morph < 1) {
-      const ys = new Float32Array(CW + 1)
-      for (let x = 0; x <= CW; x++) ys[x] = L.from.ys[x] + (L.curve.ys[x] - L.from.ys[x]) * t
+    if (L.from && L.morph < 1 && L.from.maxX === L.curve.maxX) {
+      const ys = new Float32Array(L.curve.maxX + 1)
+      for (let x = 0; x <= L.curve.maxX; x++) ys[x] = L.from.ys[x] + (L.curve.ys[x] - L.from.ys[x]) * t
       L.from = { ...L.curve, ys, peakX: L.from.peakX + (L.curve.peakX - L.from.peakX) * t }
     } else L.from = L.curve
     L.curve = next
     L.morph = 0
     L.kick()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
+  }, [key, geomKey])
 
-  // headline value changes re-tween the number
+  // Headline value changes re-tween the number.
   React.useEffect(() => {
     const L = live.current
     if (L.value === value) return
@@ -542,7 +621,7 @@ export function PeakChart({
     if (backdrop && !grain) setGrain(grainTile())
   }, [backdrop, grain])
 
-  // the render loop
+  // The render loop.
   React.useEffect(() => {
     const canvas = canvasRef.current
     const card = cardRef.current
@@ -552,21 +631,39 @@ export function PeakChart({
     const L = live.current
     const reduce = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches
     const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
-    // whole device pixels for the bleed and the size, so the canvas is never resampled
-    const bxc = Math.ceil(BX * u)
-    const byc = Math.ceil(BY * u)
+
+    const bxc = showHalo ? Math.ceil(BX * u) : 0
+    const byc = showHalo ? Math.ceil(BY * u) : 0
     const bx = bxc * dpr
     const by = byc * dpr
-    canvas.width = Math.ceil(CW * u * dpr + 2 * bx)
-    canvas.height = Math.ceil(CH * u * dpr + 2 * by)
+    canvas.width = Math.ceil(lw * u * dpr + 2 * bx)
+    canvas.height = Math.ceil(lh * u * dpr + 2 * by)
     canvas.style.left = `${-bxc}px`
     canvas.style.top = `${-byc}px`
     canvas.style.width = `${canvas.width / dpr}px`
     canvas.style.height = `${canvas.height / dpr}px`
-    const fieldPx = Math.min(width * dpr, Math.max(width, 700))
-    const { rest: field, lift: bright } = buildField(fieldPx, 11)
-    const grid = buildGrid(width * dpr)
-    const halo = buildHalo(width)
+
+    const maxFieldDim = 640
+    const fieldScale = Math.min(dpr, maxFieldDim / Math.max(cardW, cardH))
+    const { rest: field, lift: bright } = buildField(
+      Math.max(64, cardW * fieldScale),
+      Math.max(64, cardH * fieldScale),
+      cardR * fieldScale,
+      11
+    )
+    const grid = buildGrid(cardW * dpr, cardH * dpr, lw, lh, responsive)
+    const haloCanvas = showHalo ? buildHalo(cardW) : null
+
+    const lineW = responsive ? LINE_W * uiScale : LINE_W
+    const lineFalloff = responsive ? Math.max(130, lw * 0.36) : LINE_FALLOFF
+    const lineFloor = responsive ? 0.24 : 0
+    const lineCenter = responsive ? LINE_CENTER * uiScale : LINE_CENTER
+    const dotR = responsive ? DOT_R * uiScale : DOT_R
+    const dotDx = responsive ? DOT_DX * uiScale : DOT_DX
+    const dotDy = responsive ? DOT_DY * uiScale : DOT_DY
+    const dotHaloR = responsive ? 30 * uiScale : 30
+    const pulseTravel = responsive ? 26 * uiScale : 26
+
     const tLand = (frac: number) => T_DRAW0 + T_DRAW * inverseEase(frac)
 
     let clock = reduce ? T_REST + 0.01 : 0
@@ -577,18 +674,17 @@ export function PeakChart({
 
     const roundRect = () => {
       ctx.beginPath()
-      ctx.moveTo(CR, 0)
-      ctx.arcTo(CW, 0, CW, CH, CR)
-      ctx.arcTo(CW, CH, 0, CH, CR)
-      ctx.arcTo(0, CH, 0, 0, CR)
-      ctx.arcTo(0, 0, CW, 0, CR)
+      ctx.moveTo(lr, 0)
+      ctx.arcTo(lw, 0, lw, lh, lr)
+      ctx.arcTo(lw, lh, 0, lh, lr)
+      ctx.arcTo(0, lh, 0, 0, lr)
+      ctx.arcTo(0, 0, lw, 0, lr)
       ctx.closePath()
     }
 
     const draw = (dt: number) => {
       const loopS = L.loop > 0 ? Math.max(6, L.loop) : 0
       const hovering = L.hover !== null
-      // clock: hold still while hovered during the rest window
       if (started && !reduce) {
         const tl = loopS ? clock % loopS : clock
         const frozen = hovering && tl >= T_REST && (!loopS || tl < loopS - 2.2)
@@ -602,12 +698,15 @@ export function PeakChart({
       if (L.morph < 1) L.morph = reduce ? 1 : Math.min(1, L.morph + dt / T_MORPH)
       const mk = easeInOut(L.morph)
       const C = L.curve
-      const ys = L.from && L.morph < 1 ? new Float32Array(CW + 1) : C.ys
-      if (ys !== C.ys && L.from) for (let x = 0; x <= CW; x++) ys[x] = L.from.ys[x] + (C.ys[x] - L.from.ys[x]) * mk
-      const peakX = L.from && L.morph < 1 ? L.from.peakX + (C.peakX - L.from.peakX) * mk : C.peakX
+      const canMorph = L.from && L.morph < 1 && L.from.maxX === C.maxX
+      const ys = canMorph ? new Float32Array(C.maxX + 1) : C.ys
+      if (ys !== C.ys && L.from) {
+        for (let x = 0; x <= C.maxX; x++) ys[x] = L.from.ys[x] + (C.ys[x] - L.from.ys[x]) * mk
+      }
+      const peakX = canMorph && L.from ? L.from.peakX + (C.peakX - L.from.peakX) * mk : C.peakX
 
       // hover easing
-      const landed = t >= tLand((peakX + DOT_DX) / CW) && F.erase <= 0 && F.dotA > 0.99
+      const landed = t >= tLand((peakX + dotDx) / lw) && F.erase <= 0 && F.dotA > 0.99
       const wantHover = hovering && (landed || reduce)
       if (L.hover !== null) L.hoverX = reduce ? L.hover : L.hoverX + (L.hover - L.hoverX) * (1 - Math.exp(-dt * 14))
       L.hoverMix = reduce ? (wantHover ? 1 : 0) : L.hoverMix + ((wantHover ? 1 : 0) - L.hoverMix) * (1 - Math.exp(-dt * 10))
@@ -623,8 +722,8 @@ export function PeakChart({
       }
       if (numRef.current) {
         numRef.current.style.opacity = String(F.numA)
-        numRef.current.style.transform = `translateY(${(F.numY * 5 * u).toFixed(2)}px)`
-        const blur = Math.abs(F.numY) * 6 * u
+        numRef.current.style.transform = `translateY(${(F.numY * 5 * uiScale).toFixed(2)}px)`
+        const blur = Math.abs(F.numY) * 6 * uiScale
         numRef.current.style.filter = blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : ""
       }
       if (arrowRef.current) {
@@ -639,80 +738,82 @@ export function PeakChart({
       ctx.setTransform(s, 0, 0, s, bx, by)
       ctx.imageSmoothingEnabled = true
       ctx.imageSmoothingQuality = "high"
-      ctx.drawImage(halo, -BX, -BY, CW + 2 * BX, CH + 2 * BY)
+      if (haloCanvas) {
+        ctx.drawImage(haloCanvas, -BX, -BY, lw + 2 * BX, lh + 2 * BY)
+      }
       ctx.save()
       roundRect()
       ctx.clip()
-      ctx.drawImage(field, 0, 0, CW, CH)
+      ctx.drawImage(field, 0, 0, lw, lh)
       if (F.breath > 0.001) {
         ctx.globalAlpha = F.breath
-        ctx.drawImage(bright, 0, 0, CW, CH)
+        ctx.drawImage(bright, 0, 0, lw, lh)
       }
       if (F.grid > 0.001) {
         ctx.globalAlpha = F.grid
-        ctx.drawImage(grid, 0, 0, CW, CH)
+        ctx.drawImage(grid, 0, 0, lw, lh)
       }
       ctx.globalAlpha = 1
 
       // line
-      const x0 = F.erase * CW
-      const x1 = F.draw * CW
+      const x0 = F.erase * lw
+      const x1 = F.draw * lw
       if (x1 - x0 > 0.5) {
-        const g = ctx.createLinearGradient(0, 0, CW, 0)
-        // a bright comet head while drawing, a soft tail while erasing
+        const g = ctx.createLinearGradient(0, 0, lw, 0)
         const head = 0.95 * (1 - smooth((F.draw - 0.8) / 0.2))
         for (let i = 0; i <= 54; i++) {
-          const x = (i / 54) * CW
-          let a = lineAlpha(x - peakX - LINE_CENTER)
+          const x = (i / 54) * lw
+          const edgeFade = responsive ? smooth(x / 18) * smooth((lw - x) / 18) : 1
+          let a = edgeFade * lineAlpha(x - peakX - lineCenter, lineFalloff, lineFloor)
           if (head > 0.001 && x <= x1 + 10) a = Math.max(a, head * Math.exp(-Math.max(0, x1 - x) / 70))
           if (F.erase > 0) a *= smooth((x - x0) / 60)
           g.addColorStop(i / 54, rgba(LINE_COLOR, a))
         }
         ctx.strokeStyle = g
-        ctx.lineWidth = LINE_W
+        ctx.lineWidth = lineW
         ctx.lineCap = "round"
         ctx.lineJoin = "round"
         ctx.beginPath()
         const a = Math.floor(x0)
-        ctx.moveTo(x0, curveY(ys, x0))
-        for (let x = a + 1; x < x1; x++) ctx.lineTo(x, ys[x])
-        ctx.lineTo(x1, curveY(ys, x1))
+        ctx.moveTo(x0, curveY(ys, x0, C.maxX))
+        for (let x = a + 1; x < x1 && x <= C.maxX; x++) ctx.lineTo(x, ys[x])
+        ctx.lineTo(x1, curveY(ys, x1, C.maxX))
         ctx.stroke()
       }
 
       // dot: rides the drawing tip, rests on the peak, follows the pointer on hover
       if (F.dotA > 0.001) {
-        const restX = peakX + DOT_DX
+        const restX = peakX + dotDx
         const baseX = Math.min(x1, restX)
         const dx = baseX + (L.hoverX - baseX) * L.hoverMix
-        const dy = curveY(ys, dx) + DOT_DY * (1 - L.hoverMix) * clamp01(baseX / restX)
-        const sinceLand = t - tLand(restX / CW)
+        const dy = curveY(ys, dx, C.maxX) + dotDy * (1 - L.hoverMix) * clamp01(baseX / Math.max(1, restX))
+        const sinceLand = t - tLand(restX / lw)
         const pulse = sinceLand > 0 && sinceLand < 1.1 && !reduce ? sinceLand / 1.1 : -1
         ctx.globalAlpha = F.dotA
         ctx.translate(dx, dy)
         ctx.scale(F.dotS, F.dotS)
         const boost = pulse >= 0 ? Math.sin(Math.PI * Math.min(1, pulse * 1.6)) : 0
         // halo
-        const hg = ctx.createRadialGradient(0, 0, 0, 0, 0, 30)
+        const hg = ctx.createRadialGradient(0, 0, 0, 0, 0, dotHaloR)
         const ha = (a: number) => rgba(DOT_GLOW, Math.min(1, a * (1 + 0.9 * boost)))
         hg.addColorStop(0, ha(0.47)); hg.addColorStop(15 / 30, ha(0.47)); hg.addColorStop(17 / 30, ha(0.41))
         hg.addColorStop(19 / 30, ha(0.31)); hg.addColorStop(21 / 30, ha(0.17)); hg.addColorStop(23 / 30, ha(0.1))
         hg.addColorStop(25 / 30, ha(0.06)); hg.addColorStop(27 / 30, ha(0.03)); hg.addColorStop(1, ha(0))
         ctx.fillStyle = hg
-        ctx.beginPath(); ctx.arc(0, 0, 30, 0, Math.PI * 2); ctx.fill()
+        ctx.beginPath(); ctx.arc(0, 0, dotHaloR, 0, Math.PI * 2); ctx.fill()
         if (pulse >= 0) {
-          const r = DOT_R + 26 * easeOut(pulse)
+          const r = dotR + pulseTravel * easeOut(pulse)
           ctx.strokeStyle = rgba(PULSE_COLOR, 0.55 * (1 - pulse) * (1 - pulse))
-          ctx.lineWidth = 2.2 * (1 - pulse) + 0.6
+          ctx.lineWidth = (2.2 * (1 - pulse) + 0.6) * (responsive ? uiScale : 1)
           ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke()
         }
         // body
-        const bg = ctx.createLinearGradient(0, -DOT_R, 0, DOT_R)
+        const bg = ctx.createLinearGradient(0, -dotR, 0, dotR)
         bg.addColorStop(0, DOT_TOP)
         bg.addColorStop(0.45, DOT_MID)
         bg.addColorStop(1, DOT_BOTTOM)
         ctx.fillStyle = bg
-        ctx.beginPath(); ctx.arc(0, 0, DOT_R, 0, Math.PI * 2); ctx.fill()
+        ctx.beginPath(); ctx.arc(0, 0, dotR, 0, Math.PI * 2); ctx.fill()
         ctx.setTransform(s, 0, 0, s, bx, by)
         ctx.globalAlpha = 1
 
@@ -720,11 +821,12 @@ export function PeakChart({
         const rd = readRef.current
         if (rd) {
           rd.style.opacity = L.hoverMix.toFixed(3)
-          rd.style.transform = `translate(${(Math.max(rd.offsetWidth / 2, Math.min(width - rd.offsetWidth / 2, dx * u))).toFixed(1)}px, ${((dy - 26) * u).toFixed(1)}px) translate(-50%, -100%) scale(${(0.92 + 0.08 * L.hoverMix).toFixed(3)})`
+          const rx = Math.max(rd.offsetWidth / 2 + 8, Math.min(cardW - rd.offsetWidth / 2 - 8, dx * u))
+          const ry = Math.max(rd.offsetHeight + 8, (dy - (responsive ? 18 : 26)) * u)
+          rd.style.transform = `translate(${rx.toFixed(1)}px, ${ry.toFixed(1)}px) translate(-50%, -100%) scale(${(0.92 + 0.08 * L.hoverMix).toFixed(3)})`
           if (L.hoverMix > 0.01) {
-            // Read the actual sampled value rather than interpolating between dates/categories.
             const n = L.values.length
-            const idx = n <= 1 ? 0 : Math.round(((Math.max(PLOT_X0, Math.min(PLOT_X1, L.hover ?? dx)) - PLOT_X0) / (PLOT_X1 - PLOT_X0)) * (n - 1))
+            const idx = n <= 1 ? 0 : Math.round(((Math.max(plotX0, Math.min(plotX1, L.hover ?? dx)) - plotX0) / (plotX1 - plotX0)) * (n - 1))
             const v = L.values[idx] ?? 0
             const txt = L.fmt ? L.fmt(v) : `${Math.round(v).toLocaleString("en-US")}${L.suffix}`
             if (readValRef.current && readValRef.current.textContent !== txt) readValRef.current.textContent = txt
@@ -772,7 +874,7 @@ export function PeakChart({
       if (raf) cancelAnimationFrame(raf)
       L.kick = () => {}
     }
-  }, [width, u])
+  }, [cardW, cardH, cardR, lw, lh, lr, u, uiScale, responsive, showHalo, plotX0, plotX1])
 
   // close the dropdown on outside press and Escape
   React.useEffect(() => {
@@ -799,11 +901,11 @@ export function PeakChart({
 
   const onMove = (e: React.PointerEvent) => {
     const r = cardRef.current!.getBoundingClientRect()
-    const x = ((e.clientX - r.left) / r.width) * CW
+    const x = ((e.clientX - r.left) / r.width) * lw
     const L = live.current
     const n = L.values.length
-    const index = n <= 1 ? 0 : Math.round((Math.max(PLOT_X0, Math.min(PLOT_X1, x)) - PLOT_X0) / (PLOT_X1 - PLOT_X0) * (n - 1))
-    const nx = n <= 1 ? (PLOT_X0 + PLOT_X1) / 2 : PLOT_X0 + index * (PLOT_X1 - PLOT_X0) / (n - 1)
+    const index = n <= 1 ? 0 : Math.round((Math.max(plotX0, Math.min(plotX1, x)) - plotX0) / (plotX1 - plotX0) * (n - 1))
+    const nx = n <= 1 ? (plotX0 + plotX1) / 2 : plotX0 + index * (plotX1 - plotX0) / (n - 1)
     if (L.hover === null && L.hoverMix < 0.02) L.hoverX = nx
     L.hover = nx
     L.kick()
@@ -813,7 +915,6 @@ export function PeakChart({
     live.current.kick()
   }
 
-  // Any accent other than the one the artwork is painted in hue-shifts (and re-saturates) the canvas.
   const tint = (() => {
     const a = hslOf(accent), b = hslOf(BASE_ACCENT)
     if (!a || !b) return undefined
@@ -826,15 +927,31 @@ export function PeakChart({
   })()
 
   const px = (n: number) => `${(n * u).toFixed(3)}px`
+  const spx = (n: number) => `${(n * uiScale).toFixed(2)}px`
   const textBase: React.CSSProperties = { position: "absolute", whiteSpace: "nowrap", fontFamily: font, fontStretch: "110%", fontWeight: 300, margin: 0, lineHeight: 1 }
   const trendColor = trend === "down" ? "#f08a8a" : "#93cfa2"
   const finalDigits = value.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+
+  const hoverTop = responsive ? Math.max(0, plotTop - 28) : 96 * u
+  const hoverHeight = responsive ? Math.min(cardH - hoverTop, plotBottom - plotTop + 56) : 330 * u
 
   const cardEl = (
     <div
       ref={cardRef}
       data-peak-chart=""
-      style={{ position: "relative", width, height: width * HN, borderRadius: px(CR), flex: "none", fontFamily: font, color: "#fff", userSelect: "none", WebkitUserSelect: "none" }}
+      style={{
+        position: "relative",
+        width: cardW,
+        height: cardH,
+        borderRadius: `${cardR.toFixed(2)}px`,
+        overflow: showHalo ? undefined : "hidden",
+        boxShadow: showHalo ? undefined : "inset 0 0 0 1px rgba(255,255,255,0.09), 0 14px 34px -14px rgba(0,0,0,0.42)",
+        flex: "none",
+        fontFamily: font,
+        color: "#fff",
+        userSelect: "none",
+        WebkitUserSelect: "none",
+      }}
     >
       <canvas
         ref={canvasRef}
@@ -847,9 +964,22 @@ export function PeakChart({
         onPointerDown={onMove}
         onPointerLeave={onLeave}
         onPointerCancel={onLeave}
-        style={{ position: "absolute", left: 0, top: px(96), width: "100%", height: px(330), touchAction: "pan-y", cursor: "crosshair" }}
+        style={{ position: "absolute", left: 0, top: `${hoverTop.toFixed(1)}px`, width: "100%", height: `${hoverHeight.toFixed(1)}px`, touchAction: "pan-y", cursor: "crosshair" }}
       />
-      <p data-part="updated" style={{ ...textBase, left: px(45.6), top: px(43.6), fontSize: `max(12px, ${px(18.6)})`, fontStretch: "107.7%", fontWeight: 200, color: "#99a3b6" }}>{updatedText}</p>
+      <p
+        data-part="updated"
+        style={{
+          ...textBase,
+          left: `${padX.toFixed(2)}px`,
+          top: `${topY.toFixed(2)}px`,
+          fontSize: responsive ? "12.5px" : `max(12px, ${px(18.6)})`,
+          fontStretch: "107.7%",
+          fontWeight: responsive ? 400 : 200,
+          color: "#a5b1c4",
+        }}
+      >
+        {updatedText}
+      </p>
 
       {periods.length > 0 && <><button
         ref={pillRef}
@@ -858,12 +988,12 @@ export function PeakChart({
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
         style={{
-          position: "absolute", right: px(46), top: px(35), height: px(37), borderRadius: px(18.5), border: 0, padding: `0 ${px(19.8)} 0 ${px(19.4)}`,
-          display: "flex", alignItems: "flex-start", gap: px(6.72), background: "rgba(255,255,255,0.13)", cursor: "pointer", color: "#b9cdf2", fontFamily: font, outlineOffset: 2,
+          position: "absolute", right: `${padX.toFixed(2)}px`, top: responsive ? `${Math.max(14, topY - 5).toFixed(1)}px` : px(35), height: spx(37), borderRadius: spx(18.5), border: 0, padding: `0 ${spx(19.8)} 0 ${spx(19.4)}`,
+          display: "flex", alignItems: "flex-start", gap: spx(6.72), background: "rgba(255,255,255,0.13)", cursor: "pointer", color: "#b9cdf2", fontFamily: font, outlineOffset: 2,
         }}
       >
-        <span data-part="period" style={{ ...textBase, position: "relative", display: "block", marginTop: px(10.6), fontSize: px(17.2), fontStretch: "115%", fontWeight: 200, color: "#acc1e7" }}>{current}</span>
-        <svg viewBox="0 0 12 7" aria-hidden style={{ flex: "none", marginTop: px(15.9), width: px(12), height: px(7), overflow: "visible", transition: "transform .2s ease", transform: open ? "rotate(180deg)" : "none" }}>
+        <span data-part="period" style={{ ...textBase, position: "relative", display: "block", marginTop: spx(10.6), fontSize: spx(17.2), fontStretch: "115%", fontWeight: 200, color: "#acc1e7" }}>{current}</span>
+        <svg viewBox="0 0 12 7" aria-hidden style={{ flex: "none", marginTop: spx(15.9), width: spx(12), height: spx(7), overflow: "visible", transition: "transform .2s ease", transform: open ? "rotate(180deg)" : "none" }}>
           <path d="M0.8 0.8 L6 6 L11.2 0.8" fill="none" stroke="#9fb7e0" strokeWidth={1.25} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
         </svg>
       </button>
@@ -873,12 +1003,12 @@ export function PeakChart({
         role="listbox"
         aria-label="Period"
         style={{
-          position: "absolute", right: px(46), top: px(80), minWidth: px(150), padding: px(6), borderRadius: px(16), zIndex: 3,
+          position: "absolute", right: `${padX.toFixed(2)}px`, top: responsive ? `${(topY + 34).toFixed(1)}px` : px(80), minWidth: spx(150), padding: spx(6), borderRadius: spx(16), zIndex: 3,
           background: "rgba(20,34,64,0.55)", border: "1px solid rgba(255,255,255,0.12)",
           boxShadow: "0 18px 40px -12px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.08)",
           backdropFilter: "blur(18px) saturate(150%)", WebkitBackdropFilter: "blur(18px) saturate(150%)",
           transformOrigin: "top right", transition: "opacity .18s ease, transform .22s cubic-bezier(.2,.9,.3,1.2), visibility .22s",
-          opacity: open ? 1 : 0, transform: open ? "none" : `translateY(${px(-6)}) scale(0.96)`, visibility: open ? "visible" : "hidden",
+          opacity: open ? 1 : 0, transform: open ? "none" : `translateY(${spx(-6)}) scale(0.96)`, visibility: open ? "visible" : "hidden",
         }}
       >
         {periods.map((p) => (
@@ -889,16 +1019,16 @@ export function PeakChart({
             aria-selected={p === current}
             onClick={() => choose(p)}
             style={{
-              display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", height: px(36), padding: `0 ${px(12)}`,
-              border: 0, borderRadius: px(10), background: p === current ? "rgba(255,255,255,0.09)" : "transparent", cursor: "pointer",
-              color: p === current ? "#e6eeff" : "#aebcd6", fontFamily: font, fontStretch: "116%", fontSize: px(15.5), textAlign: "left",
+              display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", height: spx(36), padding: `0 ${spx(12)}`,
+              border: 0, borderRadius: spx(10), background: p === current ? "rgba(255,255,255,0.09)" : "transparent", cursor: "pointer",
+              color: p === current ? "#e6eeff" : "#aebcd6", fontFamily: font, fontStretch: "116%", fontSize: spx(15.5), textAlign: "left",
             }}
             onPointerEnter={(e) => { if (p !== current) e.currentTarget.style.background = "rgba(255,255,255,0.06)" }}
             onPointerLeave={(e) => { if (p !== current) e.currentTarget.style.background = "transparent" }}
           >
             {p}
             {p === current && (
-              <svg viewBox="0 0 12 9" aria-hidden style={{ width: px(12), height: px(9) }}>
+              <svg viewBox="0 0 12 9" aria-hidden style={{ width: spx(12), height: spx(9) }}>
                 <path d="M1 4.6 L4.4 8 L11 1" fill="none" stroke="#9fc0ff" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
               </svg>
             )}
@@ -913,42 +1043,86 @@ export function PeakChart({
         ref={readRef}
         aria-hidden
         style={{
-          position: "absolute", left: 0, top: 0, opacity: 0, pointerEvents: "none", zIndex: 2, display: "flex", alignItems: "baseline", gap: px(7),
-          padding: `${px(7)} ${px(11)}`, borderRadius: px(11), background: "rgba(18,36,72,0.55)", border: "1px solid rgba(160,195,255,0.18)",
-          backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", whiteSpace: "nowrap", maxWidth: "80%", overflow: "hidden", fontFamily: font, fontStretch: "116%",
+          position: "absolute", left: 0, top: 0, opacity: 0, pointerEvents: "none", zIndex: 2, display: "flex", alignItems: "baseline", gap: spx(7),
+          padding: `${spx(7)} ${spx(11)}`, borderRadius: spx(11), background: "rgba(18,36,72,0.72)", border: "1px solid rgba(160,195,255,0.22)",
+          backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", whiteSpace: "nowrap", maxWidth: "85%", overflow: "hidden", fontFamily: font, fontStretch: "116%",
         }}
       >
-        <span ref={readValRef} style={{ fontSize: `max(12px, ${px(16)})`, fontWeight: 600, color: "#fff" }} />
-        <span ref={readLabRef} style={{ overflow: "hidden", textOverflow: "ellipsis", fontSize: `max(11px, ${px(12.5)})`, color: "#9fb0cc" }} />
+        <span ref={readValRef} style={{ fontSize: `max(12px, ${spx(16)})`, fontWeight: 600, color: "#fff" }} />
+        <span ref={readLabRef} style={{ overflow: "hidden", textOverflow: "ellipsis", fontSize: `max(11px, ${spx(12.5)})`, color: "#b6c5de" }} />
       </div>
 
-      <p data-part="title" style={{ ...textBase, left: 0, right: 0, textAlign: "center", top: px(441.4), fontSize: `max(12px, ${px(20.2)})`, fontStretch: "115%", fontWeight: 200, color: "#9298a5" }}>{title}</p>
-      <div ref={numRef} style={{ position: "absolute", left: 0, right: 0, top: px(469), display: "flex", justifyContent: "center", opacity: 0 }}>
-        <div data-part="value" style={{ position: "relative", fontFamily: font, fontWeight: 500, fontSize: px(value.toLocaleString("en-US", { maximumFractionDigits: decimals }).length > 7 ? 58 : 89.2), lineHeight: 1, letterSpacing: px(-0.5), whiteSpace: "nowrap", marginLeft: px(-8.5) }}>
+      <p
+        data-part="title"
+        style={{
+          ...textBase,
+          left: 0,
+          right: 0,
+          textAlign: "center",
+          top: `${titleTop.toFixed(2)}px`,
+          fontSize: responsive ? "13.5px" : `max(12px, ${px(20.2)})`,
+          fontStretch: "115%",
+          fontWeight: responsive ? 400 : 200,
+          color: "#9aa2b2",
+        }}
+      >
+        {title}
+      </p>
+      <div ref={numRef} style={{ position: "absolute", left: 0, right: 0, top: `${valueTop.toFixed(2)}px`, display: "flex", justifyContent: "center", opacity: 0 }}>
+        <div
+          data-part="value"
+          style={{
+            position: "relative",
+            fontFamily: font,
+            fontWeight: 600,
+            fontSize: `${valFontPx.toFixed(2)}px`,
+            lineHeight: 1,
+            letterSpacing: "-0.02em",
+            whiteSpace: "nowrap",
+            marginLeft: valueSuffix ? spx(-8.5) : 0,
+          }}
+        >
           <span style={{ position: "relative", display: "inline-block", fontVariantNumeric: "tabular-nums", fontStretch: "106%" }}>
             <span style={{ visibility: "hidden" }}>{finalDigits}</span>
             <span ref={digitsRef} style={{ position: "absolute", right: 0, top: 0 }}>{finalDigits}</span>
           </span>
-          <span data-part="suffix" style={{ display: "inline-block", fontStretch: "76%", marginLeft: px(1.5), marginRight: px(-4), transform: "scaleX(0.93)", transformOrigin: "0 50%" }}>{valueSuffix}</span>
+          {valueSuffix ? (
+            <span data-part="suffix" style={{ display: "inline-block", fontStretch: "76%", marginLeft: spx(1.5), marginRight: spx(-4), transform: "scaleX(0.93)", transformOrigin: "0 50%" }}>{valueSuffix}</span>
+          ) : null}
           {trend !== "none" && (
             <svg
               ref={arrowRef}
               viewBox="0 0 8 8"
               aria-hidden
-              style={{ position: "absolute", left: "100%", marginLeft: px(5.5), top: px(16.4), width: px(7), height: px(7), overflow: "visible", transformOrigin: "0% 100%", opacity: 0, rotate: trend === "down" ? "90deg" : undefined }}
+              style={{ position: "absolute", left: "100%", marginLeft: spx(5.5), top: spx(16.4), width: spx(7), height: spx(7), overflow: "visible", transformOrigin: "0% 100%", opacity: 0, rotate: trend === "down" ? "90deg" : undefined }}
             >
               <path d="M0.6 7.4 L7.2 0.8 M2 0.6 L7.4 0.6 L7.4 6" fill="none" stroke={trendColor} strokeWidth={1.1} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
             </svg>
           )}
         </div>
       </div>
-      <p data-part="caption" style={{ ...textBase, left: 0, right: 0, textAlign: "center", top: px(560.9), fontSize: `max(11px, ${px(11.6)})`, fontStretch: "108%", fontWeight: 250, color: "#9299a8" }}>{caption}</p>
+      <p
+        data-part="caption"
+        style={{
+          ...textBase,
+          left: 0,
+          right: 0,
+          textAlign: "center",
+          top: `${captionTop.toFixed(2)}px`,
+          fontSize: responsive ? "12px" : `max(11px, ${px(11.6)})`,
+          fontStretch: "108%",
+          fontWeight: responsive ? 400 : 250,
+          color: "#96a0b2",
+        }}
+      >
+        {caption}
+      </p>
     </div>
   )
 
   if (!backdrop)
     return (
-      <div ref={rootRef} className={className} style={{ display: "inline-block", ...style }}>
+      <div ref={rootRef} className={className} style={{ display: responsive ? "block" : "inline-block", ...style }}>
         {cardEl}
       </div>
     )
@@ -968,5 +1142,3 @@ export function PeakChart({
 }
 
 export default PeakChart
-
-
