@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
@@ -113,6 +113,13 @@ const PAGE_INFO: Record<string, PageInfo> = {
 
 const EXCLUDED_PREFIXES = ['/admin/whatsapp']
 
+/**
+ * The dashboard's scroll container — see scrollport in
+ * `src/app/(dashboard)/main-container.tsx`. Selected by attribute rather than
+ * by tag so the blur keeps tracking the right element if the markup changes.
+ */
+const MAIN_SCROLLER = '[data-dashboard-scroll]'
+
 function getPageInfo(pathname: string): PageInfo {
   if (pathname === '/admin') return PAGE_INFO['/admin']
   const match = Object.keys(PAGE_INFO)
@@ -127,18 +134,6 @@ export default function DashboardHeader() {
   const collapsed = useSidebarCollapsed()
   const sticky = useStickySidebar()
   const dock = useDockMode()
-  const [scrolled, setScrolled] = useState(false)
-
-  useEffect(() => {
-    function onScroll(event: Event) {
-      const target = event.target
-      if (!(target instanceof HTMLElement)) return
-      if (!target.closest('main')) return
-      setScrolled(target.scrollTop > 2)
-    }
-    window.addEventListener('scroll', onScroll, true)
-    return () => window.removeEventListener('scroll', onScroll, true)
-  }, [])
 
   if (EXCLUDED_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
     return null
@@ -149,23 +144,40 @@ export default function DashboardHeader() {
 
   return (
     <header className="pointer-events-none absolute inset-x-0 top-0 z-10">
+      {/* Progressive top blur. The reveal is driven by scroll position, so the
+          blur grows out of the page over the first few dozen pixels and
+          recedes the same way — no visible threshold, no pop.
+          No tint wash: any coloured wash over the blurred band is visible as a
+          haze in light mode (the top bar looked dirty-tinted rather than
+          blurred). The blur is the effect; nothing is painted on top of it. */}
       <GradualBlur
         position="top"
         target="page"
-        height="5.5rem"
+        height="var(--scroll-blur-reach)"
+        width="100%"
+        // The original blur geometry from before this round of changes: 1.5
+        // strength over 3 linear layers. Later revisions quietly thickened it
+        // to 1.6 / 5 / ease-out, which is why the edge stopped looking like the
+        // blur it used to be. Nothing here paints colour: saturation is left at
+        // its neutral default and the tint is explicitly transparent.
         strength={1.5}
         layers={3}
         curve="linear"
         exponential
         tint="transparent"
-        autoHide={false}
-        saturation={2.5}
+        scrollReveal
+        // The dashboard scrolls an inner <main>, not the window, so the
+        // reveal has to watch that element. `target="page"` alone would read
+        // window.scrollY, which never moves here and would pin the blur off.
+        container={MAIN_SCROLLER}
+        revealDistance={56}
+        revealDuration={380}
+        // Moving the pointer into the blurred edge eases it off so whatever is
+        // under the pointer sharpens up; leaving restores it. 0.3 is the
+        // original value — it is a gentle dip, so the edge never appears to
+        // flicker or vanish as the pointer crosses it.
         hoverIntensity={0.3}
         zIndex={10}
-        style={{
-          opacity: scrolled ? 1 : 0,
-          transition: 'opacity 300ms ease',
-        }}
       />
 
       <div

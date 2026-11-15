@@ -304,6 +304,41 @@ test('DashboardMain and DashboardHeader adjust gutters and bottom clearance in d
   assert.doesNotMatch(headerHtml, /pl-3 pr-4/)
 })
 
+test('the top blur watches the element that actually scrolls', () => {
+  const header = readFileSync(resolve(root, 'src/app/(dashboard)/header.tsx'), 'utf8')
+  const main = readFileSync(resolve(root, 'src/app/(dashboard)/main-container.tsx'), 'utf8')
+
+  // The dashboard scrolls an inner <main>, not the window. A page-targeted
+  // blur would read window.scrollY (always 0 here) and never reveal.
+  assert.match(header, /const MAIN_SCROLLER = '\[data-dashboard-scroll\]'/)
+  assert.match(header, /container=\{MAIN_SCROLLER\}/)
+
+  // Both branches of the main container (full-bleed and standard) carry the hook.
+  const hooks = main.match(/data-dashboard-scroll/g) || []
+  assert.equal(hooks.length, 3, 'the attribute appears on both <main> variants plus the header comment')
+})
+
+test('header drives the progressive top blur from scroll instead of a threshold fade', () => {
+  const header = readFileSync(resolve(root, 'src/app/(dashboard)/header.tsx'), 'utf8')
+
+  // The old implementation toggled a gradient overlay on and off at
+  // scrollTop > 2, which read as a snap. The blur now ramps with scroll.
+  assert.doesNotMatch(header, /scroll-fade-top/)
+  assert.doesNotMatch(header, /setScrolled/)
+
+  assert.match(header, /<GradualBlur/)
+  assert.match(header, /scrollReveal/)
+  assert.match(header, /position="top"/)
+  // No tint: a wash over the blurred band is visible as a colour haze in
+  // light mode, so the ramp is pure blur. Only its reach is themed.
+  assert.doesNotMatch(header, /--scroll-blur-tint/)
+  assert.match(header, /tint="transparent"/)
+  assert.match(header, /height="var\(--scroll-blur-reach\)"/)
+  // A multi-layer ramp, not a single blur band.
+  const layers = header.match(/layers=\{(\d+)\}/)
+  assert.ok(layers && Number(layers[1]) >= 3, 'the top blur should stack several layers')
+})
+
 test('preferences API supports dock_mode and gracefully degrades when DB column is unmigrated', async () => {
   function mockSupabase({ hasDockColumn }) {
     const row = {

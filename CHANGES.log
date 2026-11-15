@@ -240,3 +240,104 @@
   - src/app/(dashboard)/admin/page.tsx, src/app/(dashboard)/admin/agents/ai-usage.tsx: removed outer Card / .card-surface wrappers from graph widgets, sized Appointments wide & tall alongside Traffic Sources, widened Market Share, and polished source/breakdown rows with formatted channel names, valid HSL alpha icon chips, and proportional share bars.
   - Verified: node --test tests/*.test.cjs (38/38 pass), tsc --noEmit clean, eslint 0 errors, next build succeeds.
 
+[2026-11-15 17:20:00] Fix header search-bar contrast in light mode, and make the progressive top blur smooth:
+  - Root cause (contrast): the search field had been reduced to a flat 0.525-alpha tint when the gooey
+    filter was removed, and its text/placeholder/icon still used --muted-foreground — a grey tuned for
+    opaque cards. On a bar that floats over the page that measured 4.5:1 at best and 2.99:1 once the
+    dashboard's near-black chart scrolled behind it.
+  - src/styles/globals.css: search field now has dedicated text tokens in all four palettes
+    (--glass-input-ink / --glass-input-placeholder) instead of inheriting muted-foreground; the field
+    surface is denser (0.90 alpha light / 0.88 dark) so it keeps a readable floor over dark content;
+    popovers moved to their own denser --glass-popover-surface because the search dropdown and the page
+    tooltip carry running text rather than a single label. Removed the now-dead --glass-goo-tint and
+    .goo-tint (nothing has rendered them since the gooey filter removal).
+  - src/components/ui/gooey-input.tsx: the trigger, input, placeholder, search icon and ⌘K chip all use
+    the new ink token; the surface comes from --glass-input-surface rather than the removed goo tint.
+    Measured contrast after the change: light 7.69:1 (ink) / 6.07:1 (placeholder) over a white card,
+    6.19:1 / 4.88:1 over the dark chart; dark 9.84:1 / 7.49:1 over the page.
+  - src/components/ui/gradual-blur.tsx: was a mostly inert port — its `autoHide` reveal was unwired (dead
+    listeners), the tint wash multiplied by a `--gradual-blur-hover` variable nothing ever set, and the
+    header drove it with `opacity: scrolled ? 1 : 0`, which is the snap that read as choppy. Rewrote the
+    reveal as a rAF-tweened number written to `--gradual-blur-reveal`, which scales every layer's blur
+    radius and the tint wash. New props: `reveal` (controlled), `scrollReveal`/`revealDistance` (ramp from
+    scroll offset rather than a threshold) and `revealDuration`. Direct writes under
+    prefers-reduced-motion; first paint writes the current value so a hidden blur cannot flash at mount.
+    The tint wash now takes a real colour, so each theme paints its own wash.
+  - src/app/(dashboard)/header.tsx: replaced the threshold opacity toggle with `scrollReveal` over a
+    5-layer ramp (ease-out, exponential); the old `.scroll-fade-top` gradient and its scroll listener are
+    gone. Fixed a real wiring bug caught before merge: the dashboard scrolls an inner <main>, and
+    `target="page"` read window.scrollY — which never moves there — so the blur would never have revealed.
+    It now watches `[data-dashboard-scroll]` (added to both <main> variants in main-container.tsx).
+  - tests: new tests/gradual-blur.test.cjs (7 cases, real component in jsdom with a controllable clock:
+    ramp is continuous layer-to-layer, reveal tweens instead of snapping, controlled values are honoured,
+    blur radii follow the variable, tint wash only when tinted) and tests/glass-contrast.test.cjs
+    (WCAG maths over every backdrop the header floats on, reading the tokens out of globals.css).
+    tests/gooey-input.test.cjs updated — it still asserted the removed SVG filter, which was the suite's
+    only pre-existing failure. tests/dock-mode.test.cjs gained the header wiring + scroll-container cases.
+    jsdom added as a devDependency for the DOM-level tests.
+  - Verified: node --test tests/*.test.cjs (54/54 pass), tsc --noEmit clean, eslint 0 errors
+    (28 pre-existing warnings unchanged), next build succeeds; end-to-end scroll check against a real
+    scrolling element shows the reveal easing 0 -> 0.171 -> 0.25 for a 14px scroll, 1.0 past the ramp, and
+    back to 0 at the top.
+
+[2026-11-15 18:05:00] Restore the header's glass translucency and the progressive blur's hover response:
+  - The contrast fix above had pushed the search field to 0.90 opacity, which "solved" the number but
+    killed the material — only 10% of the page showed through, so it read as a solid grey pill. Restored
+    to 0.72 light / 0.75 dark (28% / 25% of the backdrop now shows through, ~3x the previous revision)
+    and paid for the transparency with the ink tokens instead: --glass-input-ink 30% -> 24% (light),
+    80% -> 88% (dark); --glass-input-placeholder 36% -> 27% (light), 70% -> 82% (dark). Popovers went
+    0.94 -> 0.86 / 0.88. Worst-case contrast is 5.15:1 ink / 4.57:1 placeholder (light) and 5.55:1 / 4.76:1
+    (dark) over the near-black chart and light photos respectively — still comfortably past AA, where the
+    original 0.525 tint + muted-foreground measured 1.3:1.
+  - src/components/ui/gradual-blur.tsx: the hover response only multiplied the tint wash, which is why it
+    was invisible — the blur itself never changed. `--gradual-blur-hover` now multiplies the blur radius of
+    every layer as well (and still the wash), so moving the pointer into the edge eases the whole ramp off
+    and leaving restores it. Header uses hoverIntensity 0.45, taking the effective blur from 19.2px to
+    8.6px. The backdrop-filter transition has a 280ms floor so the response reads as a fade, not a snap;
+    the factor multiplies the scroll reveal, so hovering an edge that has not begun to reveal cannot pull
+    it into view.
+  - tests/glass-contrast.test.cjs: theme blocks are now located by selector instead of by literal token
+    value (palette tuning no longer breaks the test), and two new cases pin the other half of the
+    contract — every glass surface must stay under 0.88 opacity, and every theme must configure a real
+    backdrop blur (>= 8px). tests/gradual-blur.test.cjs gained the hover behaviour: pointer in softens to
+    the configured factor without thrashing, pointer out restores 1, and hoverIntensity 1 attaches no
+    pointer work at all.
+  - Verified: node --test tests/*.test.cjs (58/58 pass), tsc --noEmit clean, eslint 0 errors, next build
+    succeeds.
+
+[2026-11-15 18:40:00] Put the glass back to full transparency and take the colour out of the edge blur:
+  - The two revisions above both tried to fix search-bar contrast by making the field denser (0.90, then
+    0.72/0.75). The user rejected both: the fix has to be the colour of the text, not the opacity of the
+    glass. --glass-input-surface is now back to the original 0.525 in all four palettes (light
+    rgba(240,240,243,.525), dark rgba(34,34,34,.525), monochrome equivalents), with hover/active back in
+    the same family (0.64 / 0.58). 47.5% of the backdrop shows through every theme.
+  - Contrast is now bought entirely with ink: light --glass-input-ink 24% -> 11% (near-black) and
+    placeholder -> 12%; dark 88% -> 100% (pure white) and placeholder -> 100%. Measured over the worst
+    backdrop each theme faces: light clears 4.77:1 (ink) / 4.64:1 (placeholder) over the near-black chart
+    and 16.1:1 over a white card; dark is 18.0:1 over the page, 17.4:1 over a raised card and 6.0:1 over
+    a photo as the backdrop blur actually delivers it. For reference the original 0.525 tint with
+    --muted-foreground measured 1.3:1 (light) and 1.7:1 (dark) in the same spots.
+  - The one honest limit, kept visible in the tests rather than hidden: 0.525 dark glass over a full-bleed
+    paper-white photo composes to #818078, where pure white is 3.94:1 — under AA for 14px text. No ink can
+    clear 4.5:1 there without either densifying the glass (rejected) or darkening dark-mode text
+    (rejected). It still clears the 3:1 UI floor and is 1.5x the old grey, and the 20px backdrop blur
+    pulls real photos toward the mid-tone that measures 6:1.
+  - Removed the colour from the progressive blur. --scroll-blur-tint is deleted from all four palettes and
+    the header now passes tint="transparent" explicitly; GradualBlur only renders its wash for a real
+    tint, so there is no overlay left to be visible over a light page.
+  - Root cause of "the blur is not the same as before": the geometry had drifted while the earlier
+    revisions were tuned — strength 1.5 -> 1.6, layers 3 -> 5, curve linear -> ease-out, reach 6rem, and
+    saturation 1.12 (the original shipped 2.5, which amplified whatever colour sat under the edge — a
+    second source of the light-mode haze). Restored to the original 1.5 strength over 3 linear layers,
+    linear curve, 5.5rem reach, and saturation back to its neutral default of 1, which emits no
+    saturate() at all. Effective blur is 18.0px at rest easing to 5.4px under the pointer via the
+    original hoverIntensity 0.3 (was 0.45).
+  - The scroll ramp, the reduced-motion bypass and the hover response are unchanged: the blur still grows
+    out of the page over 56px / 380ms with no threshold.
+  - tests: glass-contrast now pins the field alpha to exactly 0.525 in every theme (a denser surface for a
+    passing number is the exact regression that shipped twice), pins the original blur geometry, and
+    asserts the tint token cannot come back. dock-mode's tint assertion is inverted to require the opt-out.
+    gradual-blur gained a case proving a tintless stack emits no saturate() and no wash. 60 tests total.
+  - Verified: node --test tests/*.test.cjs (60/60 pass), tsc --noEmit clean, eslint 0 errors (28
+    pre-existing warnings unchanged), next build succeeds; compiled CSS confirms #f0f0f386 (=0.525) and no
+    scroll-blur-tint in the shipped bundle.

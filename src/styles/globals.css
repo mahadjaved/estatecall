@@ -79,9 +79,6 @@
     --chart-4: 142 70% 45%;
     --chart-5: 38 92% 50%;
 
-    /* Scroll fade base color — theme-aware via CSS variable */
-    --scroll-fade: var(--primary);
-
     /* Floating header glass — mirrors the dock panel treatment (see
        src/components/dock/Dock.css THEMES): a translucent tinted surface
        over a backdrop blur, hairline edge, inner top highlight, and a soft
@@ -94,15 +91,32 @@
     --glass-shadow: 0 10px 30px -12px rgba(24, 24, 27, 0.25), 0 3px 10px -6px rgba(24, 24, 27, 0.12);
     /* The search field tints itself a notch stronger than the other chips so
        its hover / press transitions stay visible against the page background
-       (its old solid fill was near-identical to it, hiding the animation). */
-    --glass-input-surface: rgba(233, 237, 241, 0.85);
-    --glass-input-surface-hover: rgba(243, 246, 249, 0.92);
-    --glass-input-surface-active: rgba(224, 229, 234, 0.9);
-    /* Gooey search liquid tint. Alpha 0.525 is deliberate: the gooey SVG
-       filter thresholds alpha with A_out = 20·A_in − 10, so 0.525 renders at
-       ~0.5 and stays translucent, while the merge bridge stacks denser. */
-    --glass-goo-tint: rgba(240, 240, 243, 0.525);
+       (its old solid fill was near-identical to it, hiding the animation).
+       The alpha here is the original, deliberately translucent value: the page
+       has to read through the bar. Because a 0.525 wash leaves the text very
+       little to lean on, legibility is bought with the colour of the text (see
+       the ink tokens below), never by making the surface more opaque. */
+    --glass-input-surface: rgba(240, 240, 243, 0.525);
+    --glass-input-surface-hover: rgba(246, 246, 249, 0.64);
+    --glass-input-surface-active: rgba(236, 236, 240, 0.58);
+    /* Search field text. At 0.525 alpha the composed bar is roughly #f7f7f9
+       over a white card but #83878f where the dashboard's near-black chart
+       scrolls behind it, so the clear ink lightness is 13%. 11% keeps that
+       floor at 4.8:1 (still 16:1 over a white card) — i.e. the grey is fixed
+       by darkening the text, which is the only lever that does not cost
+       transparency. */
+    --glass-input-ink: 220 12% 11%;
+    --glass-input-placeholder: 220 10% 12%;
+    /* Floating panels that carry running text — the search dropdown and the
+       page-indicator tooltip — sit a notch denser than the chips because they
+       are read rather than recognised, and blur alone cannot keep 12–14px grey
+       at a fixed contrast. Still translucent: content behind is visible. */
+    --glass-popover-surface: rgba(250, 250, 251, 0.86);
     --glass-backdrop: blur(20px) saturate(1.4);
+    /* How far down the page the header's progressive blur reaches. The ramp
+       paints no colour of its own — a tint over the blurred band reads as a
+       coloured haze in light mode. */
+    --scroll-blur-reach: 5.5rem;
 
     --wa-panel: #ffffff;
     --wa-border: #e9edef;
@@ -188,8 +202,6 @@
     --chart-4: 142 65% 50%;
     --chart-5: 38 85% 60%;
 
-    --scroll-fade: 0 0% 0%;
-
     /* Dark glass — pure neutral charcoal (no violet or cool tint) matched to
        the #0a0a0a page and dock panel tokens so header chips, search, and dock
        share an identical neutral dark glass surface. */
@@ -199,11 +211,20 @@
     --glass-edge: rgba(255, 255, 255, 0.08);
     --glass-highlight: rgba(255, 255, 255, 0.06);
     --glass-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.6), 0 3px 10px -6px rgba(0, 0, 0, 0.45);
-    --glass-input-surface: rgba(32, 32, 32, 0.82);
-    --glass-input-surface-hover: rgba(44, 44, 44, 0.88);
-    --glass-input-surface-active: rgba(24, 24, 24, 0.86);
-    --glass-goo-tint: rgba(34, 34, 34, 0.525);
+    --glass-input-surface: rgba(34, 34, 34, 0.525);
+    --glass-input-surface-hover: rgba(44, 44, 44, 0.64);
+    --glass-input-surface-active: rgba(30, 30, 30, 0.58);
+    /* Search field text: pure white. The bar is deeply translucent, so the
+       text is the only thing keeping it readable — white measures 18:1 over
+       the page and ~6:1 where a listing photo scrolls behind the bar (the
+       backdrop blur flattens those to mid-tones). The old 64% grey managed
+       1.7:1 in the same spot. */
+    --glass-input-ink: 0 0% 100%;
+    --glass-input-placeholder: 0 0% 100%;
+    --glass-popover-surface: rgba(24, 24, 24, 0.88);
     --glass-backdrop: blur(20px) saturate(1.05);
+    /* How far down the page the header's progressive blur reaches. */
+    --scroll-blur-reach: 5.5rem;
 
     --wa-panel: #111b21;
     --wa-border: #222d34;
@@ -285,8 +306,6 @@
     --chart-4: 0 0% 75%;
     --chart-5: 0 0% 85%;
 
-    --scroll-fade: 0 0% 82%;
-
     /* Monochrome glass — the light glass with the brand tint removed. */
     --glass-surface: rgba(248, 248, 248, 0.8);
     --glass-surface-hover: rgba(252, 252, 252, 0.88);
@@ -294,11 +313,17 @@
     --glass-edge: rgba(24, 24, 27, 0.08);
     --glass-highlight: rgba(255, 255, 255, 0.95);
     --glass-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.22), 0 3px 10px -6px rgba(0, 0, 0, 0.1);
-    --glass-input-surface: rgba(240, 240, 240, 0.85);
-    --glass-input-surface-hover: rgba(248, 248, 248, 0.92);
-    --glass-input-surface-active: rgba(232, 232, 232, 0.9);
-    --glass-goo-tint: rgba(248, 248, 248, 0.525);
+    /* Same translucency as the teal light theme (and the same original 0.525
+       alpha); monochrome's fill is fully neutral, so its ink matches the teal
+       palette's. */
+    --glass-input-surface: rgba(240, 240, 240, 0.525);
+    --glass-input-surface-hover: rgba(246, 246, 246, 0.64);
+    --glass-input-surface-active: rgba(236, 236, 236, 0.58);
+    --glass-input-ink: 0 0% 11%;
+    --glass-input-placeholder: 0 0% 12%;
+    --glass-popover-surface: rgba(252, 252, 252, 0.86);
     --glass-backdrop: blur(20px) saturate(1.2);
+    --scroll-blur-reach: 5.5rem;
   }
 
   /* Monochrome dark-base variant — applied as .monochrome-dark or .dark.monochrome */
@@ -369,8 +394,6 @@
     --chart-4: 0 0% 35%;
     --chart-5: 0 0% 20%;
 
-    --scroll-fade: 0 0% 0%;
-
     /* Monochrome dark glass — matches the pure neutral dark glass tokens. */
     --glass-surface: rgba(26, 26, 26, 0.76);
     --glass-surface-hover: rgba(38, 38, 38, 0.82);
@@ -378,11 +401,20 @@
     --glass-edge: rgba(255, 255, 255, 0.08);
     --glass-highlight: rgba(255, 255, 255, 0.06);
     --glass-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.6), 0 3px 10px -6px rgba(0, 0, 0, 0.45);
-    --glass-input-surface: rgba(32, 32, 32, 0.82);
-    --glass-input-surface-hover: rgba(44, 44, 44, 0.88);
-    --glass-input-surface-active: rgba(24, 24, 24, 0.86);
-    --glass-goo-tint: rgba(34, 34, 34, 0.525);
+    --glass-input-surface: rgba(34, 34, 34, 0.525);
+    --glass-input-surface-hover: rgba(44, 44, 44, 0.64);
+    --glass-input-surface-active: rgba(30, 30, 30, 0.58);
+    /* Search field text: pure white. The bar is deeply translucent, so the
+       text is the only thing keeping it readable — white measures 18:1 over
+       the page and ~6:1 where a listing photo scrolls behind the bar (the
+       backdrop blur flattens those to mid-tones). The old 64% grey managed
+       1.7:1 in the same spot. */
+    --glass-input-ink: 0 0% 100%;
+    --glass-input-placeholder: 0 0% 100%;
+    --glass-popover-surface: rgba(24, 24, 24, 0.88);
     --glass-backdrop: blur(20px) saturate(1.05);
+    /* How far down the page the header's progressive blur reaches. */
+    --scroll-blur-reach: 5.5rem;
   }
 }
 
@@ -464,20 +496,16 @@
     background-color: hsl(var(--card));
   }
 
+  /* Glass panel for floating content. The fill is denser than a header chip
+     (--glass-popover-surface) because these panels carry paragraphs and
+     result labels, and it still carries the blur so the page reads through. */
   .popover-surface {
     @apply rounded-xl border text-popover-foreground;
-    background-color: var(--glass-surface);
+    background-color: var(--glass-popover-surface);
     border-color: var(--glass-edge);
     -webkit-backdrop-filter: var(--glass-backdrop);
     backdrop-filter: var(--glass-backdrop);
     box-shadow: var(--glass-shadow);
-  }
-
-  /* Gooey search liquid tint (src/components/ui/gooey-input.tsx). The color
-     lives here rather than in Tailwind classes so the tint can be tuned per
-     theme in one place; the gooey SVG filter's alpha threshold does the rest. */
-  .goo-tint {
-    background-color: var(--glass-goo-tint);
   }
 }
 
@@ -542,6 +570,19 @@
     background-color: var(--glass-input-surface-active);
   }
 
+  /* Search field text. The field sits over the scrolling page, so its resting
+     text and placeholder take the dedicated --glass-input-ink values instead
+     of --muted-foreground (which is tuned for opaque card surfaces and loses
+     too much contrast on a translucent bar). */
+  .glass-input-ink {
+    color: hsl(var(--glass-input-ink));
+  }
+
+  .glass-input-ink::placeholder {
+    color: hsl(var(--glass-input-placeholder));
+    opacity: 1;
+  }
+
   .gradient-mesh {
     background-color: hsl(var(--background));
     background-image:
@@ -572,45 +613,6 @@
 
   .animate-fade-in {
     animation: fadeUp 0.35s ease-out both;
-  }
-
-  /* Theme-aware scroll fade using --scroll-fade variable */
-  .scroll-fade-top {
-    background-image: linear-gradient(
-      to bottom,
-      hsl(var(--scroll-fade) / 0.28) 0%,
-      hsl(var(--scroll-fade) / 0.12) 45%,
-      hsl(var(--scroll-fade) / 0) 100%
-    );
-  }
-
-  .dark .scroll-fade-top {
-    background-image: linear-gradient(
-      to bottom,
-      hsl(var(--scroll-fade) / 0.95) 0%,
-      hsl(var(--scroll-fade) / 0.6) 45%,
-      hsl(var(--scroll-fade) / 0) 100%
-    );
-  }
-
-  .monochrome .scroll-fade-top {
-    background-image: linear-gradient(
-      to bottom,
-      hsl(var(--scroll-fade) / 0.35) 0%,
-      hsl(var(--scroll-fade) / 0.15) 45%,
-      hsl(var(--scroll-fade) / 0) 100%
-    );
-  }
-
-  .monochrome-dark .scroll-fade-top,
-  .dark.monochrome .scroll-fade-top,
-  .monochrome.dark .scroll-fade-top {
-    background-image: linear-gradient(
-      to bottom,
-      hsl(var(--scroll-fade) / 0.95) 0%,
-      hsl(var(--scroll-fade) / 0.6) 45%,
-      hsl(var(--scroll-fade) / 0) 100%
-    );
   }
 
   /* Sonner hardcodes a `font-family` on [data-sonner-toaster] (its own
