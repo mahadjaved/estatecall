@@ -31,7 +31,7 @@ export function ModeToggle() {
 
   if (!mounted) {
     return (
-      <Button variant="outline" size="icon" className="rounded-xl w-9 h-9 shadow-soft">
+      <Button variant="outline" size="icon" className="glass-pill rounded-full w-9 h-9">
         <Sun className="h-[1.2rem] w-[1.2rem]" />
       </Button>
     )
@@ -44,7 +44,7 @@ export function ModeToggle() {
           variant="outline"
           size="icon"
           onClick={toggle}
-          className="relative rounded-xl w-9 h-9 border-input bg-background shadow-soft hover:bg-accent hover:text-accent-foreground transition-colors"
+          className="glass-pill relative rounded-full w-9 h-9 transition-colors"
           aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
         >
           <Sun
