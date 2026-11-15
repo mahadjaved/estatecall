@@ -98,6 +98,10 @@
     --glass-input-surface: rgba(233, 237, 241, 0.85);
     --glass-input-surface-hover: rgba(243, 246, 249, 0.92);
     --glass-input-surface-active: rgba(224, 229, 234, 0.9);
+    /* Gooey search liquid tint. Alpha 0.525 is deliberate: the gooey SVG
+       filter thresholds alpha with A_out = 20·A_in − 10, so 0.525 renders at
+       ~0.5 and stays translucent, while the merge bridge stacks denser. */
+    --glass-goo-tint: rgba(240, 240, 243, 0.525);
 
     --wa-panel: #ffffff;
     --wa-border: #e9edef;
@@ -197,6 +201,7 @@
     --glass-input-surface: rgba(46, 43, 55, 0.78);
     --glass-input-surface-hover: rgba(58, 55, 68, 0.86);
     --glass-input-surface-active: rgba(36, 34, 44, 0.84);
+    --glass-goo-tint: rgba(38, 35, 46, 0.525);
 
     --wa-panel: #111b21;
     --wa-border: #222d34;
@@ -290,6 +295,7 @@
     --glass-input-surface: rgba(240, 240, 240, 0.85);
     --glass-input-surface-hover: rgba(248, 248, 248, 0.92);
     --glass-input-surface-active: rgba(232, 232, 232, 0.9);
+    --glass-goo-tint: rgba(248, 248, 248, 0.525);
   }
 
   /* Monochrome dark-base variant — applied as .monochrome-dark or .dark.monochrome */
@@ -372,6 +378,7 @@
     --glass-input-surface: rgba(48, 48, 48, 0.78);
     --glass-input-surface-hover: rgba(58, 58, 58, 0.86);
     --glass-input-surface-active: rgba(37, 37, 37, 0.84);
+    --glass-goo-tint: rgba(40, 40, 40, 0.525);
   }
 }
 
@@ -457,6 +464,13 @@
     @apply rounded-xl border bg-popover text-popover-foreground;
     box-shadow: var(--shadow-dropdown);
     background-color: hsl(var(--popover));
+  }
+
+  /* Gooey search liquid tint (src/components/ui/gooey-input.tsx). The color
+     lives here rather than in Tailwind classes so the tint can be tuned per
+     theme in one place; the gooey SVG filter's alpha threshold does the rest. */
+  .goo-tint {
+    background-color: var(--glass-goo-tint);
   }
 }
 
