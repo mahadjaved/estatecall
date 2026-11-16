@@ -123,7 +123,7 @@ function ThreadMessage({ message, reveal }: { message: AssistantMessage; reveal:
  * as the border taking the ring colour inside a soft halo.
  */
 const COMPOSER_CLASS = [
-  'flex h-auto w-full shrink-0 items-center justify-between gap-3 rounded-xl border-border bg-card px-4 py-3 shadow-xs',
+  'flex h-auto w-full shrink-0 items-center justify-between gap-3 rounded-full border-border bg-card px-3.5 py-2.5 shadow-xs',
   'has-[[data-slot=input-group-control]:focus-visible]:border-ring',
   'has-[[data-slot=input-group-control]:focus-visible]:ring-[3px]',
   'has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20',

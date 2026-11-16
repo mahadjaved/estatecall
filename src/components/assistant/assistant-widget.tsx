@@ -10,7 +10,7 @@ import { useDockMode } from '@/hooks/use-dock-mode'
 import { useAssistantStore } from '@/store/assistant'
 import { cn } from '@/lib/utils'
 import { AssistantOrb, type AssistantOrbState } from './assistant-orb'
-import { ANCHOR_BOTTOM_REM, getAssistantAnchor } from './placement'
+import { anchorBottomRem, getAssistantAnchor } from './placement'
 import { useOrbPosition } from './use-orb-position'
 
 // The panel is only needed once the orb is used, so it loads on demand (and
@@ -139,7 +139,9 @@ function AssistantLauncher({ isOwner }: { isOwner: boolean }) {
   // which case it sits just above that row.
   const anchor = getAssistantAnchor({ dock, navButton })
   const measuredBottom = useOrbPosition(orbRef, anchor)
-  const bottom = measuredBottom === null ? `${ANCHOR_BOTTOM_REM[anchor]}rem` : `${measuredBottom}px`
+  // The fallback mirrors the measured answer (same base) so the orb does not
+  // slide from the worst case to the corner when the first measurement lands.
+  const bottom = measuredBottom === null ? `${anchorBottomRem(anchor)}rem` : `${measuredBottom}px`
   const orbState: AssistantOrbState = thinking
     ? 'thinking'
     : listening

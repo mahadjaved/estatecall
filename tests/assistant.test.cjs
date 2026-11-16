@@ -69,6 +69,16 @@ test('the orb is anchored above the dock or the phone navigation button', () => 
   assert.ok(ANCHOR_BOTTOM_REM['above-dock'] > ANCHOR_BOTTOM_REM.corner)
 })
 
+test('the dock anchor rests at the corner and lifts only over a measured row', () => {
+  const { anchorBottomRem, ANCHOR_BOTTOM_REM } = placement
+  // In dock mode the dock itself is measured as a row, so the base is the
+  // corner; the worst case stays reserved for the page padding.
+  assert.equal(anchorBottomRem('above-dock'), ANCHOR_BOTTOM_REM.corner)
+  assert.equal(anchorBottomRem('corner'), 1.5)
+  assert.equal(anchorBottomRem('above-nav-button'), 5.25)
+  assert.equal(anchorBottomRem('above-dock'), anchorBottomRem('corner'))
+})
+
 test('scrolling pages reserve room for the orb and fitted pages do not', () => {
   const { reservesOrbClearance } = placement
   for (const path of ['/admin', '/admin/leads', '/admin/flows/abc', '/admin/settings']) {
@@ -179,6 +189,33 @@ test('in dock mode the orb clears a composer that ends above the dock', () => {
   })
   assert.equal(geometry.bottom, 800 - 660 + placement.ORB_GAP)
   assert.deepEqual(geometry.clearances, [placement.ORB_GAP + placement.ORB_SIZE + placement.ORB_AIR])
+})
+
+test('a dock that stops short of the orb leaves it tucked in the corner', () => {
+  // 1440px wide: the centred dock ends at x=1140, well left of the orb.
+  const geometry = placement.resolveOrbGeometry({
+    viewportHeight: 800,
+    anchorBottom: 24,
+    orbLeft: 1360,
+    orbRight: 1416,
+    rows: [box(300, 728, 1140, 788)],
+    scrollAreas: [],
+  })
+  assert.equal(geometry.bottom, 24)
+})
+
+test('a dock reaching under the orb lifts it just above the dock', () => {
+  // The dock spans x=600..1440 and the orb sits over it at 1360..1416, so
+  // the orb has to clear the dock's top (72px from the bottom edge).
+  const geometry = placement.resolveOrbGeometry({
+    viewportHeight: 800,
+    anchorBottom: 24,
+    orbLeft: 1360,
+    orbRight: 1416,
+    rows: [box(600, 728, 1440, 788)],
+    scrollAreas: [],
+  })
+  assert.equal(geometry.bottom, 72 + placement.ORB_GAP)
 })
 
 test('scroll areas the orb does not cover get no clearance', () => {

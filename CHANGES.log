@@ -393,3 +393,26 @@
     motion; no WebGL; owner and team-member roles; the keyboard paths above. Not checked: a real Supabase
     project, Safari and Firefox, a physical phone.
   - docs/personal-assistant-plan.md: status line and section 13 brought in line with what was built.
+[2026-11-16 23:26:13] Fixed three AI Globe Assistant (orb) UI bugs reported after phase 1:
+  - Placement: in dock mode the orb floated above empty space instead of tucking into the bottom-right
+    corner. use-orb-position.ts now feeds the floating dock's own box into resolveOrbGeometry as one more
+    row (the dock is centred, so on wide screens it clears the orb and the existing underOrb filter drops
+    it; on narrow ones it lifts the orb just above it), and the dock anchor rests at the corner via a new
+    pure helper anchorBottomRem() in placement.ts instead of the 5.5rem worst case. The widget's fallback
+    bottom uses the same helper, so the orb no longer slides 88px -> 24px when the first measurement
+    lands. ANCHOR_BOTTOM_REM['above-dock'] keeps its value: main-container.tsx still reserves the worst
+    case as page padding, so nothing about the pb-[9.5rem] contract or existing tests changed. The dock is
+    measured at rest only (not ResizeObserver-observed) so its hover magnification cannot cause jitter.
+    Strands.jsx/Strands.css untouched.
+  - Composer: the chat composer is now a pill (rounded-xl -> rounded-full, px-4 py-3 -> px-3.5 py-2.5)
+    in chat-panel.tsx.
+  - Pulse: the globe now visibly pulses while the AI is responding. assistant-orb.tsx renders a
+    framer-motion motion.button whose animate is scale [1, 1.1, 1] over 1.15s ease-in-out, repeating,
+    only when state === 'thinking' (text and voice sends both set it; phase 1 has no speaking state;
+    listening is the user talking, not the AI). The widget's MotionConfig reducedMotion="user" stops it
+    for reduced-motion users. AssistantOrbProps now omits the native drag/animation event props that
+    motion.button redefines. No CSS files changed; Strands.jsx untouched.
+  - Tests: tests/assistant.test.cjs +3 (anchorBottomRem values; dock clear of the orb leaves bottom 24;
+    dock reaching under the orb lifts it to 72 + ORB_GAP).
+  - Verified: node --test tests/*.test.cjs (81/81 pass; 78 existing + 3 new), tsc --noEmit clean,
+    eslint 0 errors with the same 28 pre-existing warnings, next build succeeds.
