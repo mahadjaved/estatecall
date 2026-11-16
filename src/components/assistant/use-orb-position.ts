@@ -32,7 +32,8 @@ const SETTLE_MS = 750
  */
 export function useOrbPosition(
   orbRef: RefObject<HTMLElement>,
-  anchor: AssistantAnchor
+  anchor: AssistantAnchor,
+  dockVisible: boolean
 ): number | null {
   const [bottom, setBottom] = useState<number | null>(null)
 
@@ -53,12 +54,19 @@ export function useOrbPosition(
         observer?.observe(element, { box: 'border-box' })
       }
       for (const element of observed) {
-        if (regions.has(element)) continue
+        if (regions.has(element) || element.matches('.dock[aria-label="Dock"]')) continue
         observed.delete(element)
         observer?.unobserve(element)
       }
 
-      const rows: Box[] = []
+      // Dock mode can leave the corner empty on wide screens but overlap it on
+      // narrow ones. Measure the actual dock instead of always raising the orb.
+      const dock = dockVisible ? document.querySelector<HTMLElement>('.dock[aria-label="Dock"]') : null
+      if (dock && !observed.has(dock)) {
+        observed.add(dock)
+        observer?.observe(dock, { box: 'border-box' })
+      }
+      const rows: Box[] = dock ? [dock.getBoundingClientRect()] : []
       const scrollAreas: Box[] = []
       const scrollElements: { element: HTMLElement; restsAtEnd: boolean }[] = []
       for (const [element, role] of regions) {
@@ -149,7 +157,7 @@ export function useOrbPosition(
         if (role !== 'row') element.style.removeProperty(ORB_CLEARANCE_PROPERTY)
       }
     }
-  }, [orbRef, anchor])
+  }, [orbRef, anchor, dockVisible])
 
   return bottom
 }

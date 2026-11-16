@@ -3,6 +3,8 @@
 import { PREVIEW_REPLY_DELAY_MS, previewReply } from '@/components/assistant/preview'
 import { useAssistantStore, type AssistantVia } from '@/store/assistant'
 
+let revealTimer: ReturnType<typeof setTimeout> | undefined
+
 /**
  * Send one command to the assistant.
  *
@@ -17,11 +19,16 @@ export async function sendAssistantMessage(text: string, via: AssistantVia = 'te
   const store = useAssistantStore.getState()
   if (!command || store.thinking) return
 
+  clearTimeout(revealTimer)
+  store.setResponding(false)
   store.addMessage({ role: 'user', text: command, via })
   store.setThinking(true)
   try {
     await new Promise((resolve) => setTimeout(resolve, PREVIEW_REPLY_DELAY_MS))
+    store.setResponding(true)
     store.addMessage({ role: 'assistant', text: previewReply(command), via })
+    // Match the word-reveal budget, even if the panel closes mid-reply.
+    revealTimer = setTimeout(() => useAssistantStore.getState().setResponding(false), 1750)
   } finally {
     store.setThinking(false)
   }

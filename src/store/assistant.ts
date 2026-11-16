@@ -20,6 +20,8 @@ interface AssistantState {
   thinking: boolean
   /** The Voice tab is capturing. */
   listening: boolean
+  /** A newly arrived reply is being revealed or spoken. */
+  responding: boolean
   messages: AssistantMessage[]
 
   setOpen: (open: boolean) => void
@@ -27,6 +29,7 @@ interface AssistantState {
   setTab: (tab: AssistantTab) => void
   setThinking: (thinking: boolean) => void
   setListening: (listening: boolean) => void
+  setResponding: (responding: boolean) => void
   addMessage: (message: Omit<AssistantMessage, 'id'>) => string
 }
 
@@ -42,6 +45,7 @@ export const useAssistantStore = create<AssistantState>((set) => ({
   tab: 'chat',
   thinking: false,
   listening: false,
+  responding: false,
   messages: [],
 
   // Closing ends voice capture: there is no way to stop it from a closed panel.
@@ -52,6 +56,7 @@ export const useAssistantStore = create<AssistantState>((set) => ({
   setTab: (tab) => set(tab === 'voice' ? { tab } : { tab, listening: false }),
   setThinking: (thinking) => set({ thinking }),
   setListening: (listening) => set({ listening }),
+  setResponding: (responding) => set({ responding }),
   addMessage: (message) => {
     nextMessageId += 1
     const id = `m${nextMessageId}`

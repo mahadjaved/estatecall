@@ -28,9 +28,9 @@ export const ANCHOR_BOTTOM_REM: Record<AssistantAnchor, number> = {
 }
 
 export function getAssistantAnchor(options: { dock: boolean; navButton: boolean }): AssistantAnchor {
-  // Dock mode replaces the sidebar on every screen size, phones included, so
-  // there is no navigation button to clear when it is on.
-  if (options.dock) return 'above-dock'
+  // The centered dock only needs clearance when it actually overlaps the orb.
+  // Its bounds are measured with the other corner controls.
+  if (options.dock) return 'corner'
   return options.navButton ? 'above-nav-button' : 'corner'
 }
 

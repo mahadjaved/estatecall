@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic'
 import { forwardRef, useCallback, useState, type ButtonHTMLAttributes } from 'react'
+import { motion as Motion, useReducedMotion } from 'framer-motion'
 import { useTheme } from 'next-themes'
 import { cn } from '@/lib/utils'
 
@@ -43,6 +44,8 @@ export const AssistantOrb = forwardRef<HTMLButtonElement, AssistantOrbProps>(fun
   const [unavailable, setUnavailable] = useState(false)
   const showFallback = useCallback(() => setUnavailable(true), [])
   const motion = ORB_MOTION[state]
+  const reducedMotion = useReducedMotion()
+  const active = state === 'thinking' || state === 'listening'
 
   return (
     <button
@@ -56,6 +59,12 @@ export const AssistantOrb = forwardRef<HTMLButtonElement, AssistantOrbProps>(fun
       )}
       {...props}
     >
+      <Motion.span
+        aria-hidden
+        className="absolute inset-0 rounded-full"
+        animate={!reducedMotion && active ? { scale: [1, 1.16, 1] } : { scale: 1 }}
+        transition={!reducedMotion && active ? { duration: 0.9, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.2 }}
+      >
       {unavailable ? (
         <span
           aria-hidden
@@ -76,6 +85,7 @@ export const AssistantOrb = forwardRef<HTMLButtonElement, AssistantOrbProps>(fun
           />
         </span>
       )}
+      </Motion.span>
     </button>
   )
 })
