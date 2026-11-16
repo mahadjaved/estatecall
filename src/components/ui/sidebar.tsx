@@ -55,7 +55,7 @@ export function useSidebar() {
  *  Also respects Chrome's "Desktop site" on mobile: when UA says desktop (no Mobi/Android),
  *  treat as desktop even on small viewport, so phone in desktop mode gets true desktop layout.
  */
-function useIsMobile() {
+export function useIsMobile() {
   const [isMobile, setIsMobile] = React.useState(false)
   React.useEffect(() => {
     const check = () => {

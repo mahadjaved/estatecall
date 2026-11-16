@@ -71,6 +71,7 @@ function autoGrow(el: HTMLTextAreaElement) {
 }
 import type { Conversation, InboxFilter, Message, PublicConfig, Tag } from './types'
 import { cn } from '@/lib/utils'
+import { ORB_CLEARANCE, useKeepOrbAbove, useOrbClearance } from '@/hooks/use-assistant-corner'
 import { useDeepLinkAction } from '@/hooks/use-deep-link-action'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { addToast } from '@/lib/toast-store'
@@ -126,6 +127,15 @@ export default function WhatsAppPage() {
 
   const bottomRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
+  // The in-app assistant's orb floats in the bottom-right corner, where the
+  // composer ends in Send. These let it rest just above the composer (and an
+  // attachment waiting to be sent), and keep the newest message clear of it.
+  // On a phone the chat list fills the screen, so its last row gets the same
+  // room; on wider screens the list is nowhere near the orb and gets none.
+  const chatListRef = useOrbClearance()
+  const threadRef = useOrbClearance('end')
+  const attachmentRowRef = useKeepOrbAbove()
+  const composerRowRef = useKeepOrbAbove()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const activeIdRef = useRef<string | null>(null)
   activeIdRef.current = activeId
@@ -671,7 +681,7 @@ export default function WhatsAppPage() {
           </div>
 
           {/* Conversation rows */}
-          <div className="flex-1 overflow-y-auto">
+          <div ref={chatListRef} className="flex-1 overflow-y-auto">
             {filtered.length === 0 ? (
               <div className="px-8 py-16 text-center">
                 <p className="text-[14px]" style={{ color: theme.textSecondary }}>
@@ -754,6 +764,7 @@ export default function WhatsAppPage() {
                 )
               })
             )}
+            {filtered.length > 0 && <div style={{ height: ORB_CLEARANCE }} />}
           </div>
         </aside>
 
@@ -892,6 +903,7 @@ export default function WhatsAppPage() {
 
               {/* Message list */}
               <div
+                ref={threadRef}
                 className="flex-1 overflow-y-auto py-4 space-y-2"
                 style={{
                   background: theme.chatBg,
@@ -929,7 +941,12 @@ export default function WhatsAppPage() {
                     </div>
                   ))
                 )}
-                <div ref={bottomRef} />
+                {/* Room for the assistant's orb under the newest message; no
+                    height when the orb is elsewhere or off. */}
+                <div
+                  ref={bottomRef}
+                  style={!loadingThread && groups.length > 0 ? { height: ORB_CLEARANCE } : undefined}
+                />
               </div>
 
               {/* Errors */}
@@ -950,6 +967,7 @@ export default function WhatsAppPage() {
               {/* Attachment preview */}
               {attachment && (
                 <div
+                  ref={attachmentRowRef}
                   className="flex items-center gap-3 px-4 py-2.5 shrink-0"
                   style={{ background: theme.composerBg, borderTop: `1px solid ${theme.border}` }}
                 >
@@ -979,6 +997,7 @@ export default function WhatsAppPage() {
 
               {/* Composer */}
               {canEdit ? <div
+                ref={composerRowRef}
                 className="shrink-0 flex items-end gap-2 px-4 py-2"
                 style={{ background: theme.composerBg }}
               >

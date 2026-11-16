@@ -14,6 +14,7 @@ import {
   User,
   X,
 } from 'lucide-react'
+import { ORB_CLEARANCE, useOrbClearance } from '@/hooks/use-assistant-corner'
 import { Avatar, WA, formatPhone } from './ui'
 import type { Conversation, ContactNote, LeadRef, Tag } from './types'
 
@@ -27,6 +28,7 @@ interface Props {
 const SWATCHES = ['#25D366', '#2563eb', '#f59e0b', '#ef4444', '#8b5cf6', '#0891b2', '#65a30d', '#db2777']
 
 export default function ContactSidebar({ conversation, readOnly = false, onClose, onUpdated }: Props) {
+  const scrollRef = useOrbClearance()
   const [loading, setLoading] = useState(true)
   const [tags, setTags] = useState<Tag[]>([])
   const [allTags, setAllTags] = useState<Tag[]>([])
@@ -176,7 +178,20 @@ export default function ContactSidebar({ conversation, readOnly = false, onClose
         </button>
       </div>
 
-      <div style={{ flex: 1, overflowY: 'auto', padding: '18px 14px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      {/* The in-app assistant's orb floats over this panel's bottom-right
+          corner. The extra bottom padding lets the last note scroll clear of
+          it; without the orb it is the usual 18px. */}
+      <div
+        ref={scrollRef}
+        style={{
+          flex: 1,
+          overflowY: 'auto',
+          padding: `18px 14px calc(18px + ${ORB_CLEARANCE})`,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '20px',
+        }}
+      >
         {loading ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: '30px' }}>
             <Loader2 className="w-5 h-5 animate-spin" style={{ color: WA.icon }} />
