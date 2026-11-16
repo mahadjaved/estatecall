@@ -59,12 +59,12 @@ const placement = createLoader()('src/components/assistant/placement.ts')
 // A 1280x800 desktop: the orb is 56px wide and 24px in from the right.
 const desktop = { viewportHeight: 800, anchorBottom: 24, orbLeft: 1200, orbRight: 1256 }
 
-test('the orb is anchored above the dock or the phone navigation button', () => {
+test('the orb stays in the corner unless the phone navigation button is there', () => {
   const { getAssistantAnchor, ANCHOR_BOTTOM_REM } = placement
   assert.equal(getAssistantAnchor({ dock: false, navButton: false }), 'corner')
   assert.equal(getAssistantAnchor({ dock: false, navButton: true }), 'above-nav-button')
-  // Dock mode replaces the navigation button, so the dock wins.
-  assert.equal(getAssistantAnchor({ dock: true, navButton: true }), 'above-dock')
+  // Dock overlap is measured dynamically instead of raising it everywhere.
+  assert.equal(getAssistantAnchor({ dock: true, navButton: true }), 'corner')
   assert.ok(ANCHOR_BOTTOM_REM['above-nav-button'] > ANCHOR_BOTTOM_REM.corner)
   assert.ok(ANCHOR_BOTTOM_REM['above-dock'] > ANCHOR_BOTTOM_REM.corner)
 })
@@ -179,6 +179,13 @@ test('in dock mode the orb clears a composer that ends above the dock', () => {
   })
   assert.equal(geometry.bottom, 800 - 660 + placement.ORB_GAP)
   assert.deepEqual(geometry.clearances, [placement.ORB_GAP + placement.ORB_SIZE + placement.ORB_AIR])
+})
+
+test('a centered dock only raises the orb when their bounds overlap', () => {
+  const clearDock = box(300, 728, 900, 788)
+  const overlappingDock = box(300, 728, 1240, 788)
+  assert.equal(placement.resolveOrbGeometry({ ...desktop, rows: [clearDock], scrollAreas: [] }).bottom, 24)
+  assert.equal(placement.resolveOrbGeometry({ ...desktop, rows: [overlappingDock], scrollAreas: [] }).bottom, 84)
 })
 
 test('scroll areas the orb does not cover get no clearance', () => {
@@ -404,4 +411,7 @@ test('a command is sent once, trimmed, and answered even with the panel closed',
   assert.equal(state().messages.length, 2)
   assert.equal(state().messages[1].role, 'assistant')
   assert.equal(state().messages[1].via, 'voice')
+  assert.equal(state().responding, true)
+  t.mock.timers.tick(1750)
+  assert.equal(state().responding, false)
 })

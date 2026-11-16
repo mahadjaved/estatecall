@@ -60,6 +60,7 @@ function AssistantLauncher({ isOwner }: { isOwner: boolean }) {
   const open = useAssistantStore((state) => state.open)
   const thinking = useAssistantStore((state) => state.thinking)
   const listening = useAssistantStore((state) => state.listening)
+  const responding = useAssistantStore((state) => state.responding)
   const setOpen = useAssistantStore((state) => state.setOpen)
 
   const rootRef = useRef<HTMLDivElement>(null)
@@ -138,9 +139,9 @@ function AssistantLauncher({ isOwner }: { isOwner: boolean }) {
   // The orb rests at its anchor unless the page has a control row there, in
   // which case it sits just above that row.
   const anchor = getAssistantAnchor({ dock, navButton })
-  const measuredBottom = useOrbPosition(orbRef, anchor)
+  const measuredBottom = useOrbPosition(orbRef, anchor, dock)
   const bottom = measuredBottom === null ? `${ANCHOR_BOTTOM_REM[anchor]}rem` : `${measuredBottom}px`
-  const orbState: AssistantOrbState = thinking
+  const orbState: AssistantOrbState = thinking || responding
     ? 'thinking'
     : listening
       ? 'listening'

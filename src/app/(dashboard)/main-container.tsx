@@ -93,7 +93,7 @@ export default function DashboardMain({ children }: { children: React.ReactNode 
   // loading) the classes below are exactly what they were before it existed.
   const orbClearance =
     assistant.available && reservesOrbClearance(pathname)
-      ? ORB_CLEARANCE_PADDING[getAssistantAnchor({ dock, navButton })]
+      ? ORB_CLEARANCE_PADDING[dock ? 'above-dock' : getAssistantAnchor({ dock, navButton })]
       : null
 
   return (
