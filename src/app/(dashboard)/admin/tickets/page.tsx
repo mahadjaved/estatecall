@@ -16,6 +16,7 @@ import { format } from 'date-fns'
 import { cn } from '@/lib/utils'
 import { SelectMenu } from '@/components/ui/select-menu'
 import { getAccessibleBusiness } from '@/lib/business/access'
+import { ORB_CLEARANCE, useKeepOrbAbove, useOrbClearance } from '@/hooks/use-assistant-corner'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { useDockMode } from '@/hooks/use-dock-mode'
 import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
@@ -94,6 +95,13 @@ export default function TicketsPage() {
   const [updatingStatus, setUpdatingStatus] = useState(false)
   const dock = useDockMode()
   const messagesEndRef = useRef<HTMLDivElement>(null)
+  // The in-app assistant's orb floats in the bottom-right corner, where the
+  // reply box ends in Send. These let it rest just above the reply box and
+  // keep the newest message clear of it. The ticket list gets the same room
+  // on screens narrow enough for it to end under the orb, and none otherwise.
+  const listRef = useOrbClearance()
+  const threadRef = useOrbClearance('end')
+  const replyRowRef = useKeepOrbAbove()
 
   const fetchTickets = useCallback(async () => {
     const supabase = createClient()
@@ -280,7 +288,7 @@ export default function TicketsPage() {
             />
           </div>
 
-          <ScrollArea className="min-h-0 flex-1">
+          <ScrollArea ref={listRef} className="min-h-0 flex-1">
             {loading ? (
               <div className="space-y-3 p-3">
                 {Array.from({ length: 5 }).map((_, i) => (
@@ -346,6 +354,7 @@ export default function TicketsPage() {
                 })}
               </div>
             )}
+            {!loading && filteredTickets.length > 0 && <div style={{ height: ORB_CLEARANCE }} />}
           </ScrollArea>
         </div>
 
@@ -402,7 +411,7 @@ export default function TicketsPage() {
               </div>
 
               {/* Message thread */}
-              <ScrollArea className="min-h-0 flex-1">
+              <ScrollArea ref={threadRef} className="min-h-0 flex-1">
                 <div className="space-y-4 p-5">
                   {messagesLoading ? (
                     <div className="space-y-4">
@@ -455,12 +464,17 @@ export default function TicketsPage() {
                       )
                     })
                   )}
-                  <div ref={messagesEndRef} />
+                  {/* Room for the assistant's orb under the newest message; no
+                      height when the orb is off. */}
+                  <div
+                    ref={messagesEndRef}
+                    style={messages.length > 0 ? { height: ORB_CLEARANCE } : undefined}
+                  />
                 </div>
               </ScrollArea>
 
               {/* Composer */}
-              <div className="flex items-center gap-2 border-t p-3">
+              <div ref={replyRowRef} className="flex items-center gap-2 border-t p-3">
                 <Input
                   value={replyText}
                   disabled={!canEdit}

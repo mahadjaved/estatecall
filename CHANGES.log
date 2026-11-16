@@ -341,3 +341,55 @@
   - Verified: node --test tests/*.test.cjs (60/60 pass), tsc --noEmit clean, eslint 0 errors (28
     pre-existing warnings unchanged), next build succeeds; compiled CSS confirms #f0f0f386 (=0.525) and no
     scroll-blur-tint in the shipped bundle.
+[2026-11-15 19:19:54] No code changes. Added docs/personal-assistant-plan.md: the implementation plan for the
+  in-dashboard personal assistant (Strands orb launcher in the bottom-right corner, blur-fade panel with
+  Chat and Voice tabs ported from tabs-10, a tool registry running on the same ai_configs model as the
+  website chatbot, server-side permission checks, and a confirmation box before changes to shared data).
+  Nothing is implemented yet; the plan lists the decisions still open.
+[2026-11-15 19:54:36] No code changes. Revised docs/personal-assistant-plan.md (revision 2) after the owner's answers:
+  a confirmation box for every change to data, the catalogue widened from 8 tools to 90 in 13 toolboxes
+  covering every area of the CRM, browser speech recognition, the assistant on by default with owner
+  switches per person and for everyone (Settings tab in the panel), and team members matched by name or
+  email. The workspace switch moved out of ai_configs into its own owner-only table. Nothing is
+  implemented yet. The plan also notes two existing issues found while mapping (missing /api/ai/test and
+  /api/whatsapp/test routes; chat_logs delete is owner-only in RLS).
+[2026-11-16 15:50:42] Personal assistant, phase 1 of docs/personal-assistant-plan.md: the shell. An orb in the
+  bottom-right corner of every dashboard page opens a panel with Chat and Voice tabs, plus a Settings tab
+  for the owner. No AI, no microphone and no database yet: replies are placeholders, Start/Stop on the
+  Voice tab only drives the motion, and the Settings tab lists four sample people whose switches are not
+  saved. Each tab says so on screen.
+  - New, src/components/assistant/: assistant-widget (mounted in the dashboard layout; visibility,
+    position, Ctrl/Cmd+J, focus, tooltip), assistant-orb and strands-canvas (the Strands orb, loaded
+    lazily, with a still gradient orb when WebGL2 is missing), assistant-panel (pill tab bar and card with
+    the blur-fade; a plain fade under reduced motion), chat-panel, voice-panel, settings-panel,
+    message-primitives, preview-notice, preview.ts (the phase 1 placeholders, to be deleted when phases 2
+    and 3 land), placement.ts and use-orb-position.ts (where the orb sits).
+  - New: src/store/assistant.ts (zustand; the conversation survives the panel closing and page changes,
+    nothing is persisted), src/hooks/use-assistant.ts, use-assistant-access.ts (the one place that decides
+    who gets the orb; the owner's switches will be read here), use-assistant-corner.ts (how a page shares
+    the corner with the orb), src/components/ui/input-group.tsx (shadcn input-group written for Tailwind 3).
+  - Third-party: src/components/assistant/strands/Strands.jsx and Strands.css are unmodified copies from
+    react-bits (MIT + Commons Clause) with our own Strands.d.ts; licence and notice in third_party/.
+  - Placement. The orb sits 1.5rem from the corner, above the phone navigation button on phones and above
+    the dock in dock mode. Pages that scroll as a whole get bottom padding equal to the orb's reach in
+    main-container.tsx, so the last row (Previous/Next under every table, the flow minimap) can be
+    scrolled clear of it. Pages sized to the viewport take no padding and instead point out the row that
+    ends in their corner and the scroll areas around it: on WhatsApp and Tickets the orb rests just above
+    the composer and follows it as it grows, and the newest message keeps clear of it. Nothing is a
+    per-route offset; the orb measures the elements it is given.
+  - Existing files touched: (dashboard)/layout.tsx (mounts the widget), main-container.tsx (the padding
+    above; its classes are unchanged when the orb is not shown), ui/sidebar.tsx (useIsMobile exported),
+    admin/whatsapp/page.tsx, contact-sidebar.tsx and settings-panel.tsx, admin/tickets/page.tsx,
+    admin/website/page.tsx (refs and a spacer or padding that is zero unless the orb covers that area).
+  - Keyboard: Ctrl/Cmd+J toggles the panel (it does nothing while a dialog covers the page), Esc closes it
+    while focus is inside, focus moves into the panel on open and back to where it was on close.
+  - Tests: tests/assistant.test.cjs, 18 tests (orb geometry, page padding with and without the orb, the
+    corner registry, the store, sending a command).
+  - Verified: node --test tests/*.test.cjs (78/78 pass; 60 existing + 18 new), tsc --noEmit clean, eslint
+    0 errors with the same 28 warnings in the same files as before, next build succeeds. Checked in
+    headless Chromium against a stand-in backend with sample data, on the production build: 14 dashboard
+    pages x desktop, dock mode and phone, each scrolled to its end, with nothing under the orb; WhatsApp
+    and Tickets threads, lists and side panels; light, dark and compact; a 520px-tall window; reduced
+    motion; no WebGL; owner and team-member roles; the keyboard paths above. Not checked: a real Supabase
+    project, Safari and Firefox, a physical phone.
+  - docs/personal-assistant-plan.md: status line and section 13 brought in line with what was built.

@@ -20,6 +20,7 @@ import {
 import { StatusPill, Switch, WA } from './ui'
 import type { AgentOption, PublicConfig, TestCheck } from './types'
 import { addToast } from '@/lib/toast-store'
+import { ORB_CLEARANCE, useOrbClearance } from '@/hooks/use-assistant-corner'
 
 interface QuickReply {
   id: string
@@ -106,6 +107,10 @@ function CopyRow({ value }: { value: string }) {
 }
 
 export default function SettingsPanel({ config, onBack, onSaved }: Props) {
+  // The in-app assistant's orb floats over the bottom-right corner. Where this
+  // panel is narrow enough to end under it, the last card gets room to scroll
+  // clear; otherwise the bottom padding is the usual 28px.
+  const scrollRef = useOrbClearance()
   const [phoneNumberId, setPhoneNumberId] = useState(config.phone_number_id || '')
   const [wabaId, setWabaId] = useState(config.waba_id || '')
   const [accessToken, setAccessToken] = useState('')
@@ -225,7 +230,11 @@ export default function SettingsPanel({ config, onBack, onSaved }: Props) {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto" style={{ padding: '0 24px 28px' }}>
+      <div
+        ref={scrollRef}
+        className="flex-1 overflow-y-auto"
+        style={{ padding: `0 24px calc(28px + ${ORB_CLEARANCE})` }}
+      >
         <div
           className="mx-auto w-full max-w-3xl"
           style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}

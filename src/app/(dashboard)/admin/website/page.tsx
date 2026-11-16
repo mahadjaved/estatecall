@@ -15,6 +15,7 @@ import SitePreview from './site-preview'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { announceWebsiteState } from '@/hooks/use-website-enabled'
+import { ORB_CLEARANCE, useOrbClearance } from '@/hooks/use-assistant-corner'
 
 interface Business { id: string; slug: string; name: string }
 interface Agent { id: string; name: string; description: string | null; is_active: boolean }
@@ -51,6 +52,10 @@ function TextArea({ value, onChange, placeholder, rows = 3 }: { value: string; o
 }
 
 export default function WebsiteBuilderPage() {
+  // The in-app assistant's orb floats over the bottom-right corner. On a
+  // phone this column fills the screen, so its last section gets room to
+  // scroll clear of the orb; on wider screens it is nowhere near and gets none.
+  const settingsRef = useOrbClearance()
   const { canEdit } = useModuleAccess('website')
   const [website, setWebsite] = useState<Website | null>(null)
   const [business, setBusiness] = useState<Business | null>(null)
@@ -198,7 +203,7 @@ export default function WebsiteBuilderPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-1">
-      <div className="w-[380px] shrink-0 overflow-y-auto border-r" style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-surface)' }}>
+      <div ref={settingsRef} className="w-[380px] shrink-0 overflow-y-auto border-r" style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-surface)' }}>
         <div className="p-4 border-b flex items-center gap-2 sticky top-0 z-10" style={{ borderColor: 'hsl(var(--divider))', background: 'var(--bg-surface)' }}>
           <Globe className="w-5 h-5" style={{ color: 'var(--teal-600)' }} />
           <div className="flex-1">
@@ -535,6 +540,7 @@ export default function WebsiteBuilderPage() {
             <TextInput value={social.youtube || ''} onChange={(v) => updateSocial('youtube', v)} placeholder="https://youtube.com/…" />
           </div>
         </Section>
+        <div style={{ height: ORB_CLEARANCE }} />
       </div>
 
       <div className="flex-1 flex flex-col min-h-0">
