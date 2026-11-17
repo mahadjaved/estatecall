@@ -464,3 +464,8 @@
     fetch instead of the phase 1 placeholder.
   - Verified: node --test tests/*.test.cjs (98/98 pass; 81 existing + 17 new), tsc --noEmit clean,
     eslint 0 errors with the same 28 pre-existing warnings, next build succeeds.
+[2026-11-17 17:48:03] Assistant follow-up after phase 2: the chat tab no longer shows any notice (the
+  replies are real). The old preview-notice.tsx became pending-notice.tsx with the label "Not yet."
+  instead of "Preview."; only the Voice tab (microphone lands in phase 4) and the Settings tab (the real
+  switches land in phase 3) still carry it. Verified: 98/98 tests, tsc clean, eslint 0 errors/28 warnings,
+  next build succeeds.
