@@ -416,3 +416,51 @@
     dock reaching under the orb lifts it to 72 + ORB_GAP).
   - Verified: node --test tests/*.test.cjs (81/81 pass; 78 existing + 3 new), tsc --noEmit clean,
     eslint 0 errors with the same 28 pre-existing warnings, next build succeeds.
+[2026-11-17 17:21:22] Personal assistant, phase 2 of docs/personal-assistant-plan.md: the engine. The panel
+  now posts to a real endpoint and answers through the workspace's own AI model.
+  - API: new POST /api/assistant/chat (maxDuration 60, 55s per-message deadline, zod-validated body:
+    last 20 turns + timezone + pathname + via + open toolboxes). Stateless: the server re-filters the
+    browser's toolbox list against permissions on every request and answers { reply, effects, actions: [],
+    toolboxes }. No key configured -> 503 with a message pointing at AI Agent -> Setup, flagged
+    canOpenSetup for users who may open that page; other failures answer 502 and the client surfaces the
+    error as an assistant message.
+  - src/lib/ai/tool-chat.ts: added createToolChat(config, { system, history, temperature }). Google runs
+    generateContent per round (the tool list may change between rounds, systemInstruction, function
+    responses as objects, usageMetadata -> AiUsage); OpenAI and Anthropic go through voiceCompletion.
+    Returns per-round usage. /api/chat and createProviderToolChat are untouched.
+  - New server core src/lib/assistant/: types.ts, authorize.ts (agrees with requirePermission/requireOwner,
+    tested against the real guards), toolboxes.ts (13 entry requirements, page -> toolbox map, open list
+    re-checked and capped at four), prompt.ts (section 5.6: who/where/when, openable toolboxes, working
+    rules), registry.ts, run.ts (planTurn + a loop of at most 6 model rounds: zod validation, unknown tool
+    and malformed arguments fed back as failures, client effects collected, usage summed), access.ts
+    (session loader; cookie-bound RLS client for every read).
+  - The general toolbox (6 of the 7; mark_notifications_read arrives with phase 3): open_toolbox (offered
+    only when another toolbox with tools exists, refused without access, takes effect from the next
+    round), navigate (search-registry destinations, permission-filtered like global-search, owner-only
+    entries excluded for members), set_display_preference (theme/accent/font/compact/dock/sticky/collapsed,
+    values validated server-side), get_my_access, get_today_brief, list_notifications.
+  - New src/components/assistant/client-effects.ts: applies preference (the same helpers the Settings
+    toggles use, plus saveDashboardPreference), navigate (router registered by the widget), data-changed
+    and access-changed (invalidateBusinessAccess). use-compact-mode.ts gained persistCompactMode(),
+    extracted from compact-mode.setting.tsx; theme-provider.tsx listens for estatecall:theme-preference
+    and applies it through next-themes.
+  - Deviation from the plan's file list (documented): the brief moved into shared src/lib/crm/brief.ts so
+    GET /api/dashboard/brief and get_today_brief run one code path; it also owns dayRangeFor(), which
+    computes the viewer's day boundaries in their timezone (tested across DST). The route now delegates
+    to it and behaves exactly as before.
+  - Usage logging: mode 'assistant' added to logAiUsage and labelled "In-app assistant" on AI Agent ->
+    Usage; new migration supabase/migrations/extend_ai_usage_modes_for_assistant.sql extends the
+    ai_usage_log mode CHECK (apply it on deploy; logging fails silently without it).
+  - Client wiring: use-assistant.ts posts to the engine (errors become assistant messages), the store
+    carries the open toolboxes, chat-panel's notice now says replies are real but changes need the next
+    phase, preview.ts is trimmed to PREVIEW_MEMBERS (delete with the notice in phase 3), package.json
+    gained test:assistant.
+  - Tests: new tests/assistant-engine.test.cjs (17): catalogue requirements/kinds/schemas/unique names and
+    no service-role import in tools files; authorize vs requirePermission/requireOwner agreement driven by
+    the real guards; page -> toolbox map; browser open list re-filtered and capped; open_toolbox refusal
+    and next-round widening; prompt contents; 6-round limit; effects; malformed args and unknown tools;
+    day boundaries incl. DST zones; average response minutes; createToolChat against a stubbed fetch
+    (transcript growth, per-round tools, usage, temperature 0.2). The send test now runs against a stubbed
+    fetch instead of the phase 1 placeholder.
+  - Verified: node --test tests/*.test.cjs (98/98 pass; 81 existing + 17 new), tsc --noEmit clean,
+    eslint 0 errors with the same 28 pre-existing warnings, next build succeeds.

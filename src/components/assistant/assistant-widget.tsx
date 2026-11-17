@@ -1,6 +1,7 @@
 'use client'
 
 import dynamic from 'next/dynamic'
+import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { AnimatePresence, MotionConfig } from 'framer-motion'
 import { useIsMobile } from '@/components/ui/sidebar'
@@ -10,6 +11,7 @@ import { useDockMode } from '@/hooks/use-dock-mode'
 import { useAssistantStore } from '@/store/assistant'
 import { cn } from '@/lib/utils'
 import { AssistantOrb, type AssistantOrbState } from './assistant-orb'
+import { registerAssistantNavigator } from './client-effects'
 import { anchorBottomRem, getAssistantAnchor } from './placement'
 import { useOrbPosition } from './use-orb-position'
 
@@ -55,6 +57,10 @@ export function AssistantWidget() {
 
 function AssistantLauncher({ isOwner }: { isOwner: boolean }) {
   const dock = useDockMode()
+  // The send hook is outside React, so the router registers here for
+  // the assistant's `navigate` effects (section 5.4).
+  const router = useRouter()
+  useEffect(() => registerAssistantNavigator((href) => router.push(href)), [router])
   // Phones get a floating navigation button in this corner instead of a sidebar.
   const navButton = useIsMobile() && !dock
   const open = useAssistantStore((state) => state.open)

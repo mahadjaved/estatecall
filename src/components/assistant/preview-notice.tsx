@@ -2,9 +2,9 @@ import type { ReactNode } from 'react'
 import { FlaskConical } from 'lucide-react'
 
 /**
- * Phase 1 only: one line at the top of each tab saying what is not real yet.
- * Remove it together with `preview.ts` once the engine and the real switches
- * are in.
+ * One line at the top of each tab saying what is not real yet. The engine
+ * landed in phase 2; the switches and the roster still need phase 3, so the
+ * notice stays until then — remove it together with `preview.ts`.
  */
 export function PreviewNotice({ children }: { children: ReactNode }) {
   return (

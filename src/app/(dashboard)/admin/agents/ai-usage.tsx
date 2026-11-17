@@ -12,6 +12,7 @@ const MODE_LABELS: Record<string, string> = {
   playground: 'Playground',
   test: 'Connection test',
   website_import: 'Website import',
+  assistant: 'In-app assistant',
 }
 
 export default function AiUsage() {

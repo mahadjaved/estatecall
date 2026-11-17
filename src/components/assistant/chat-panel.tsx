@@ -220,7 +220,7 @@ export function ChatPanel() {
       transition={{ duration: 0.2, ease: 'easeOut' }}
       className="flex h-full min-h-0 w-full flex-col gap-3 p-5"
     >
-      <PreviewNotice>Replies are placeholders and nothing is changed yet.</PreviewNotice>
+      <PreviewNotice>Replies are real now; changes to your data still need the confirmation box (next phase).</PreviewNotice>
 
       <div
         ref={scrollRef}

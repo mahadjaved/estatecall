@@ -10,7 +10,8 @@
     "type-check": "tsc --noEmit",
     "test:whatsapp-drafts": "node --test tests/whatsapp-drafts.test.cjs",
     "clear": "rm -rf node_modules package-lock.json .next",
-    "test:voice": "node --test tests/voice.test.cjs"
+    "test:voice": "node --test tests/voice.test.cjs",
+  "test:assistant": "node --test tests/assistant.test.cjs tests/assistant-engine.test.cjs"
   },
   "dependencies": {
     "@dagrejs/dagre": "^3.0.0",
