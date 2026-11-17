@@ -4,7 +4,7 @@ import { motion } from 'framer-motion'
 import { CircleStop, Mic } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAssistantStore } from '@/store/assistant'
-import { PreviewNotice } from './preview-notice'
+import { PendingNotice } from './pending-notice'
 
 /** Bar heights in px, from tabs-10. */
 const WAVE_BARS = [
@@ -32,8 +32,8 @@ const waveBarVariants = {
 
 /**
  * The Voice tab. In this phase Start and Stop only drive the waveform and the
- * orb; the microphone and speech recognition arrive with the voice phase, and
- * the bars will then follow the real input level.
+ * orb; the microphone, the input level and speech recognition arrive with the
+ * voice phase (phase 4), and the bars will then follow the real input level.
  */
 export function VoicePanel() {
   const listening = useAssistantStore((state) => state.listening)
@@ -48,7 +48,10 @@ export function VoicePanel() {
       transition={{ duration: 0.2, ease: 'easeOut' }}
       className="flex h-full min-h-0 w-full flex-col gap-3 p-5"
     >
-      <PreviewNotice>The microphone is not used yet. Start only shows the motion.</PreviewNotice>
+      <PendingNotice>
+        The microphone and speech recognition arrive with the voice phase — for now Start only shows
+        the motion.
+      </PendingNotice>
 
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3">
         {/* A fixed 2.5rem rather than `h-10`: compact mode shrinks `.h-10`

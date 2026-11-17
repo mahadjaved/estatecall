@@ -6,7 +6,7 @@ import { Sparkles, User } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import { PREVIEW_MEMBERS } from './preview'
-import { PreviewNotice } from './preview-notice'
+import { PendingNotice } from './pending-notice'
 
 /**
  * The shared Switch has one size. These classes bring it down to the small
@@ -48,7 +48,10 @@ export function SettingsPanel() {
       transition={{ duration: 0.2, ease: 'easeOut' }}
       className="flex h-full min-h-0 w-full flex-col gap-3 p-5"
     >
-      <PreviewNotice>These are sample people, and the switches are not saved yet.</PreviewNotice>
+      <PendingNotice>
+        These are sample people for now — the real switches are saved by the server in the
+        confirmation phase.
+      </PendingNotice>
 
       <div className="flex shrink-0 items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">

@@ -4,7 +4,7 @@
  * The engine landed in phase 2 (docs/personal-assistant-plan.md, section 14),
  * so replies are real. What remains here are the sample people behind the
  * Settings tab's switches, which become the real roster via
- * /api/assistant/settings in phase 3 — delete this file with the preview
+ * /api/assistant/settings in phase 3 — delete this file with the pending
  * notice once that has landed.
  */
 
