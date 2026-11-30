@@ -74,7 +74,36 @@ the Watermelon primitives rather than on the old shadcn ones.
 | `ui/date-range-picker.tsx` | Watermelon `Calendar`, `Popover`, `Button` |
 | `ui/color-picker.tsx` | Watermelon `Slider`, `Input`, `Popover` |
 | `components/global-search.tsx` | Watermelon's command-search pattern (floating palette, grouped rows, kbd hints) |
-| `app/(dashboard)/sidebar.tsx` | Watermelon `Sidebar` primitives |
+| `app/(dashboard)/sidebar.tsx` | Watermelon `Sidebar` primitives — see below |
+
+#### The dashboard sidebar
+
+The sidebar was the last piece of the shell to move, and the one component
+whose *contract* changed rather than its markup. The old hand-rolled sidebar
+was a shadcn-style primitive: `group/sidebar` + `data-state=collapsed`, an
+off-canvas panel, and a floating or flush surface chosen by the dashboard's
+sticky preference. Watermelon's `Sidebar` expresses the same ideas
+differently, so the CRM file was adapted rather than copied:
+
+| CRM behaviour | Watermelon equivalent |
+| --- | --- |
+| collapsed panel shrinks to a 4rem rail | `collapsible="icon"` + `--sidebar-width-icon: 4rem` |
+| collapsed state selectors | `group-data-[collapsible=icon]:…` (Watermelon marks the panel with `data-collapsible`, not `data-state`) |
+| floating panel / flush sticky panel | `variant="floating"` / `variant="sidebar"` |
+| scroll fades at the top and bottom of the link list | kept — a local `SidebarScrollArea` wraps Watermelon's `SidebarContent` and fades it |
+| active row tinted with the accent | kept — `data-[active=true]:!bg-primary/10` overrides Watermelon's neutral wash |
+| badge collapses to a dot in the rail | kept — the count chip is hidden by Watermelon in icon mode, so the rail gets a dot |
+| collapse state in `localStorage` + the `estatecall:sidebar-preference` event | unchanged — the provider is still controlled |
+
+Two details are worth calling out because they are easy to lose:
+
+- **The collapsed rail has to stay on screen.** Watermelon's default is
+  `collapsible="offcanvas"`, which slides the panel away entirely — and the
+  rail is where the *expand* control lives, so the sidebar could not be
+  reopened. `collapsible="icon"` keeps it.
+- **The panel sits above the header's blur.** The header's progressive blur
+  is a fixed, page-wide overlay at `z-10`, so the sidebar is raised to
+  `z-30`; otherwise the blur paints over the top of the panel.
 
 ### Deliberately unchanged
 
@@ -147,12 +176,25 @@ real Tailwind config, and fails if any class produces no CSS.
 | `ref` is an ordinary prop | `ref` is special and cannot reach a function component | `React.forwardRef` on the component, with the ref threaded to the DOM node |
 | `RefObject<T \| null>` | `RefObject<T>` | explicit casts at the use site |
 | `useImperativeHandle(ref, …)` | `ref` arrives as `LegacyRef<T>` | `ref as React.Ref<T> \| undefined` |
+| `children.props.ref` | the ref lives on the element, and reading `props.ref` warns | read `children.ref` instead |
 
 The `forwardRef` work is not optional. Radix's `Dialog.Portal` wraps every
 child in `<Portal asChild>`, which clones that child **with a ref** — so
 `DialogOverlay` and `DialogContent` must be `forwardRef` components or React
 18 drops the ref and logs *"Function components cannot be given refs"*. The
 same applies to the dropdown menu, tabs and tooltips.
+
+Two more components sit on that path and needed the same treatment:
+
+- `watermelon-ui/tooltip-animated.tsx` — its `Slot` is the clone-and-merge
+  helper every `asChild` in the library goes through. It is rendered *with* a
+  ref, so it is now a `forwardRef` component, and it reads a child's ref from
+  `children.ref` rather than `children.props.ref` (React 18 warns that
+  `ref` is not a prop). `TooltipTriggerPrimitive` forwards its ref for the
+  same reason.
+- `ui/sidebar.tsx` — `HighlightItem` measures its own box to drive the hover
+  highlight. Under React 18 the ref never reached it, the measurement never
+  happened and the highlight did not move.
 
 The adaptations live in the installer as `FILE_PATCHES`, so a later installer
 run reproduces them instead of silently reverting to the v19 source.
@@ -237,6 +279,13 @@ re-implemented here. What the migration had to preserve:
 
 `tests/watermelon-smoke.test.tsx` drives all of this in a real DOM.
 
+The shell has its own suite, `tests/dashboard-shell.test.cjs`: it renders the
+sidebar in jsdom and checks that a collapsed sidebar stays on screen as an
+icon rail with a reachable expand control, that collapsing still persists
+`estatecall_sidebar_collapsed` and broadcasts
+`estatecall:sidebar-preference`, and that the sticky preference still picks
+the flush panel.
+
 ---
 
 ## 6. Gates
@@ -249,7 +298,8 @@ re-implemented here. What the migration had to preserve:
 | Build | `npm run build` | exit 0, full route report |
 | Components | `npm run test:watermelon` | 21/21 |
 | Accent | `npm run test:accent` | 8/8 |
-| Existing suites | `npm run test:voice`, `test:whatsapp-drafts`, `tests/*.test.cjs` | 78/78 |
+| Shell | `node --test tests/dashboard-shell.test.cjs` | 4/4 |
+| Existing suites | `npm run test:voice`, `test:whatsapp-drafts`, `tests/*.test.cjs` | 82/82 |
 
 ---
 

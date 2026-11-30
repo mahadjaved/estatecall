@@ -753,6 +753,189 @@ const FILE_PATCHES_EXTRA = {
                   })}`,
       note: 'spread ref type',
     },
+    {
+      // React 18 hands a ref to a function component as a special prop, so a
+      // component that wants one has to be wrapped in `forwardRef`. Watermelon's
+      // `Slot` is the clone-and-merge helper every `asChild` in the library
+      // goes through; without the wrapper the trigger's DOM node is dropped
+      // ("Function components cannot be given refs") and the tooltip has
+      // nothing to anchor to.
+      from: `function Slot<T extends HTMLElement = HTMLElement>({
+  children,
+  ref,
+  ...props
+}: SlotProps<T>) {
+  if (!React.isValidElement(children)) return null;
+
+  const ComponentType = getMotionComponent(children.type as React.ElementType);
+
+  const { ref: childRef, ...childProps } = children.props as AnyProps;`,
+      to: `const Slot = React.forwardRef(function Slot<T extends HTMLElement = HTMLElement>(
+  {
+    children,
+    ...props
+  }: SlotProps<T>,
+  ref: React.ForwardedRef<any>,
+) {
+  if (!React.isValidElement(children)) return null;
+
+  const ComponentType = getMotionComponent(children.type as React.ElementType);
+
+  // React 18 keeps a child's ref on the element itself. Reading it from
+  // \`props.ref\` warns ("ref is not a prop") and yields \`undefined\`.
+  const childProps = { ...(children.props as AnyProps) };
+  const childRef = (children as unknown as { ref?: React.Ref<T> }).ref;`,
+      note: 'Slot forwardRef',
+    },
+    {
+      from: `    <ComponentType {...mergedProps} ref={mergeRefs(childRef as React.Ref<T>, ref)} />
+  );
+}
+
+export {
+  Slot,`,
+      to: `    <ComponentType {...mergedProps} ref={mergeRefs(childRef as React.Ref<T>, ref)} />
+  );
+}) as unknown as <T extends HTMLElement = HTMLElement>(
+  props: SlotProps<T> & { ref?: React.Ref<any> },
+) => React.JSX.Element;
+
+export {
+  Slot,`,
+      note: 'Slot forwardRef body',
+    },
+    {
+      // `Slot` is a `forwardRef` component now, so the two branches of this
+      // union carry different ref types and TypeScript intersects them into
+      // something no ref satisfies. The trigger forwards one DOM node either
+      // way, so the union is widened once, here.
+      from: `  const Component = asChild ? Slot : motion.div;`,
+      to: `  const Component = (asChild ? Slot : motion.div) as React.ComponentType<any>;`,
+      note: 'trigger component union',
+    },
+    {
+      // The trigger is rendered through `Slot`, so it is handed the reference
+      // element's DOM node. Under React 18 that only arrives when the
+      // component forwards its ref.
+      from: `function TooltipTriggerPrimitive({
+  ref,
+  onMouseEnter,
+  onMouseLeave,
+  onFocus,
+  onBlur,
+  onPointerDown,
+  asChild = false,
+  ...props
+}: TooltipTriggerPrimitveProps) {`,
+      to: `const TooltipTriggerPrimitive = React.forwardRef(function TooltipTriggerPrimitive(
+  {
+    onMouseEnter,
+    onMouseLeave,
+    onFocus,
+    onBlur,
+    onPointerDown,
+    asChild = false,
+    ...props
+  }: TooltipTriggerPrimitveProps,
+  ref: React.ForwardedRef<HTMLDivElement>,
+) {`,
+      note: 'TooltipTriggerPrimitive forwardRef',
+    },
+    {
+      from: `      {...props}
+    />
+  );
+}
+
+function getStrictContext<T>(`,
+      to: `      {...props}
+    />
+  );
+});
+
+function getStrictContext<T>(`,
+      note: 'TooltipTriggerPrimitive forwardRef body',
+    },
+  ],
+  'sidebar.tsx': [
+    {
+      // `HighlightItem` measures its own box to drive the hover highlight.
+      // Under React 18 the ref it is handed never reaches the function
+      // component, so the measurement never happens and the highlight does not
+      // move. `forwardRef` restores it.
+      from: `function HighlightItem<T extends React.ElementType>({
+  ref,
+  as,
+  children,
+  id,
+  value,
+  className,
+  style,
+  transition,
+  disabled = false,
+  activeClassName,
+  exitDelay,
+  asChild = false,
+  forceUpdateBounds,
+  ...props
+}: HighlightItemProps<T>) {`,
+      to: `const HighlightItem = React.forwardRef(function HighlightItem<
+  T extends React.ElementType,
+>(
+  {
+    as,
+    children,
+    id,
+    value,
+    className,
+    style,
+    transition,
+    disabled = false,
+    activeClassName,
+    exitDelay,
+    asChild = false,
+    forceUpdateBounds,
+    ...props
+  }: HighlightItemProps<T>,
+  ref: React.ForwardedRef<HTMLDivElement>,
+) {`,
+      note: 'HighlightItem forwardRef',
+    },
+    {
+      from: `      {React.cloneElement(element, {
+        style: { position: 'relative', zIndex: 1 },
+        className: element.props.className,
+        ...getNonOverridingDataAttributes(element, {
+          ...dataAttributes,
+          'data-slot': 'motion-highlight-item',
+        }),
+      })}
+    </Component>
+  ) : (
+    children
+  );
+}
+
+export {`,
+      to: `      {React.cloneElement(element, {
+        style: { position: 'relative', zIndex: 1 },
+        className: element.props.className,
+        ...getNonOverridingDataAttributes(element, {
+          ...dataAttributes,
+          'data-slot': 'motion-highlight-item',
+        }),
+      })}
+    </Component>
+  ) : (
+    children
+  );
+}) as unknown as <T extends React.ElementType>(
+  props: HighlightItemProps<T> & { ref?: React.Ref<HTMLDivElement> },
+) => React.JSX.Element;
+
+export {`,
+      note: 'HighlightItem forwardRef body',
+    },
   ],
 }
 Object.assign(FILE_PATCHES, FILE_PATCHES_EXTRA)

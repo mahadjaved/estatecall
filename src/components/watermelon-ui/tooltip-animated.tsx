@@ -488,16 +488,18 @@ function TooltipContentPrimitive({ asChild = false, ...props }: TooltipContentPr
 
 type TooltipTriggerPrimitveProps = WithAsChild<HTMLMotionProps<'div'>>;
 
-function TooltipTriggerPrimitive({
-  ref,
-  onMouseEnter,
-  onMouseLeave,
-  onFocus,
-  onBlur,
-  onPointerDown,
-  asChild = false,
-  ...props
-}: TooltipTriggerPrimitveProps) {
+const TooltipTriggerPrimitive = React.forwardRef(function TooltipTriggerPrimitive(
+  {
+    onMouseEnter,
+    onMouseLeave,
+    onFocus,
+    onBlur,
+    onPointerDown,
+    asChild = false,
+    ...props
+  }: TooltipTriggerPrimitveProps,
+  ref: React.ForwardedRef<HTMLDivElement>,
+) {
   const {
     props: contentProps,
     asChild: contentAsChild,
@@ -593,7 +595,7 @@ function TooltipTriggerPrimitive({
     [hideTooltip, onBlur],
   );
 
-  const Component = asChild ? Slot : motion.div;
+  const Component = (asChild ? Slot : motion.div) as React.ComponentType<any>;
 
   return (
     <Component
@@ -610,7 +612,7 @@ function TooltipTriggerPrimitive({
       {...props}
     />
   );
-}
+});
 
 function getStrictContext<T>(
   name?: string,
@@ -710,16 +712,21 @@ function getMotionComponent(type: React.ElementType) {
   return motionCache.get(type)!;
 }
 
-function Slot<T extends HTMLElement = HTMLElement>({
-  children,
-  ref,
-  ...props
-}: SlotProps<T>) {
+const Slot = React.forwardRef(function Slot<T extends HTMLElement = HTMLElement>(
+  {
+    children,
+    ...props
+  }: SlotProps<T>,
+  ref: React.ForwardedRef<any>,
+) {
   if (!React.isValidElement(children)) return null;
 
   const ComponentType = getMotionComponent(children.type as React.ElementType);
 
-  const { ref: childRef, ...childProps } = children.props as AnyProps;
+  // React 18 keeps a child's ref on the element itself. Reading it from
+  // `props.ref` warns ("ref is not a prop") and yields `undefined`.
+  const childProps = { ...(children.props as AnyProps) };
+  const childRef = (children as unknown as { ref?: React.Ref<T> }).ref;
 
   const mergedProps = mergeProps(childProps, props);
 
@@ -727,7 +734,9 @@ function Slot<T extends HTMLElement = HTMLElement>({
     // eslint-disable-next-line react-hooks/static-components
     <ComponentType {...mergedProps} ref={mergeRefs(childRef as React.Ref<T>, ref)} />
   );
-}
+}) as unknown as <T extends HTMLElement = HTMLElement>(
+  props: SlotProps<T> & { ref?: React.Ref<any> },
+) => React.JSX.Element;
 
 export {
   Slot,

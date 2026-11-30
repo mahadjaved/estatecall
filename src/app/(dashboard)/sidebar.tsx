@@ -3,17 +3,20 @@
 /**
  * Dashboard navigation.
  *
- * Built on the shadcn Sidebar primitives in `@/components/ui/sidebar`. Three
+ * Built on Watermelon's Sidebar primitives in `@/components/ui/sidebar`. The
+ * panel is Watermelon's floating card by default and flush (`variant=
+ * "sidebar"`) when the dashboard's sticky-sidebar preference is on. Three
  * things are preserved deliberately from the previous hand-rolled version:
  *
- *  - the panel floats (inset margin, rounded, bordered, no shadow),
  *  - the scroll fades at the top and bottom of the link list,
  *  - the collapse control stays in the header next to the brand, and collapsed
  *    state still round-trips through `estatecall_sidebar_collapsed` +
- *    `estatecall:sidebar-preference` so the header and content column follow.
+ *    `estatecall:sidebar-preference` so the header and content column follow,
+ *  - the active row keeps the accent tint rather than Watermelon's neutral
+ *    `sidebar-accent` wash, so the current page still reads as "the accent".
  */
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import {
@@ -114,7 +117,14 @@ function DashboardSidebarProvider({ user }: DashboardSidebarProps) {
   }, [])
 
   return (
-    <SidebarProvider open={open} onOpenChange={handleOpenChange} className="contents">
+    <SidebarProvider
+      open={open}
+      onOpenChange={handleOpenChange}
+      className="contents"
+      // The collapsed rail is a 4rem column of 40px targets, not Watermelon's
+      // 3rem default — the CRM's rail keeps the wider touch area.
+      style={{ '--sidebar-width-icon': '4rem' } as React.CSSProperties}
+    >
       <SidebarBody user={user} />
     </SidebarProvider>
   )
@@ -273,14 +283,24 @@ function SidebarBody({ user }: DashboardSidebarProps) {
           size="icon"
           data-slot="mobile-sidebar-trigger"
           onClick={() => setOpenMobile(true)}
-          className="fixed bottom-6 right-6 z-50 size-12 rounded-full shadow-lg lg:hidden"
+          className="fixed bottom-6 right-6 z-50 size-12 rounded-full shadow-lg md:hidden"
           aria-label="Open navigation"
         >
           <Menu className="size-6" />
         </Button>
       )}
 
-      <Sidebar>
+      {/* `collapsible="icon"` keeps the collapsed rail on screen instead of
+          sliding the panel off-canvas — the rail holds the expand button.
+          `variant="floating"` is the CRM's inset, rounded panel;
+          `variant="sidebar"` is the flush, full-height panel the sticky
+          preference asks for. `z-30` keeps the panel above the header's
+          page-wide blur, which is a fixed overlay at z-10. */}
+      <Sidebar
+        collapsible="icon"
+        variant={sticky ? 'sidebar' : 'floating'}
+        className="z-30"
+      >
         <SidebarHeader>
           {collapsed && !isMobile ? (
             <Tooltip>
@@ -320,7 +340,7 @@ function SidebarBody({ user }: DashboardSidebarProps) {
           )}
         </SidebarHeader>
 
-        <SidebarContent className={collapsed ? 'px-2 py-3' : 'px-3 py-3'}>
+        <SidebarScrollArea contentClassName={collapsed ? 'px-2 py-3' : 'px-3 py-3'}>
           <div className="space-y-4">
             {sections.map((section) => (
               <SidebarGroup key={section.label}>
@@ -399,7 +419,8 @@ function SidebarBody({ user }: DashboardSidebarProps) {
                                       isActive={subActive}
                                       className={cn(
                                         'h-7 px-2 text-[13px] gap-2 rounded-md',
-                                        sticky && 'h-6 text-[12px] px-2'
+                                        sticky && 'h-6 text-[12px] px-2',
+                                        'data-[active=true]:!bg-primary/10 data-[active=true]:!text-primary'
                                       )}
                                     >
                                       <Link href={sub.href} onClick={() => setOpenMobile(false)}>
@@ -421,7 +442,14 @@ function SidebarBody({ user }: DashboardSidebarProps) {
                             asChild
                             isActive={active}
                             tooltip={link.label}
-                            className={cn(sticky && 'h-8')}
+                            className={cn(
+                              sticky && 'h-8',
+                              // Watermelon washes the active row with the neutral
+                              // `sidebar-accent`; the CRM tints it with the
+                              // accent instead, so the current page still
+                              // reads as "the accent colour".
+                              'data-[active=true]:!bg-primary/10 data-[active=true]:!text-primary'
+                            )}
                           >
                             <Link
                               href={link.href}
@@ -429,11 +457,19 @@ function SidebarBody({ user }: DashboardSidebarProps) {
                               aria-current={active ? 'page' : undefined}
                             >
                               <Icon />
-                              <span className="flex-1 truncate group-data-[state=collapsed]/sidebar:hidden">
+                              <span className="flex-1 truncate group-data-[collapsible=icon]:hidden">
                                 {link.label}
                               </span>
                               {link.badge !== undefined && link.badge > 0 && (
-                                <SidebarMenuBadge>{link.badge > 99 ? '99+' : link.badge}</SidebarMenuBadge>
+                                <>
+                                  <SidebarMenuBadge>{link.badge > 99 ? '99+' : link.badge}</SidebarMenuBadge>
+                                  {/* The count chip does not fit the 4rem
+                                      rail, so the rail gets a dot instead. */}
+                                  <span
+                                    aria-hidden
+                                    className="pointer-events-none absolute right-1.5 top-1.5 hidden size-2.5 rounded-full bg-primary ring-2 ring-sidebar group-data-[collapsible=icon]:block"
+                                  />
+                                </>
                               )}
                             </Link>
                           </SidebarMenuButton>
@@ -445,7 +481,7 @@ function SidebarBody({ user }: DashboardSidebarProps) {
               </SidebarGroup>
             ))}
           </div>
-        </SidebarContent>
+        </SidebarScrollArea>
 
         <SidebarFooter>
           {collapsed && !isMobile ? (
@@ -469,5 +505,82 @@ function SidebarBody({ user }: DashboardSidebarProps) {
         </SidebarFooter>
       </Sidebar>
     </>
+  )
+}
+
+/**
+ * The link list scrolls inside Watermelon's `SidebarContent`.
+ *
+ * The CRM keeps its scroll fades: links dissolve into the panel background as
+ * they pass under the header and the footer. A fade only appears when there is
+ * genuinely something hidden in that direction, so the first link is never
+ * covered at rest.
+ *
+ * The rail (collapsed) stays scrollable — Watermelon clips it, which would put
+ * the lower navigation out of reach on a short window.
+ */
+function SidebarScrollArea({
+  children,
+  contentClassName,
+}: {
+  children: React.ReactNode
+  contentClassName?: string
+}) {
+  const wrapperRef = useRef<HTMLDivElement>(null)
+  const [canScrollUp, setCanScrollUp] = useState(false)
+  const [canScrollDown, setCanScrollDown] = useState(false)
+
+  useEffect(() => {
+    const viewport = wrapperRef.current?.querySelector<HTMLElement>(
+      '[data-slot="sidebar-content"]'
+    )
+    if (!viewport) return
+
+    const update = () => {
+      setCanScrollUp(viewport.scrollTop > 1)
+      setCanScrollDown(
+        viewport.scrollTop + viewport.clientHeight < viewport.scrollHeight - 1
+      )
+    }
+
+    update()
+    viewport.addEventListener('scroll', update, { passive: true })
+    const observer = new ResizeObserver(update)
+    observer.observe(viewport)
+    if (viewport.firstElementChild) observer.observe(viewport.firstElementChild)
+
+    return () => {
+      viewport.removeEventListener('scroll', update)
+      observer.disconnect()
+    }
+  }, [])
+
+  return (
+    <div ref={wrapperRef} className="relative min-h-0 flex-1">
+      <SidebarContent
+        className={cn(
+          'no-scrollbar h-full gap-0',
+          // Keep the rail scrollable — see the note above.
+          'group-data-[collapsible=icon]:overflow-auto',
+          contentClassName
+        )}
+      >
+        {children}
+      </SidebarContent>
+      <div
+        aria-hidden
+        className={cn(
+          'pointer-events-none absolute inset-x-0 top-0 h-8 bg-gradient-to-b from-sidebar to-transparent transition-opacity duration-200',
+          canScrollUp ? 'opacity-100' : 'opacity-0'
+        )}
+      />
+      <div
+        aria-hidden
+        className={cn(
+          'pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-sidebar to-transparent transition-opacity duration-200',
+          canScrollDown ? 'opacity-100' : 'opacity-0'
+        )}
+      />
+    </div>
   )
 }

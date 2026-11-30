@@ -1179,22 +1179,26 @@ type HighlightItemProps<T extends React.ElementType = 'div'> =
     forceUpdateBounds?: boolean;
   };
 
-function HighlightItem<T extends React.ElementType>({
-  ref,
-  as,
-  children,
-  id,
-  value,
-  className,
-  style,
-  transition,
-  disabled = false,
-  activeClassName,
-  exitDelay,
-  asChild = false,
-  forceUpdateBounds,
-  ...props
-}: HighlightItemProps<T>) {
+const HighlightItem = React.forwardRef(function HighlightItem<
+  T extends React.ElementType,
+>(
+  {
+    as,
+    children,
+    id,
+    value,
+    className,
+    style,
+    transition,
+    disabled = false,
+    activeClassName,
+    exitDelay,
+    asChild = false,
+    forceUpdateBounds,
+    ...props
+  }: HighlightItemProps<T>,
+  ref: React.ForwardedRef<HTMLDivElement>,
+) {
   const itemId = React.useId();
   const {
     activeValue,
@@ -1429,7 +1433,9 @@ function HighlightItem<T extends React.ElementType>({
   ) : (
     children
   );
-}
+}) as unknown as <T extends React.ElementType>(
+  props: HighlightItemProps<T> & { ref?: React.Ref<HTMLDivElement> },
+) => React.JSX.Element;
 
 export {
   Highlight,
