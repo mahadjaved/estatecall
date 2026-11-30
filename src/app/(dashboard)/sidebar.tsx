@@ -455,6 +455,10 @@ function SidebarBody({ user }: DashboardSidebarProps) {
                               href={link.href}
                               onClick={() => setOpenMobile(false)}
                               aria-current={active ? 'page' : undefined}
+                              // The label is hidden in the collapsed rail, so
+                              // the link would lose its accessible name
+                              // there. The name is stated explicitly instead.
+                              aria-label={link.label}
                             >
                               <Icon />
                               <span className="flex-1 truncate group-data-[collapsible=icon]:hidden">

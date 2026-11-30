@@ -296,6 +296,29 @@ test('the sticky preference picks the flush panel and the default the floating o
   assert.equal(stickyRoot.getAttribute('data-variant'), 'sidebar')
 })
 
+test('every navigation row keeps an accessible name, in the rail too', async () => {
+  dom.window.localStorage.setItem('estatecall_sidebar_collapsed', 'true')
+  const Sidebar = loadDashboardSidebar()
+  const { container, reactRoot } = await renderSidebar(Sidebar)
+
+  try {
+    const links = [...container.querySelectorAll('a[href]')]
+    assert.ok(links.length > 0, 'the sidebar renders navigation links')
+
+    for (const link of links) {
+      const name = (link.getAttribute('aria-label') || link.textContent || '').trim()
+      assert.ok(name.length > 0, `every link has an accessible name: ${link.getAttribute('href')}`)
+    }
+
+    // The current page is announced as such.
+    const current = container.querySelector('a[aria-current="page"]')
+    assert.ok(current, 'the active route is marked with aria-current')
+  } finally {
+    await React.act(async () => reactRoot.unmount())
+    dom.window.localStorage.removeItem('estatecall_sidebar_collapsed')
+  }
+})
+
 test('the shell reads the collapsed state through Watermelon\'s own attributes', () => {
   const source = readFileSync(resolve(root, 'src/app/(dashboard)/sidebar.tsx'), 'utf8')
 

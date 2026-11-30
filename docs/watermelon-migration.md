@@ -195,6 +195,10 @@ Two more components sit on that path and needed the same treatment:
 - `ui/sidebar.tsx` — `HighlightItem` measures its own box to drive the hover
   highlight. Under React 18 the ref never reached it, the measurement never
   happened and the highlight did not move.
+- `ui/avatar.tsx` — the dashboard's user menu uses the avatar as its
+  `DropdownMenuTrigger`, and Radix clones that trigger *with a ref*. Without
+  `forwardRef` the avatar dropped it and React 18 logged *"Function
+  components cannot be given refs"*.
 
 The adaptations live in the installer as `FILE_PATCHES`, so a later installer
 run reproduces them instead of silently reverting to the v19 source.
@@ -283,8 +287,10 @@ The shell has its own suite, `tests/dashboard-shell.test.cjs`: it renders the
 sidebar in jsdom and checks that a collapsed sidebar stays on screen as an
 icon rail with a reachable expand control, that collapsing still persists
 `estatecall_sidebar_collapsed` and broadcasts
-`estatecall:sidebar-preference`, and that the sticky preference still picks
-the flush panel.
+`estatecall:sidebar-preference`, that the sticky preference still picks the
+flush panel, and that every navigation row keeps an accessible name — in the
+collapsed rail the visible label is hidden, so the link states its name
+explicitly.
 
 ---
 
@@ -298,8 +304,8 @@ the flush panel.
 | Build | `npm run build` | exit 0, full route report |
 | Components | `npm run test:watermelon` | 21/21 |
 | Accent | `npm run test:accent` | 8/8 |
-| Shell | `node --test tests/dashboard-shell.test.cjs` | 4/4 |
-| Existing suites | `npm run test:voice`, `test:whatsapp-drafts`, `tests/*.test.cjs` | 82/82 |
+| Shell | `node --test tests/dashboard-shell.test.cjs` | 5/5 |
+| Existing suites | `npm run test:voice`, `test:whatsapp-drafts`, `tests/*.test.cjs` | 83/83 |
 
 ---
 
