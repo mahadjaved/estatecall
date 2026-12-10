@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { ORB_CLEARANCE, useOrbClearance } from '@/hooks/use-assistant-corner'
-import { Avatar, WA, formatPhone } from './ui'
+import { Avatar, WA, contactAddress } from './ui'
 import type { Conversation, ContactNote, LeadRef, Tag } from './types'
 
 interface Props {
@@ -203,10 +203,10 @@ export default function ContactSidebar({ conversation, readOnly = false, onClose
               <Avatar name={conversation.name} phone={conversation.phone_number} size={72} />
               <div style={{ textAlign: 'center' }}>
                 <div className="text-[15px] font-semibold" style={{ color: WA.textPrimary }}>
-                  {conversation.name || formatPhone(conversation.phone_number)}
+                  {conversation.name || contactAddress(conversation)}
                 </div>
                 <div className="text-[12px]" style={{ color: WA.textSecondary }}>
-                  {formatPhone(conversation.phone_number)}
+                  {contactAddress(conversation)}
                 </div>
               </div>
             </div>

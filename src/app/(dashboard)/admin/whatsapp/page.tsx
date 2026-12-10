@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTheme } from 'next-themes'
 import {
   AlertTriangle,
@@ -28,6 +28,12 @@ import { createClient } from '@/lib/supabase/client'
 import SettingsPanel from './settings-panel'
 import ContactSidebar from './contact-sidebar'
 import QuickReplyPicker from './quick-replies'
+import VoiceRecorder from './voice-recorder'
+import MediaGallery from './media-gallery'
+import InteractiveComposer from './interactive-composer'
+import type { InteractiveMessage } from '@/lib/whatsapp/interactive'
+import TemplateComposer, { type TemplateSelection } from './template-composer'
+import { customerWindowEnds } from '@/lib/whatsapp/templates'
 import {
   Avatar,
   Bubble,
@@ -36,13 +42,14 @@ import {
   Switch,
   WA,
   conversationTime,
-  formatPhone,
+  contactAddress,
   groupByDay,
   isOutgoing,
 } from './ui'
 
 /** Attachment kinds offered by the paperclip menu. */
 type AttachKind = 'image' | 'video' | 'document'
+type AttachmentMedia = AttachKind | 'audio'
 
 const ATTACH_OPTIONS: { kind: AttachKind; label: string; icon: typeof ImageIcon; color: string }[] = [
   { kind: 'image', label: 'Photos', icon: ImageIcon, color: '#bf59cf' },
@@ -59,12 +66,36 @@ const ATTACH_ACCEPT: Record<AttachKind, string> = {
 }
 
 interface PendingAttachment {
-  kind: AttachKind
+  kind: AttachmentMedia
   url: string
+  path: string
   filename: string
+  voice?: boolean
 }
 
 /** Grow the composer with its content, capped so it never dominates the pane. */
+function mergeMessages(first: Message[], second: Message[]) {
+  const byId = new Map(first.map((message) => [message.id, message]))
+  for (const message of second) byId.set(message.id, message)
+  return [...byId.values()].sort((a, b) =>
+    Date.parse(a.timestamp) - Date.parse(b.timestamp) || a.timestamp.localeCompare(b.timestamp) || a.id.localeCompare(b.id)
+  )
+}
+
+async function submitMessage(body: Record<string, unknown>) {
+  const request = {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...body, requestId: crypto.randomUUID() }),
+  }
+  try {
+    return await fetch('/api/whatsapp/send', request)
+  } catch {
+    // The server's durable request key makes a transport retry safe.
+    return fetch('/api/whatsapp/send', request)
+  }
+}
+
 function autoGrow(el: HTMLTextAreaElement) {
   el.style.height = 'auto'
   el.style.height = `${Math.min(el.scrollHeight, 100)}px`
@@ -89,18 +120,39 @@ export default function WhatsAppPage() {
   const [showSettings, setShowSettings] = useState(false)
 
   const [conversations, setConversations] = useState<Conversation[]>([])
+  const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null)
+  const [listCursor, setListCursor] = useState<string | null>(null)
+  const [listError, setListError] = useState(false)
+  const [loadingList, setLoadingList] = useState(false)
+  const listRequest = useRef<AbortController | null>(null)
+  const listDepth = useRef(1)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [loadingThread, setLoadingThread] = useState(false)
+  const [voiceContact, setVoiceContact] = useState<string | null>(null)
+  const [mediaGalleryId, setMediaGalleryId] = useState<string | null>(null)
+  const [historyCursor, setHistoryCursor] = useState<string | null>(null)
+  const [loadingOlder, setLoadingOlder] = useState(false)
+  const [historyError, setHistoryError] = useState<string | null>(null)
+  const threadSession = useRef<AbortController | null>(null)
+  const followLatest = useRef(true)
+  const scrollAnchor = useRef<{ height: number; top: number } | null>(null)
 
   const [search, setSearch] = useState('')
   const [draft, setDraft] = useState('')
+  const [drafting, setDrafting] = useState(false)
+  const [enterSends, setEnterSends] = useState(true)
+  const [replyTo, setReplyTo] = useState<Message | null>(null)
+  const drafts = useRef(new Map<string, { text: string; attachment: PendingAttachment | null; reply: Message | null }>())
+  const draftContact = useRef<string | null>(null)
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
 
   const [composeOpen, setComposeOpen] = useState(false)
   const [composePhone, setComposePhone] = useState('')
-  const [composeText, setComposeText] = useState('')
+  const [interactiveDraft, setInteractiveDraft] = useState<{ contactId: string; initial: InteractiveMessage | null } | null>(null)
+  const [templateContact, setTemplateContact] = useState<string | null>(null)
+  const [composeMatches, setComposeMatches] = useState<Conversation[]>([])
   const [composeBusy, setComposeBusy] = useState(false)
   const [composeError, setComposeError] = useState<string | null>(null)
 
@@ -133,7 +185,12 @@ export default function WhatsAppPage() {
   // On a phone the chat list fills the screen, so its last row gets the same
   // room; on wider screens the list is nowhere near the orb and gets none.
   const chatListRef = useOrbClearance()
-  const threadRef = useOrbClearance('end')
+  const markOrbClearance = useOrbClearance('end')
+  const threadViewport = useRef<HTMLDivElement | null>(null)
+  const threadRef = useCallback((element: HTMLDivElement | null) => {
+    threadViewport.current = element
+    markOrbClearance(element)
+  }, [markOrbClearance])
   const attachmentRowRef = useKeepOrbAbove()
   const composerRowRef = useKeepOrbAbove()
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -150,30 +207,114 @@ export default function WhatsAppPage() {
     } catch {}
   }, [])
 
-  const loadConversations = useCallback(async () => {
+  const listFilters = useMemo(() => new URLSearchParams({
+    search, status: filter, tag: tagFilter ?? '', assignment: assignmentFilter ?? '',
+  }).toString(), [search, filter, tagFilter, assignmentFilter])
+  const currentListFilters = useRef(listFilters)
+  currentListFilters.current = listFilters
+
+  const loadConversations = useCallback(async (more = false, filters = currentListFilters.current) => {
+    if (listRequest.current) return
+    const controller = new AbortController()
+    listRequest.current = controller
+    setLoadingList(true)
+    setListError(false)
     try {
-      const res = await fetch('/api/whatsapp/conversations')
-      if (res.ok) {
+      const params = new URLSearchParams(filters)
+      const rows: Conversation[] = []
+      let cursor: string | null = null
+      const pages = listDepth.current + (more ? 1 : 0)
+      for (let page = 0; page < pages; page += 1) {
+        if (cursor) params.set('before', cursor)
+        const res = await fetch(`/api/whatsapp/conversations?${params}`, { signal: controller.signal })
+        if (!res.ok) throw new Error('Could not load conversations')
         const data = await res.json()
-        setConversations((data.conversations || []) as Conversation[])
+        rows.push(...data.conversations)
+        cursor = data.nextCursor ?? null
+        if (!cursor) break
       }
-    } catch {}
+      if (controller.signal.aborted || currentListFilters.current !== filters) return
+      listDepth.current = pages
+      setConversations([...new Map(rows.map((row) => [row.id, row])).values()])
+      setListCursor(cursor)
+      const selected = rows.find((row) => row.id === activeIdRef.current)
+      if (selected) setSelectedConversation(selected)
+    } catch {
+      if (!controller.signal.aborted && currentListFilters.current === filters) setListError(true)
+    } finally {
+      if (listRequest.current === controller) {
+        listRequest.current = null
+        setLoadingList(false)
+      }
+    }
   }, [])
 
-  const loadThread = useCallback(async (contactId: string) => {
-    setLoadingThread(true)
-    try {
-      const res = await fetch(`/api/whatsapp/conversations/${contactId}`)
-      if (res.ok) {
-        const data = await res.json()
-        setMessages((data.messages || []) as Message[])
-        setConversations((prev) => prev.map((c) => (c.id === contactId ? { ...c, unread_count: 0 } : c)))
-      }
-    } catch {
-      setMessages([])
+  useEffect(() => {
+    listDepth.current = 1
+    setListCursor(null)
+    setConversations([])
+    const timer = setTimeout(() => { void loadConversations(false, listFilters) }, 200)
+    return () => {
+      clearTimeout(timer)
+      listRequest.current?.abort()
+      listRequest.current = null
     }
-    setLoadingThread(false)
+  }, [listFilters, loadConversations])
+
+  const loadThread = useCallback(async (contactId: string, signal: AbortSignal, refresh = false) => {
+    if (!refresh) {
+      setLoadingThread(true)
+      setHistoryError(null)
+    }
+    try {
+      const res = await fetch(`/api/whatsapp/conversations/${contactId}`, { signal })
+      if (signal.aborted || activeIdRef.current !== contactId) return
+      if (res.status === 404) {
+        setSelectedConversation(null)
+        setActiveId(null)
+        return
+      }
+      if (!res.ok) throw new Error('Could not load messages.')
+      const data = await res.json()
+      if (signal.aborted || activeIdRef.current !== contactId) return
+      setMessages((prev) => mergeMessages(prev, data.messages))
+      if (!refresh) setHistoryCursor(data.nextCursor)
+      setSelectedConversation((prev) => prev?.id === contactId
+        ? { ...prev, ...data.contact, phone_number: data.contact.phone_number || '' }
+        : prev)
+      setConversations((prev) => prev.map((c) =>
+        c.id === contactId ? { ...c, unread_count: data.contact.unread_count } : c
+      ))
+    } catch {
+      if (!refresh && !signal.aborted && activeIdRef.current === contactId) {
+        setHistoryError('Could not load messages.')
+      }
+    } finally {
+      if (!refresh && !signal.aborted && activeIdRef.current === contactId) setLoadingThread(false)
+    }
   }, [])
+
+  const loadOlder = async () => {
+    const signal = threadSession.current?.signal
+    if (!activeId || !historyCursor || loadingOlder || !signal || signal.aborted) return
+    setLoadingOlder(true)
+    setHistoryError(null)
+    try {
+      const query = new URLSearchParams({ before: historyCursor })
+      const res = await fetch(`/api/whatsapp/conversations/${activeId}?${query}`, { signal })
+      if (!res.ok) throw new Error('Could not load older messages.')
+      const data = await res.json()
+      if (signal.aborted || activeIdRef.current !== activeId) return
+      const viewport = threadViewport.current
+      if (viewport) scrollAnchor.current = { height: viewport.scrollHeight, top: viewport.scrollTop }
+      setMessages((prev) => mergeMessages(data.messages, prev))
+      setHistoryCursor(data.nextCursor)
+    } catch {
+      if (!signal.aborted && activeIdRef.current === activeId) setHistoryError('Could not load older messages.')
+    } finally {
+      if (!signal.aborted && activeIdRef.current === activeId) setLoadingOlder(false)
+    }
+  }
 
   const loadTags = useCallback(async () => {
     try {
@@ -198,14 +339,28 @@ export default function WhatsAppPage() {
 
   useEffect(() => {
     ;(async () => {
-      await Promise.all([loadConfig(), loadConversations(), loadTags(), loadSalesAgents()])
+      await Promise.all([loadConfig(), loadTags(), loadSalesAgents()])
       setLoading(false)
     })()
-  }, [loadConfig, loadConversations, loadTags, loadSalesAgents])
+  }, [loadConfig, loadTags, loadSalesAgents])
 
   useEffect(() => {
-    if (activeId) loadThread(activeId)
-    else setMessages([])
+    const controller = new AbortController()
+    threadSession.current = controller
+    setMessages([])
+    setMediaGalleryId(null)
+    setVoiceContact(null)
+    setHistoryCursor(null)
+    setHistoryError(null)
+    setSendError(null)
+    setLoadingOlder(false)
+    scrollAnchor.current = null
+    followLatest.current = true
+    if (activeId) void loadThread(activeId, controller.signal)
+    return () => {
+      threadSession.current?.abort()
+      threadSession.current = null
+    }
   }, [activeId, loadThread])
 
   // Global search entry points into this page.
@@ -242,7 +397,7 @@ export default function WhatsAppPage() {
         (payload: { new: Record<string, unknown> }) => {
           const message = payload.new as unknown as Message
           if (message.contact_id === activeIdRef.current) {
-            setMessages((prev) => (prev.some((m) => m.id === message.id) ? prev : [...prev, message]))
+            setMessages((prev) => mergeMessages(prev, [message]))
           }
           loadConversations()
         }
@@ -268,48 +423,75 @@ export default function WhatsAppPage() {
   }, [config?.business_id, loadConversations])
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      loadConversations()
-      if (activeIdRef.current) {
-        fetch(`/api/whatsapp/conversations/${activeIdRef.current}`)
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data) => {
-            if (!data) return
-            setMessages((prev) => {
-              const next = (data.messages || []) as Message[]
-              return next.length === prev.length && next[next.length - 1]?.id === prev[prev.length - 1]?.id ? prev : next
-            })
-          })
-          .catch(() => {})
-      }
-    }, 15000)
-    return () => clearInterval(timer)
-  }, [loadConversations])
+    const refresh = () => {
+      if (document.hidden) return
+      void loadConversations()
+      const signal = threadSession.current?.signal
+      if (activeIdRef.current && signal) void loadThread(activeIdRef.current, signal, true)
+    }
+    const timer = setInterval(refresh, 15000)
+    window.addEventListener('focus', refresh)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [loadConversations, loadThread])
+
+  useLayoutEffect(() => {
+    const viewport = threadViewport.current
+    if (!viewport || loadingThread) return
+    if (scrollAnchor.current) {
+      const { height, top } = scrollAnchor.current
+      viewport.scrollTop = top + viewport.scrollHeight - height
+      scrollAnchor.current = null
+    } else if (followLatest.current) {
+      viewport.scrollTop = viewport.scrollHeight
+    }
+  }, [messages, loadingThread])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
-
-  const active = useMemo(() => conversations.find((c) => c.id === activeId) || null, [conversations, activeId])
-
-  const filtered = useMemo(() => {
-    let list = conversations
-    if (filter === 'unread') list = list.filter((c) => c.unread_count > 0)
-    else if (filter !== 'all') list = list.filter((c) => (c.status || 'open') === filter)
-    if (tagFilter) list = list.filter((c) => (c.tags || []).some((t) => t.id === tagFilter))
-    if (assignmentFilter) list = list.filter((c) => c.system_tag?.key === assignmentFilter)
-    const q = search.trim().toLowerCase()
-    if (q) {
-      const digits = q.replace(/\D/g, '')
-      list = list.filter(
-        (c) =>
-          (c.name || '').toLowerCase().includes(q) ||
-          (c.email || '').toLowerCase().includes(q) ||
-          (digits.length > 0 && c.phone_number.includes(digits))
-      )
+    if (!canEdit) return
+    const heartbeat = () => {
+      if (!document.hidden) void fetch('/api/whatsapp/presence', { method: 'POST' }).catch(() => {})
     }
-    return list
-  }, [conversations, search, filter, tagFilter, assignmentFilter])
+    heartbeat()
+    const timer = setInterval(heartbeat, 30_000)
+    window.addEventListener('focus', heartbeat)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', heartbeat)
+    }
+  }, [canEdit])
+
+  const active = conversations.find((c) => c.id === activeId)
+    ?? (selectedConversation?.id === activeId ? selectedConversation : null)
+  const filtered = conversations
+  const [clock, setClock] = useState(() => Date.now())
+  const windowEnds = customerWindowEnds(active?.last_inbound_at)
+  const windowOpen = windowEnds > clock
+
+  useEffect(() => {
+    const now = Date.now()
+    setClock(now)
+    if (windowEnds <= now) return
+    const timer = setTimeout(() => setClock(Date.now()), windowEnds - now)
+    return () => clearTimeout(timer)
+  }, [windowEnds])
+
+  useEffect(() => {
+    if (!activeId) return
+    const controller = new AbortController()
+    const query = new URLSearchParams({ contact: activeId })
+    void fetch(`/api/whatsapp/conversations?${query}`, { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => {
+        if (!controller.signal.aborted && activeIdRef.current === activeId && data?.conversations[0]) {
+          setSelectedConversation(data.conversations[0])
+        }
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [activeId])
 
   /** Open the OS picker filtered to the chosen attachment kind. */
   const pickFile = (kind: AttachKind) => {
@@ -326,7 +508,8 @@ export default function WhatsAppPage() {
    * confirmed before committing, and so a failed upload never produces a
    * half-sent message.
    */
-  const uploadFile = async (file: File) => {
+  const uploadFile = async (file: File, voice = false) => {
+    const contactId = activeId
     setUploading(true)
     setSendError(null)
     try {
@@ -336,20 +519,40 @@ export default function WhatsAppPage() {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || 'Upload failed')
 
-      setAttachment({ kind: data.kind as AttachKind, url: data.url, filename: data.filename })
+      if (activeIdRef.current !== contactId) return
+      setReplyTo(null)
+      setAttachment({ kind: data.kind as AttachmentMedia, url: data.url, path: data.path, filename: data.filename, voice })
       composerRef.current?.focus()
     } catch (err) {
-      setSendError(err instanceof Error ? err.message : 'Upload failed')
+      if (activeIdRef.current === contactId) setSendError(err instanceof Error ? err.message : 'Upload failed')
     } finally {
       setUploading(false)
       setPendingKind(null)
     }
   }
 
+  useLayoutEffect(() => {
+    const previous = draftContact.current
+    if (previous === activeId) return
+    if (previous) drafts.current.set(previous, { text: draft, attachment, reply: replyTo })
+    draftContact.current = activeId
+    const restored = activeId ? drafts.current.get(activeId) : undefined
+    setDraft(restored?.text ?? '')
+    setAttachment(restored?.attachment ?? null)
+    setReplyTo(restored?.reply ?? null)
+    setQuickOpen(false)
+  }, [activeId, draft, attachment, replyTo])
+
   const sendMessage = async () => {
     const content = draft.trim()
     if ((!content && !attachment) || !activeId || sending) return
+    if (customerWindowEnds(active?.last_inbound_at) <= Date.now()) {
+      setSendError('Use an approved template to start or resume this chat.')
+      return
+    }
     const pending = attachment
+    const quote = replyTo?.contact_id === activeId && !pending ? replyTo : null
+    setReplyTo(null)
     setSending(true)
     setSendError(null)
     setDraft('')
@@ -369,38 +572,39 @@ export default function WhatsAppPage() {
       error_message: null,
       timestamp: new Date().toISOString(),
     }
-    setMessages((prev) => [...prev, optimistic])
+    followLatest.current = true
+    setMessages((prev) => mergeMessages(prev, [optimistic]))
     try {
-      const res = await fetch('/api/whatsapp/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contactId: activeId,
-          content,
-          ...(pending
-            ? { mediaType: pending.kind, mediaUrl: pending.url, filename: pending.filename }
-            : {}),
-        }),
+      const res = await submitMessage({
+        contactId: activeId,
+        content,
+        ...(quote ? { replyToId: quote.id } : {}),
+        ...(pending
+          ? { mediaType: pending.kind, mediaPath: pending.path, filename: pending.filename, voice: pending.voice }
+          : {}),
       })
       const data = await res.json()
+      if (activeIdRef.current !== optimistic.contact_id) return
       setMessages((prev) => {
         const withoutOptimistic = prev.filter((m) => m.id !== optimistic.id)
         const stored = (data.messages || []) as Message[]
         if (stored.length === 0) {
-          return res.ok ? withoutOptimistic : [...withoutOptimistic, { ...optimistic, status: 'failed', error_message: data.error }]
+          return res.ok || data.deliveryUnknown
+            ? withoutOptimistic
+            : mergeMessages(withoutOptimistic, [{ ...optimistic, status: 'failed', error_message: data.error }])
         }
-        const seen = new Set(withoutOptimistic.map((m) => m.id))
-        return [...withoutOptimistic, ...stored.filter((m) => !seen.has(m.id))]
+        return mergeMessages(stored, withoutOptimistic)
       })
       if (!res.ok) setSendError(data.error || 'Failed to send message')
     } catch {
       setMessages((prev) =>
         prev.map((m) => (m.id === optimistic.id ? { ...m, status: 'failed', error_message: 'Network error' } : m))
       )
-      setSendError('Network error')
+      if (activeIdRef.current === optimistic.contact_id) setSendError('Network error')
+    } finally {
+      setSending(false)
+      void loadConversations()
     }
-    setSending(false)
-    loadConversations()
   }
 
   const patchConversation = useCallback((id: string, patch: Partial<Conversation>) => {
@@ -473,6 +677,54 @@ export default function WhatsAppPage() {
     }
   }
 
+  useEffect(() => {
+    setEnterSends(window.localStorage.getItem('whatsapp.enterSends') !== 'false')
+  }, [])
+
+  const generateDraft = async (contactId: string) => {
+    setDrafting(true)
+    setSendError(null)
+    try {
+      const res = await fetch('/api/whatsapp/draft', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contactId }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Could not draft a reply')
+      if (activeIdRef.current === contactId) {
+        setDraft((current) => current.trim() ? current : data.draft)
+        composerRef.current?.focus()
+      }
+    } catch (err) {
+      if (activeIdRef.current === contactId) setSendError(err instanceof Error ? err.message : 'Could not draft a reply')
+    } finally {
+      setDrafting(false)
+    }
+  }
+
+  const reactToMessage = async (message: Message, emoji: string) => {
+    try {
+      const result = await fetch('/api/whatsapp/react', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messageId: message.id, emoji }),
+      })
+      const data = await result.json()
+      if (!result.ok) throw new Error(data.error || 'Could not react')
+      if (activeIdRef.current !== message.contact_id) return
+      setMessages((prev) => prev.map((item) => item.id === message.id ? {
+        ...item,
+        reactions: [
+          ...item.reactions?.filter((reaction) => reaction.actor !== 'business') ?? [],
+          ...(emoji ? [{ emoji, actor: 'business' as const }] : []),
+        ],
+      } : item))
+    } catch (err) {
+      if (activeIdRef.current === message.contact_id) {
+        setSendError(err instanceof Error ? err.message : 'Could not react')
+      }
+    }
+  }
+
   const clearChat = async () => {
     if (!activeId || clearing) return
     setClearing(true)
@@ -481,7 +733,15 @@ export default function WhatsAppPage() {
       const res = await fetch(`/api/whatsapp/conversations/${activeId}`, { method: 'DELETE' })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || 'Failed to clear chat')
-      setMessages([])
+      if (activeIdRef.current === activeId) {
+        threadSession.current?.abort()
+        threadSession.current = new AbortController()
+        setMessages([])
+        setHistoryCursor(null)
+        setHistoryError(null)
+        setLoadingThread(false)
+        setLoadingOlder(false)
+      }
       setConversations((prev) =>
         prev.map((c) => (c.id === activeId ? { ...c, last_message: null, last_message_at: null, unread_count: 0 } : c))
       )
@@ -496,34 +756,56 @@ export default function WhatsAppPage() {
     }
   }
 
-  const startConversation = async () => {
-    const phone = composePhone.replace(/\D/g, '')
-    const text = composeText.trim()
-    if (phone.length < 8 || !text) {
-      setComposeError('Enter a full phone number and a message.')
+  useEffect(() => {
+    if (!composeOpen || composePhone.trim().length < 2) {
+      setComposeMatches([])
       return
     }
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      const query = new URLSearchParams({ search: composePhone })
+      void fetch(`/api/whatsapp/conversations?${query}`, { signal: controller.signal })
+        .then((response) => response.ok ? response.json() : null)
+        .then((data) => {
+          if (!controller.signal.aborted) setComposeMatches(data?.conversations.slice(0, 5) ?? [])
+        })
+        .catch(() => {})
+    }, 250)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [composeOpen, composePhone])
+
+  const sendTemplate = async (selection: TemplateSelection) => {
+    const phone = composePhone.replace(/\D/g, '')
+    if (!templateContact && phone.length < 8) {
+      setComposeError('Enter a full phone number with its country code.')
+      return
+    }
+
     setComposeBusy(true)
     setComposeError(null)
     try {
-      const res = await fetch('/api/whatsapp/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to: phone, content: text }),
-      })
+      const res = await submitMessage({ ...selection, ...(templateContact
+        ? { contactId: templateContact }
+        : { to: phone }) })
       const data = await res.json()
-      if (!res.ok) setComposeError(data.error || 'Failed to send')
-      else {
-        setComposeOpen(false)
-        setComposePhone('')
-        setComposeText('')
-        await loadConversations()
-        if (data.contact?.id) setActiveId(data.contact.id)
+      if (!res.ok) throw new Error(data.error || 'Failed to send template')
+      setComposeOpen(false)
+      setTemplateContact(null)
+      setComposePhone('')
+      void loadConversations()
+      if (data.contact?.id === activeIdRef.current) {
+        setMessages((prev) => mergeMessages(prev, data.messages || []))
+      } else if (data.contact?.id) {
+        setActiveId(data.contact.id)
       }
-    } catch {
-      setComposeError('Network error')
+    } catch (err) {
+      setComposeError(err instanceof Error ? err.message : 'Could not send template')
+    } finally {
+      setComposeBusy(false)
     }
-    setComposeBusy(false)
   }
 
   if (loading) {
@@ -543,7 +825,9 @@ export default function WhatsAppPage() {
   }
 
   const notConnected = !config || config.connection_status !== 'connected' || !config.is_active
-  const groups = groupByDay(messages)
+  const threadMessages = messages.filter((message) => message.contact_id === activeId)
+  const groups = groupByDay(threadMessages)
+  const messagesByProviderId = new Map(threadMessages.filter((m) => m.wa_message_id).map((m) => [m.wa_message_id, m]))
   const theme = dark ? WA.dark : WA.light
 
   return (
@@ -645,7 +929,7 @@ export default function WhatsAppPage() {
             </div>
 
             <div className="flex gap-2 mt-2 overflow-x-auto no-scrollbar">
-              {(['all', 'unread', 'open', 'pending', 'closed'] as InboxFilter[]).map((f) => {
+              {(['all', 'unread', 'waiting', 'expiring', 'unassigned', 'open', 'pending', 'closed'] as InboxFilter[]).map((f) => {
                 const on = filter === f
                 return (
                   <button
@@ -657,11 +941,13 @@ export default function WhatsAppPage() {
                       color: on ? (dark ? '#7ae3c3' : '#027d69') : theme.textSecondary,
                     }}
                   >
-                    {f}
+                    {f === 'waiting' ? 'Awaiting reply' : f === 'expiring' ? 'Window expiring' : f}
                   </button>
                 )
               })}
-              {[...new Map(conversations.filter((conversation) => conversation.assigned_to && conversation.system_tag).map((conversation) => [conversation.system_tag.key, conversation.system_tag])).values()].map((tag) => {
+              {salesAgents.map((agent) => ({
+                key: `agent:${agent.user_id}`, label: agent.full_name, color: '#7c3aed',
+              })).map((tag) => {
                 const on = assignmentFilter === tag.key
                 return (
                   <button
@@ -682,7 +968,9 @@ export default function WhatsAppPage() {
 
           {/* Conversation rows */}
           <div ref={chatListRef} className="flex-1 overflow-y-auto">
-            {filtered.length === 0 ? (
+            {loadingList && filtered.length === 0 ? (
+              <div role="status" className="px-4 py-6 text-center text-sm">Loading conversations</div>
+            ) : listError && filtered.length === 0 ? null : filtered.length === 0 ? (
               <div className="px-8 py-16 text-center">
                 <p className="text-[14px]" style={{ color: theme.textSecondary }}>
                   {search ? `No chats matching "${search}"` : 'No conversations yet'}
@@ -695,7 +983,10 @@ export default function WhatsAppPage() {
                 return (
                   <button
                     key={conversation.id}
-                    onClick={() => setActiveId(conversation.id)}
+                    onClick={() => {
+                      setSelectedConversation(conversation)
+                      setActiveId(conversation.id)
+                    }}
                     className="w-full flex items-center gap-3 pl-3 pr-4 text-left transition-colors"
                     style={{ background: selected ? theme.active : 'transparent' }}
                     onMouseEnter={(e) => {
@@ -715,7 +1006,7 @@ export default function WhatsAppPage() {
                           className="text-[16px] truncate"
                           style={{ color: theme.text, fontWeight: unread ? 500 : 400 }}
                         >
-                          {conversation.name || formatPhone(conversation.phone_number)}
+                          {conversation.name || contactAddress(conversation)}
                         </span>
                         <span
                           className="text-[12px] shrink-0"
@@ -764,6 +1055,14 @@ export default function WhatsAppPage() {
                 )
               })
             )}
+            {(listCursor || listError) && (
+              <div className="flex justify-center py-3">
+                <button type="button" disabled={loadingList} className="rounded px-3 py-1.5 text-sm underline"
+                  onClick={() => void loadConversations(!listError)}>
+                  {listError ? 'Retry loading conversations' : loadingList ? 'Loading conversations' : 'Load more conversations'}
+                </button>
+              </div>
+            )}
             {filtered.length > 0 && <div style={{ height: ORB_CLEARANCE }} />}
           </div>
         </aside>
@@ -802,10 +1101,12 @@ export default function WhatsAppPage() {
                   <Avatar name={active.name} phone={active.phone_number} size={40} />
                   <div className="min-w-0">
                     <p className="text-[16px] truncate" style={{ color: theme.text }}>
-                      {active.name || formatPhone(active.phone_number)}
+                      {active.name || contactAddress(active)}
                     </p>
                     <p className="text-[13px] truncate" style={{ color: theme.textSecondary }}>
-                      {active.name ? formatPhone(active.phone_number) : 'WhatsApp contact'}
+                      {active.name ? contactAddress(active) : 'WhatsApp contact'}
+                      {active.assignee?.full_name && ` ? ${active.assignee.full_name}`}
+                      {active.assignee?.available === true && ' ? Active in inbox'}
                     </p>
                   </div>
                 </div>
@@ -904,13 +1205,39 @@ export default function WhatsAppPage() {
               {/* Message list */}
               <div
                 ref={threadRef}
+                onScroll={(event) => {
+                  const { scrollHeight, scrollTop, clientHeight } = event.currentTarget
+                  followLatest.current = scrollHeight - scrollTop - clientHeight < 48
+                }}
                 className="flex-1 overflow-y-auto py-4 space-y-2"
                 style={{
                   background: theme.chatBg,
                   backgroundImage: CHAT_BACKGROUND,
                   backgroundBlendMode: dark ? 'soft-light' : 'normal',
+                  overflowAnchor: 'none',
                 }}
               >
+                {historyCursor && !loadingThread && (
+                  <div className="flex justify-center">
+                    <button type="button" className="rounded px-3 py-1.5 text-sm underline"
+                      disabled={loadingOlder} onClick={loadOlder}>
+                      {loadingOlder ? 'Loading older messages' : 'Load older messages'}
+                    </button>
+                  </div>
+                )}
+                {historyError && (
+                  <div className="px-4 text-center text-sm" role="alert">
+                    {historyError}
+                    {!historyCursor && (
+                      <button type="button" className="ml-2 underline" onClick={() => {
+                        const signal = threadSession.current?.signal
+                        if (signal) void loadThread(active.id, signal)
+                      }}>
+                        Retry
+                      </button>
+                    )}
+                  </div>
+                )}
                 {loadingThread ? (
                   <div className="h-full flex items-center justify-center">
                     <Loader2 className="w-6 h-6 animate-spin" style={{ color: theme.textSecondary }} />
@@ -936,7 +1263,17 @@ export default function WhatsAppPage() {
                         </span>
                       </div>
                       {group.messages.map((message) => (
-                        <Bubble key={message.id} message={message} dark={dark} />
+                        <Bubble key={message.id} message={message} dark={dark}
+                          quoted={message.quoted_message ?? messagesByProviderId.get(message.reply_to_wa_message_id ?? '')}
+                          onPreview={() => setMediaGalleryId(message.id)}
+                          onReact={canEdit && message.wa_message_id
+                            ? (emoji) => reactToMessage(message, emoji) : undefined}
+                          onReply={canEdit && message.wa_message_id
+                            && windowOpen ? () => {
+                              setAttachment(null)
+                              setReplyTo(message)
+                              composerRef.current?.focus()
+                            } : undefined} />
                       ))}
                     </div>
                   ))
@@ -995,8 +1332,44 @@ export default function WhatsAppPage() {
                 </div>
               )}
 
+              {canEdit && (
+                <div className="flex items-center justify-between gap-3 px-4 py-2 text-sm"
+                  style={{ background: theme.panelBg, color: theme.textSecondary }}>
+                  <span>{windowOpen
+                    ? `Reply window closes ${new Date(windowEnds).toLocaleString()}`
+                    : 'Send an approved template to resume this chat'}</span>
+                  <button type="button" className="underline" onClick={() => {
+                    setComposeError(null)
+                    setTemplateContact(active.id)
+                  }}>Send template</button>
+                </div>
+              )}
+              {replyTo?.contact_id === activeId && (
+                <div className="flex items-center gap-2 px-4 py-2 text-sm" style={{ background: theme.composerBg }}>
+                  <div className="min-w-0 flex-1 truncate">Replying to {replyTo.content || replyTo.message_type}</div>
+                  <button type="button" onClick={() => setReplyTo(null)} aria-label="Cancel reply"><X size={16} /></button>
+                </div>
+              )}
+              {canEdit && windowOpen && (
+                <div className="px-4 py-1 text-sm" style={{ background: theme.composerBg }}>
+                  <button type="button" className="underline"
+                    onClick={() => setInteractiveDraft({ contactId: active.id, initial: null })}>
+                    Add buttons or a list
+                  </button>
+                  <button type="button" className="ml-3 underline" disabled={uploading}
+                    onClick={() => setVoiceContact(active.id)}>Record voice note</button>
+                  <button type="button" className="ml-3 underline disabled:opacity-50" disabled={drafting || Boolean(draft.trim())}
+                    onClick={() => void generateDraft(active.id)}>{drafting ? 'Drafting' : 'Draft reply with AI'}</button>
+                  <label className="ml-3 inline-flex gap-1">
+                    <input type="checkbox" checked={enterSends} onChange={(event) => {
+                      setEnterSends(event.target.checked)
+                      window.localStorage.setItem('whatsapp.enterSends', String(event.target.checked))
+                    }} /> Enter sends
+                  </label>
+                </div>
+              )}
               {/* Composer */}
-              {canEdit ? <div
+              {canEdit && windowOpen && <div
                 ref={composerRowRef}
                 className="shrink-0 flex items-end gap-2 px-4 py-2"
                 style={{ background: theme.composerBg }}
@@ -1013,8 +1386,9 @@ export default function WhatsAppPage() {
                   <QuickReplyPicker
                     open={quickOpen}
                     filter={draft.startsWith('/') ? draft : ''}
-                    onSelect={(body) => {
-                      setDraft(body)
+                    onSelect={(reply) => {
+                      if (reply.interactive_data) setInteractiveDraft({ contactId: active.id, initial: reply.interactive_data })
+                      else setDraft(reply.body)
                       setQuickOpen(false)
                     }}
                     onClose={() => setQuickOpen(false)}
@@ -1079,7 +1453,7 @@ export default function WhatsAppPage() {
                       autoGrow(e.target)
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey && !quickOpen) {
+                      if (e.key === 'Enter' && !e.shiftKey && enterSends && !quickOpen && !e.nativeEvent.isComposing) {
                         e.preventDefault()
                         sendMessage()
                       }
@@ -1096,7 +1470,8 @@ export default function WhatsAppPage() {
                 >
                   {sending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
                 </button>
-              </div> : (
+              </div>}
+              {!canEdit && (
                 <div className="flex shrink-0 items-center justify-center gap-2 px-4 py-3 text-xs" style={{ background: theme.composerBg, color: theme.textSecondary }}>
                   <Clock3 className="h-3.5 w-3.5" /> View only — replies and conversation changes are disabled.
                 </div>
@@ -1120,6 +1495,19 @@ export default function WhatsAppPage() {
           </aside>
         )}
       </div>
+
+      <Dialog open={Boolean(voiceContact && voiceContact === activeId)} onOpenChange={(open) => {
+        if (!open) setVoiceContact(null)
+      }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Record voice note</DialogTitle></DialogHeader>
+          {voiceContact === activeId && voiceContact && <VoiceRecorder onAttach={(file) => {
+            setVoiceContact(null)
+            void uploadFile(file, true)
+          }} />}
+        </DialogContent>
+      </Dialog>
+      <MediaGallery messages={threadMessages} selectedId={mediaGalleryId} onSelect={setMediaGalleryId} />
 
       {/* Hidden picker — one input reused for every attachment kind. */}
       <input
@@ -1184,59 +1572,63 @@ export default function WhatsAppPage() {
       </Dialog>
 
       {/* New conversation — same reasoning as above: Dialog behaviour, WhatsApp skin. */}
-      <Dialog open={composeOpen} onOpenChange={(next) => !composeBusy && setComposeOpen(next)}>
-        <DialogContent
-          className="gap-0 overflow-hidden p-0 sm:max-w-md"
-          style={{ background: theme.panelBg, color: theme.text, borderColor: theme.border }}
-        >
-          <DialogHeader className="px-6 py-4" style={{ background: theme.headerBg }}>
-            <DialogTitle className="text-[16px] font-medium">New chat</DialogTitle>
+      <Dialog open={Boolean(interactiveDraft && interactiveDraft.contactId === activeId)}
+        onOpenChange={(open) => { if (!open) setInteractiveDraft(null) }}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-md">
+          <DialogHeader><DialogTitle>Interactive message</DialogTitle></DialogHeader>
+          {interactiveDraft && <InteractiveComposer initial={interactiveDraft.initial} onSend={async (interactive) => {
+            const contactId = interactiveDraft.contactId
+            const response = await submitMessage({ contactId, interactive })
+            const data = await response.json()
+            if (activeIdRef.current === contactId) setMessages((prev) => mergeMessages(prev, data.messages || []))
+            if (!response.ok) throw new Error(data.error || 'Interactive message could not be sent')
+            setInteractiveDraft(null)
+            void loadConversations()
+          }} />}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={composeOpen || Boolean(templateContact)} onOpenChange={(open) => {
+        if (!open && !composeBusy) {
+          setComposeOpen(false)
+          setTemplateContact(null)
+          setComposeError(null)
+        }
+      }}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{templateContact ? 'Send template' : 'New chat'}</DialogTitle>
           </DialogHeader>
-          <div className="p-6 space-y-4">
-            <div className="space-y-1.5">
-              <label className="text-[13px]" style={{ color: theme.textSecondary }}>
-                Phone number (with country code)
+          {!templateContact && (
+            <>
+              <label className="text-sm">
+                Search CRM contacts or enter a phone number with country code
+                <input className="mt-1 block w-full rounded border bg-background p-2"
+                  value={composePhone} onChange={(event) => {
+                    setComposeMatches([])
+                    setComposePhone(event.target.value)
+                  }} />
               </label>
-              <input
-                className="w-full rounded-lg px-3 h-10 text-[14px] outline-none"
-                style={{ background: theme.inputBg, color: theme.text, border: `1px solid ${theme.border}` }}
-                placeholder="15550000000"
-                value={composePhone}
-                onChange={(e) => setComposePhone(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-[13px]" style={{ color: theme.textSecondary }}>
-                Message
-              </label>
-              <textarea
-                className="w-full rounded-lg px-3 py-2 text-[14px] outline-none resize-none min-h-[100px]"
-                style={{ background: theme.inputBg, color: theme.text, border: `1px solid ${theme.border}` }}
-                placeholder="Type your first message..."
-                value={composeText}
-                onChange={(e) => setComposeText(e.target.value)}
-              />
-            </div>
-            {composeError && <p className="text-[12.5px] text-red-500">{composeError}</p>}
-          </div>
-          <div className="px-6 py-4 flex justify-end gap-3" style={{ background: theme.headerBg }}>
-            <button
-              onClick={() => setComposeOpen(false)}
-              className="px-4 py-2 rounded-lg text-[14px]"
-              style={{ color: theme.textSecondary }}
-            >
-              Cancel
-            </button>
-            <button
-              onClick={startConversation}
-              disabled={composeBusy}
-              className="px-5 py-2 rounded-lg text-[14px] font-medium text-white flex items-center gap-2 disabled:opacity-60"
-              style={{ background: WA.green }}
-            >
-              {composeBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              Send
-            </button>
-          </div>
+              {composeMatches.length > 0 && (
+                <ul>
+                  {composeMatches.map((match) => (
+                    <li key={match.id}>
+                      <button type="button" className="rounded p-2 text-left text-sm hover:bg-muted"
+                        onClick={() => {
+                          setSelectedConversation(match)
+                          setActiveId(match.id)
+                          setComposeOpen(false)
+                          setComposePhone('')
+                        }}>
+                        {match.name || contactAddress(match)}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+          {(composeOpen || templateContact) && <TemplateComposer busy={composeBusy} onSend={sendTemplate} />}
+          {composeError && <p role="alert" className="text-sm text-destructive">{composeError}</p>}
         </DialogContent>
       </Dialog>
     </div>
@@ -1282,7 +1674,7 @@ function IconButton({
   )
 }
 
-function AttachmentGlyph({ kind }: { kind: AttachKind }) {
+function AttachmentGlyph({ kind }: { kind: AttachmentMedia }) {
   const option = ATTACH_OPTIONS.find((o) => o.kind === kind)
   if (!option) return null
   return <option.icon className="w-5 h-5" style={{ color: option.color }} />

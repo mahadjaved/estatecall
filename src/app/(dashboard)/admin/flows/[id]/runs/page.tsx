@@ -387,7 +387,7 @@ function RunForContactDialog({
     if (!q) return contacts.slice(0, 50)
     return contacts
       .filter(
-        (c) => (c.name ?? '').toLowerCase().includes(q) || c.phone_number.includes(q)
+        (c) => (c.name ?? '').toLowerCase().includes(q) || (c.phone_number ?? '').includes(q)
       )
       .slice(0, 50)
   }, [contacts, search])

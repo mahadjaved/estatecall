@@ -19,7 +19,7 @@ export default function QuickReplyPicker({
 }: {
   open: boolean
   filter: string
-  onSelect: (body: string) => void
+  onSelect: (reply: QuickReply) => void
   onClose: () => void
 }) {
   const [replies, setReplies] = useState<QuickReply[]>([])
@@ -63,7 +63,7 @@ export default function QuickReplyPicker({
       }
       if (e.key === 'Tab' || (e.key === 'Enter' && shown[cursor])) {
         e.preventDefault()
-        onSelect(shown[cursor].body)
+        onSelect(shown[cursor])
       }
     }
     document.addEventListener('keydown', onKey, true)
@@ -216,7 +216,7 @@ export default function QuickReplyPicker({
                 cursor: 'pointer',
                 borderBottom: `1px solid ${WA.border}`,
               }}
-              onClick={() => onSelect(reply.body)}
+              onClick={() => onSelect(reply)}
             >
               <code
                 style={{

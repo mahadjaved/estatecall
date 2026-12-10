@@ -1,3 +1,5 @@
+import type { InteractiveMessage } from '@/lib/whatsapp/interactive'
+
 export interface PublicConfig {
   id: string | null
   business_id: string
@@ -37,6 +39,10 @@ export interface Message {
   message_type: string
   media_url: string | null
   wa_message_id: string | null
+  reply_to_wa_message_id?: string | null
+  quoted_message?: { content: string; sender: MessageSender } | null
+  interactive_data?: InteractiveMessage | null
+  reactions?: { emoji: string; actor: 'customer' | 'business' }[]
   status: MessageStatus
   error_message: string | null
   timestamp: string
@@ -46,6 +52,8 @@ export interface Conversation {
   id: string
   business_id: string
   phone_number: string
+  wa_user_id?: string | null
+  wa_username?: string | null
   name: string | null
   email: string | null
   company: string | null
@@ -55,7 +63,7 @@ export interface Conversation {
   assigned_at?: string | null
   assignment_source?: string | null
   ai_handoff_summary?: string | null
-  assignee: { user_id: string; full_name: string | null } | null
+  assignee: { user_id: string; full_name: string | null; available?: boolean | null } | null
   system_tag: { key: string; label: string | null; color: string }
   tags: { id: string; name: string; color: string }[]
   bot_status: 'active' | 'paused'
@@ -98,6 +106,7 @@ export interface QuickReply {
   business_id: string
   shortcut: string
   body: string
+  interactive_data?: InteractiveMessage | null
   created_at: string
 }
 
@@ -111,4 +120,4 @@ export interface LeadRef {
 }
 
 export type ConversationStatus = 'open' | 'pending' | 'closed'
-export type InboxFilter = ConversationStatus | 'all' | 'unread'
+export type InboxFilter = ConversationStatus | 'all' | 'unread' | 'waiting' | 'expiring' | 'unassigned'

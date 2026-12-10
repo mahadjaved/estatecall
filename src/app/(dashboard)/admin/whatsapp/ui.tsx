@@ -10,6 +10,7 @@
  * are WhatsApp's actual brand values rather than `--primary` etc.
  */
 
+import { useState } from 'react'
 import { Bot, Check, CheckCheck, Clock, AlertCircle, FileText, Download, MapPin, Mic, Play } from 'lucide-react'
 import { format, isToday, isYesterday } from 'date-fns'
 import type { Message, MessageStatus } from './types'
@@ -76,6 +77,11 @@ export const WA = {
  * with the same visual density so we don't add a binary asset.
  */
 export const CHAT_BACKGROUND = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260' viewBox='0 0 260 260'%3E%3Cg fill='none' stroke='%23000' stroke-opacity='0.045' stroke-width='1.4'%3E%3Cpath d='M32 40c6-8 16-8 22 0M28 62h30M40 22v14'/%3E%3Ccircle cx='96' cy='34' r='9'/%3E%3Cpath d='M150 28l8 14h-16zM190 46c8 0 12-6 12-12M214 24v18M62 108c9 0 15-7 15-15M104 118l10-12 10 12zM168 100h22v18h-22zM222 112a9 9 0 1 0 0-18 9 9 0 0 0 0 18M24 152c10-6 20 2 26-4M74 168v-20M112 158h24M156 172c6-10 18-10 24 0M206 150l12 12M218 150l-12 12M36 214c8-8 18-4 22 2M84 208a8 8 0 1 0 0-16 8 8 0 0 0 0 16M126 222l10-16 10 16zM172 206h24v16h-24zM224 214c0-8-6-12-12-12'/%3E%3C/g%3E%3C/svg%3E")`
+
+export function contactAddress(contact: { phone_number: string | null; wa_username?: string | null }) {
+  if (contact.phone_number) return formatPhone(contact.phone_number)
+  return contact.wa_username ? `@${contact.wa_username.replace(/^@/, '')}` : 'WhatsApp contact'
+}
 
 export function formatPhone(phone: string) {
   const digits = (phone || '').replace(/\D/g, '')
@@ -228,7 +234,14 @@ function MediaBody({ message }: { message: Message }) {
  * A single chat bubble with WhatsApp's asymmetric tail geometry: outgoing
  * bubbles square off the top-right, incoming the top-left.
  */
-export function Bubble({ message, dark }: { message: Message; dark: boolean }) {
+export function Bubble({ message, dark, quoted, onReply, onReact, onPreview }: {
+  message: Message
+  dark: boolean
+  quoted?: { content: string; sender: Message['sender'] } | null
+  onReply?: () => void
+  onReact?: (emoji: string) => Promise<void>
+  onPreview?: () => void
+}) {
   const out = isOutgoing(message.sender)
   const theme = dark ? WA.dark : WA.light
   const hasMedia = Boolean(message.media_url) && message.message_type !== 'text'
@@ -253,15 +266,30 @@ export function Bubble({ message, dark }: { message: Message; dark: boolean }) {
           </div>
         )}
 
+        {message.reply_to_wa_message_id && (
+          <blockquote className="mb-1 border-l-2 border-current pl-2 text-xs opacity-80">
+            {quoted?.content || 'Quoted message unavailable'}
+          </blockquote>
+        )}
         {hasMedia && (
           <div className={cn(showCaption && 'mb-1.5')}>
             <MediaBody message={message} />
+            {onPreview && ['image', 'video', 'sticker'].includes(message.message_type) && (
+              <button type="button" onClick={onPreview} className="my-1 text-xs underline">Open in gallery</button>
+            )}
           </div>
         )}
 
         {showCaption && (
           <p className="whitespace-pre-wrap break-words pr-[58px]">{message.content}</p>
         )}
+
+        {message.interactive_data?.options.map((option) => (
+          <div className="mt-1 rounded border px-2 py-1 text-sm" key={option.id}>{option.title}</div>
+        ))}
+        {(onReply || onReact || message.reactions?.length) ? (
+          <BubbleActions message={message} onReply={onReply} onReact={onReact} />
+        ) : null}
 
         {/* Timestamp + ticks sit inline at the bottom-right, WhatsApp style. */}
         <span
@@ -278,6 +306,34 @@ export function Bubble({ message, dark }: { message: Message; dark: boolean }) {
           </p>
         )}
       </div>
+    </div>
+  )
+}
+
+function BubbleActions({ message, onReply, onReact }: {
+  message: Message
+  onReply?: () => void
+  onReact?: (emoji: string) => Promise<void>
+}) {
+  const [open, setOpen] = useState(false)
+  const [reacting, setReacting] = useState(false)
+  const own = message.reactions?.find((reaction) => reaction.actor === 'business')?.emoji
+  return (
+    <div className="flex flex-wrap items-center gap-2 py-1 text-xs">
+      {message.reactions?.map((reaction) => <span key={reaction.actor}>{reaction.emoji}</span>)}
+      {onReply && <button type="button" onClick={onReply} className="underline">Reply</button>}
+      {onReact && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="underline">React</button>}
+      {open && onReact && ['??', '??', '??', '??', '??', '??'].map((emoji) => (
+        <button type="button" key={emoji} disabled={reacting} aria-pressed={own === emoji}
+          aria-label={own === emoji ? `Remove ${emoji} reaction` : `React with ${emoji}`}
+          onClick={async () => {
+            setReacting(true)
+            try { await onReact(own === emoji ? '' : emoji) }
+            finally { setReacting(false); setOpen(false) }
+          }}>
+          {emoji}
+        </button>
+      ))}
     </div>
   )
 }
