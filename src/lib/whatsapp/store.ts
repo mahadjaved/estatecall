@@ -7,6 +7,7 @@
  */
 
 import { createServiceClient } from './supabase'
+import type { InteractiveMessage } from './interactive'
 import { normalizePhone } from './graph'
 import type { MessageSender, MessageStatus, StoredContact, StoredMessage } from './types'
 
@@ -14,6 +15,8 @@ export interface UpsertContactInput {
   businessId: string
   phoneNumber: string
   name?: string | null
+  waUserId?: string | null
+  waUsername?: string | null
 }
 
 export interface UpsertContactResult {
@@ -35,11 +38,23 @@ export async function upsertContactDetailed({
   businessId,
   phoneNumber,
   name,
+  waUserId,
+  waUsername,
 }: UpsertContactInput): Promise<UpsertContactResult> {
   const supabase = createServiceClient()
   if (!supabase) return { contact: null, created: false }
 
   const phone = normalizePhone(phoneNumber)
+  if (waUserId) {
+    const { data, error } = await supabase.rpc('resolve_whatsapp_contact', {
+      p_business_id: businessId, p_phone: phone || null,
+      p_user_id: waUserId, p_username: waUsername || null, p_name: name || null,
+    })
+    if (!error && data) return data as UpsertContactResult
+    if (error) console.error('[whatsapp] identity resolution failed:', error.code)
+    return { contact: null, created: false }
+  }
+  if (!phone) return { contact: null, created: false }
 
   const { data: existing } = await supabase
     .from('contacts')
@@ -104,12 +119,18 @@ export interface RecordMessageInput {
   content: string
   messageType?: string
   mediaUrl?: string | null
+  waMediaId?: string | null
+  mediaStoragePath?: string | null
+  mediaFilename?: string | null
+  mediaMime?: string | null
   waMessageId?: string | null
+  replyToWaMessageId?: string | null
   status?: MessageStatus
   errorMessage?: string | null
   /** Reply id of the button / list row the customer tapped, if any.
    *  Lets flow runs and reporting query taps without re-parsing text. */
   interactiveReplyId?: string | null
+  interactiveData?: InteractiveMessage
   timestamp?: string
 }
 
@@ -119,8 +140,20 @@ export interface RecordMessageInput {
  * existing row instead of erroring.
  */
 export async function recordMessage(input: RecordMessageInput): Promise<StoredMessage | null> {
+  return (await insertMessage(input)).message
+}
+
+/** Only the webhook that inserts the row may dispatch downstream actions. */
+export async function recordInboundMessage(input: RecordMessageInput) {
+  return insertMessage(input)
+}
+
+async function insertMessage(input: RecordMessageInput): Promise<{
+  message: StoredMessage | null
+  inserted: boolean
+}> {
   const supabase = createServiceClient()
-  if (!supabase) return null
+  if (!supabase) return { message: null, inserted: false }
 
   const row = {
     contact_id: input.contactId,
@@ -130,40 +163,48 @@ export async function recordMessage(input: RecordMessageInput): Promise<StoredMe
     content: input.content,
     message_type: input.messageType || 'text',
     media_url: input.mediaUrl ?? null,
+    wa_media_id: input.waMediaId ?? null,
+    media_storage_path: input.mediaStoragePath ?? null,
+    media_filename: input.mediaFilename ?? null,
+    media_mime: input.mediaMime ?? null,
     wa_message_id: input.waMessageId ?? null,
+    reply_to_wa_message_id: input.replyToWaMessageId ?? null,
     status: input.status || 'sent',
     error_message: input.errorMessage ?? null,
     interactive_reply_id: input.interactiveReplyId ?? null,
+    interactive_data: input.interactiveData ?? null,
     ...(input.timestamp ? { timestamp: input.timestamp } : {}),
   }
 
   const { data, error } = await supabase.from('messages').insert(row).select('*').single()
 
   if (error) {
-    if (input.waMessageId) {
+    if (error.code === '23505' && input.waMessageId) {
       const { data: existing } = await supabase
         .from('messages')
         .select('*')
+        .eq('business_id', input.businessId)
         .eq('wa_message_id', input.waMessageId)
         .limit(1)
         .maybeSingle()
-      if (existing) return existing as StoredMessage
+      if (existing) return { message: existing as StoredMessage, inserted: false }
     }
     console.error('[whatsapp] failed to record message:', error.message)
-    return null
+    return { message: null, inserted: false }
   }
 
-  return data as StoredMessage
+  return { message: data as StoredMessage, inserted: true }
 }
 
 /** True when this Meta message id has already been processed (retry protection). */
-export async function isDuplicateInbound(waMessageId: string): Promise<boolean> {
+export async function isDuplicateInbound(businessId: string, waMessageId: string): Promise<boolean> {
   const supabase = createServiceClient()
   if (!supabase || !waMessageId) return false
 
   const { data } = await supabase
     .from('messages')
     .select('id')
+    .eq('business_id', businessId)
     .eq('wa_message_id', waMessageId)
     .limit(1)
     .maybeSingle()
@@ -173,31 +214,22 @@ export async function isDuplicateInbound(waMessageId: string): Promise<boolean> 
 
 /** Apply a delivery-status webhook (`sent` → `delivered` → `read`, or `failed`). */
 export async function applyDeliveryStatus(
+  businessId: string,
   waMessageId: string,
   status: MessageStatus,
   errorMessage?: string | null
 ): Promise<void> {
   const supabase = createServiceClient()
-  if (!supabase) return
+  if (!supabase || !waMessageId) return
 
-  const rank: Record<string, number> = { pending: 0, sent: 1, delivered: 2, read: 3, failed: 4 }
-
-  const { data: existing } = await supabase
-    .from('messages')
-    .select('id, status')
-    .eq('wa_message_id', waMessageId)
-    .limit(1)
-    .maybeSingle()
-
-  if (!existing) return
-  const current = (existing as { id: string; status: MessageStatus }).status
-  // Never regress a status (webhooks can arrive out of order).
-  if (status !== 'failed' && (rank[status] ?? 0) <= (rank[current] ?? 0)) return
-
-  await supabase
-    .from('messages')
-    .update({ status, ...(errorMessage ? { error_message: errorMessage } : {}) })
-    .eq('id', (existing as { id: string }).id)
+  if (status !== 'sent' && status !== 'failed' && status !== 'delivered' && status !== 'read') return
+  const { error } = await supabase.rpc('record_whatsapp_delivery_receipt', {
+    p_business_id: businessId,
+    p_wa_message_id: waMessageId,
+    p_status: status,
+    p_error_message: status === 'failed' ? errorMessage ?? null : null,
+  })
+  if (error) console.error('[whatsapp] failed to update delivery status:', error.message)
 }
 
 /** Conversation history for the AI, oldest first. */

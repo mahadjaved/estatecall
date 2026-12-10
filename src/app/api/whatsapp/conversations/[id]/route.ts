@@ -38,14 +38,35 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
   }
 
-  const limit = Math.min(Number(request.nextUrl.searchParams.get('limit') || 200), 500)
+  const search = request.nextUrl.searchParams
+  const requestedLimit = Number(search.get('limit') ?? 200)
+  const cursor = search.get('before')?.split('|')
+  if (
+    !Number.isSafeInteger(requestedLimit) || requestedLimit < 1 ||
+    (cursor && (
+      cursor.length !== 2 ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(cursor[0]) ||
+      !Number.isFinite(Date.parse(cursor[0])) ||
+      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(cursor[1])
+    ))
+  ) {
+    return NextResponse.json({ error: 'Invalid history page' }, { status: 400 })
+  }
+  const limit = Math.min(requestedLimit, 500)
 
-  const { data: messages, error } = await supabase
+  let query = supabase
     .from('messages')
     .select('*')
+    .eq('business_id', auth.businessId)
     .eq('contact_id', id)
-    .order('timestamp', { ascending: true })
-    .limit(limit)
+    .order('timestamp', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(limit + 1)
+  if (cursor) {
+    const [timestamp, messageId] = cursor
+    query = query.or(`timestamp.lt."${timestamp}",and(timestamp.eq."${timestamp}",id.lt.${messageId})`)
+  }
+  const { data: messages, error } = await query
 
   if (error) {
     console.error('[whatsapp] failed to load messages:', error.message)
@@ -53,12 +74,51 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   }
 
   // View-only access never mutates state merely by opening a thread.
-  if (contact.unread_count > 0 && (auth.isOwner || auth.permissions.whatsapp === 'full')) {
-    await supabase.from('contacts').update({ unread_count: 0 }).eq('id', id)
-    contact.unread_count = 0
+  if (!cursor && contact.unread_count > 0 && (auth.isOwner || auth.permissions.whatsapp === 'full')) {
+    let markRead = supabase.from('contacts').update({ unread_count: 0 })
+      .eq('id', id)
+      .eq('business_id', auth.businessId)
+      .eq('unread_count', contact.unread_count)
+    markRead = contact.last_inbound_at
+      ? markRead.eq('last_inbound_at', contact.last_inbound_at)
+      : markRead.is('last_inbound_at', null)
+    if (!auth.isOwner) markRead = markRead.eq('assigned_to', auth.userId)
+    const { data: updated } = await markRead.select('id').maybeSingle()
+    if (updated) contact.unread_count = 0
   }
 
-  return NextResponse.json({ contact, messages: messages || [] })
+  const page = (messages || []).slice(0, limit)
+  const oldest = page[page.length - 1]
+  const nextCursor = (messages?.length ?? 0) > limit && oldest
+    ? `${oldest.timestamp}|${oldest.id}`
+    : null
+  const parentIds = [...new Set(page.flatMap((item) =>
+    item.reply_to_wa_message_id ? [item.reply_to_wa_message_id] : []
+  ))]
+  const { data: parents } = parentIds.length ? await supabase.from('messages')
+    .select('wa_message_id, content, sender')
+    .eq('business_id', auth.businessId)
+    .eq('contact_id', id)
+    .in('wa_message_id', parentIds) : { data: [] }
+  const byProviderId = new Map((parents || []).map((parent) => [parent.wa_message_id, parent]))
+  const messageIds = page.flatMap((message) => message.wa_message_id ? [message.wa_message_id] : [])
+  const { data: reactions } = messageIds.length ? await supabase.from('whatsapp_message_reactions')
+    .select('target_wa_message_id, emoji, actor')
+    .eq('business_id', auth.businessId).eq('contact_id', id)
+    .neq('emoji', '').in('target_wa_message_id', messageIds) : { data: [] }
+  const reactionsByMessage = new Map<string, Array<{ emoji: string; actor: 'customer' | 'business' }>>()
+  for (const reaction of reactions || []) {
+    const list = reactionsByMessage.get(reaction.target_wa_message_id) || []
+    list.push({ emoji: reaction.emoji, actor: reaction.actor })
+    reactionsByMessage.set(reaction.target_wa_message_id, list)
+  }
+  return NextResponse.json({
+    contact, nextCursor,
+    messages: page.reverse().map((message) => ({
+      ...message, quoted_message: byProviderId.get(message.reply_to_wa_message_id) ?? null,
+      reactions: reactionsByMessage.get(message.wa_message_id) ?? [],
+    })),
+  })
 }
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -163,6 +223,7 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
       last_message_at: null,
       // last_inbound_at is kept nullable in some schemas – reset if column exists.
       last_inbound_at: null,
+      last_whatsapp_reply_at: null,
       unread_count: 0,
     } as never)
     .eq('id', id)

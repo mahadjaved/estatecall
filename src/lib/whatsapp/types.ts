@@ -90,7 +90,9 @@ export type ConversationStatus = 'open' | 'pending' | 'closed'
 export interface StoredContact {
   id: string
   business_id: string
-  phone_number: string
+  phone_number: string | null
+  wa_user_id?: string | null
+  wa_username?: string | null
   name: string | null
   email: string | null
   company: string | null
@@ -117,11 +119,13 @@ export interface StoredContact {
 
 export interface WebhookProfile {
   name?: string
+  username?: string
 }
 
 export interface WebhookContact {
   profile?: WebhookProfile
-  wa_id: string
+  wa_id?: string
+  user_id?: string
 }
 
 export interface WebhookMedia {
@@ -148,7 +152,8 @@ export interface WebhookInteractive {
 
 export interface WebhookMessage {
   id: string
-  from: string
+  from?: string
+  from_user_id?: string
   timestamp: string
   type: SupportedMessageType
   text?: { body: string }

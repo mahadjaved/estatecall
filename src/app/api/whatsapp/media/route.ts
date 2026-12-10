@@ -1,9 +1,7 @@
 /**
  * POST /api/whatsapp/media
  *
- * Uploads an agent's chat attachment to the public `chat-media` bucket and
- * returns the public URL. Meta fetches that URL itself when the message is
- * sent, which is why the bucket has to be publicly readable.
+ * Stages an agent's attachment privately and returns a temporary preview.
  *
  * Kept separate from /api/whatsapp/send so the composer can show an upload
  * progress state and a preview before the agent commits to sending.
@@ -11,12 +9,11 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { requirePermission, isDenied } from '@/lib/business/require-role'
+import { privateWhatsappMediaBucket } from '@/lib/whatsapp/media'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-
-export const CHAT_MEDIA_BUCKET = 'chat-media'
 
 /** Mirrors Meta's Cloud API media limits so we fail before the Graph call. */
 const LIMITS: Record<string, { bytes: number; mimes: string[] }> = {
@@ -93,10 +90,10 @@ export async function POST(request: NextRequest) {
   if (!supabase) return NextResponse.json({ error: 'Storage is not configured' }, { status: 503 })
 
   const safeName = sanitizeFilename(file.name)
-  const path = `${auth.businessId}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}-${safeName}`
+  const path = `${auth.businessId}/outbound/${auth.userId}/${crypto.randomUUID()}`
 
   const { error: uploadError } = await supabase.storage
-    .from(CHAT_MEDIA_BUCKET)
+    .from(privateWhatsappMediaBucket)
     .upload(path, await file.arrayBuffer(), { contentType: mime, upsert: false })
 
   if (uploadError) {
@@ -105,21 +102,22 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         error: missingBucket
-          ? 'The chat-media storage bucket is missing. Run supabase/migrations/add_chat_media_bucket.sql.'
+          ? 'WhatsApp private storage is missing. Apply add_whatsapp_private_media.sql.'
           : uploadError.message,
       },
       { status: 500 }
     )
   }
 
-  const { data } = supabase.storage.from(CHAT_MEDIA_BUCKET).getPublicUrl(path)
+  const { data } = await supabase.storage.from(privateWhatsappMediaBucket).createSignedUrl(path, 300)
+  if (!data?.signedUrl) return NextResponse.json({ error: 'Could not generate attachment preview' }, { status: 502 })
 
   return NextResponse.json({
-    url: data.publicUrl,
+    url: data.signedUrl,
     path,
     kind,
     mime,
-    filename: file.name,
+    filename: safeName,
     size: file.size,
   })
 }

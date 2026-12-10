@@ -12,7 +12,8 @@
 
 import { generateWhatsAppReply } from './agent'
 import { getConfigByPhoneNumberId, recordConnectionState } from './config'
-import { getMediaUrl, markMessageAsRead, normalizePhone } from './graph'
+import { markMessageAsRead, normalizePhone } from './graph'
+import { mirrorWhatsappMedia } from './media'
 import { sendAndRecordButtons, sendAndRecordText } from './outbound'
 import { createServiceClient } from './supabase'
 import {
@@ -20,7 +21,7 @@ import {
   ensureLead,
   incrementAiReplyCount,
   isDuplicateInbound,
-  recordMessage,
+  recordInboundMessage,
   reopenConversation,
   upsertContactDetailed,
 } from './store'
@@ -464,11 +465,11 @@ async function createAppointmentFromDraft(
   return { ok: true }
 }
 
-async function handleStatuses(statuses: WebhookStatus[], summary: ProcessSummary) {
+async function handleStatuses(businessId: string, statuses: WebhookStatus[], summary: ProcessSummary) {
   for (const status of statuses) {
     const failure = status.errors?.[0]
     const errorMessage = failure ? `${failure.title}${failure.message ? `: ${failure.message}` : ''}` : null
-    await applyDeliveryStatus(status.id, status.status as MessageStatus, errorMessage)
+    await applyDeliveryStatus(businessId, status.id, status.status as MessageStatus, errorMessage)
     summary.statuses += 1
   }
 }
@@ -476,28 +477,52 @@ async function handleStatuses(statuses: WebhookStatus[], summary: ProcessSummary
 async function handleMessage(config: WhatsAppConfig, value: WebhookValue, message: WebhookMessage, summary: ProcessSummary) {
   summary.received += 1
 
-  if (message.id && (await isDuplicateInbound(message.id))) {
+  if (message.id && (await isDuplicateInbound(config.business_id, message.id))) {
     summary.duplicates += 1
     return
   }
 
-  const customerPhone = normalizePhone(message.from)
-  const profileName = value.contacts?.find((c) => c.wa_id === message.from)?.profile?.name || null
+  const incomingPhone = normalizePhone(message.from || '')
+  const profile = value.contacts?.find((entry) =>
+    (message.from_user_id && entry.user_id === message.from_user_id) ||
+    (message.from && entry.wa_id === message.from)
+  )
+  const userId = message.from_user_id || profile?.user_id
+  const waUserId = userId && /^[A-Z]{2}\.[A-Z0-9.]+$/i.test(userId) ? userId : null
+  const profileName = profile?.profile?.name || null
 
   const { contact, created: contactIsNew } = await upsertContactDetailed({
     businessId: config.business_id,
-    phoneNumber: customerPhone,
+    phoneNumber: incomingPhone,
     name: profileName,
+    waUserId,
+    waUsername: profile?.profile?.username,
   })
 
   if (!contact) {
-    summary.errors.push(`Could not create contact for ${customerPhone}`)
+    summary.errors.push('Could not resolve WhatsApp contact identity')
     return
   }
 
   // Captured before we store this message, so "is this their first
   // inbound?" isn't invalidated by the row we're about to write.
+  const customerPhone = contact.phone_number || incomingPhone
   const isFirstInboundMessage = contactIsNew || !contact.last_inbound_at
+
+  if (message.type === 'reaction') {
+    const target = message.reaction?.message_id
+    const eventAt = new Date(Number(message.timestamp) * 1000)
+    if (!target || !message.id || !Number.isFinite(eventAt.getTime())) return
+    const db = createServiceClient()
+    const { error } = await db?.rpc('record_whatsapp_reaction', {
+      p_business_id: config.business_id, p_contact_id: contact.id, p_target: target,
+      p_actor: 'customer', p_emoji: message.reaction?.emoji ?? '',
+      p_event_at: eventAt.toISOString(), p_event_id: message.id,
+    }) ?? {}
+    if (error) summary.errors.push('Could not save WhatsApp reaction')
+    else if (db) summary.processed += 1
+    return
+  }
 
   const { text, aiText, mediaId } = extractContent(message)
 
@@ -505,41 +530,49 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
   // quick replies. Normalize both so deterministic handlers see the same id.
   const interactiveReplyId = getInteractiveReplyId(message)
 
-  let mediaUrl: string | null = null
-  if (mediaId && config.phone_number_id && config.access_token) {
-    const media = await getMediaUrl(
-      { phoneNumberId: config.phone_number_id, accessToken: config.access_token },
-      mediaId
-    )
-    mediaUrl = media.data?.url || null
-  }
+  const media = mediaId ? await mirrorWhatsappMedia(config, mediaId) : null
+  const mediaUrl = mediaId ? `/api/whatsapp/media/${encodeURIComponent(mediaId)}` : null
 
-  await recordMessage({
+  const recorded = await recordInboundMessage({
     contactId: contact.id,
     businessId: config.business_id,
     sender: 'user',
     content: text,
     messageType: message.type || 'text',
     mediaUrl,
+    waMediaId: mediaId,
+    mediaStoragePath: media?.path,
+    mediaFilename: message.document?.filename,
+    mediaMime: media?.mime,
     waMessageId: message.id,
+    replyToWaMessageId: message.context?.id,
     status: 'delivered',
     interactiveReplyId,
     timestamp: message.timestamp ? new Date(Number(message.timestamp) * 1000).toISOString() : undefined,
   })
 
+  if (!recorded.message) {
+    summary.errors.push('Could not persist inbound WhatsApp message')
+    return
+  }
+  if (!recorded.inserted) {
+    summary.duplicates += 1
+    return
+  }
+
   // Surface inbound WhatsApp traffic in the dashboard notifications inbox
   // (and floating toasts). Skip pure reactions — they aren't actionable.
-  if (message.type !== 'reaction') {
+  {
     await notifyWhatsAppInbound({
       businessId: config.business_id,
       contactId: contact.id,
-      contactName: profileName || contact.name || customerPhone,
+      contactName: profileName || contact.name || contact.wa_username || customerPhone || 'WhatsApp contact',
       preview: text,
       recipientUserId: contact.status === 'closed' ? null : contact.assigned_to,
     })
   }
 
-  await ensureLead(config.business_id, customerPhone, profileName)
+  if (customerPhone) await ensureLead(config.business_id, customerPhone, profileName)
 
   // A customer replying to a closed thread starts a fresh AI-owned query.
   if (contact.status === 'closed') {
@@ -552,6 +585,8 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
   }
 
   summary.processed += 1
+  // CRM auto-routing and appointment actions require a callable phone number.
+  if (!customerPhone) return
 
   // ------------------------------------------------------------------
   // Appointment confirmation via YES/NO buttons or natural text replies (WhatsApp flow)
@@ -727,7 +762,7 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
   }
 
   // Reactions never warrant a reply.
-  if (message.type === 'reaction' || !aiText) return
+  if (!aiText) return
 
   if (config.phone_number_id && config.access_token && message.id) {
     // Best effort: blue ticks + typing indicator while the AI thinks.
@@ -933,7 +968,10 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
 }
 
 /** Process a full webhook payload. Safe to call in the background. */
-export async function processWebhookPayload(payload: WebhookPayload): Promise<ProcessSummary> {
+export async function processWebhookPayload(
+  payload: WebhookPayload,
+  resolveConfig = getConfigByPhoneNumberId,
+): Promise<ProcessSummary> {
   const summary: ProcessSummary = {
     received: 0,
     processed: 0,
@@ -952,14 +990,14 @@ export async function processWebhookPayload(payload: WebhookPayload): Promise<Pr
       const phoneNumberId = value.metadata?.phone_number_id
       if (!phoneNumberId) continue
 
-      const config = await getConfigByPhoneNumberId(phoneNumberId)
+      const config = await resolveConfig(phoneNumberId)
       if (!config) {
         summary.errors.push(`No WhatsApp configuration found for phone_number_id ${phoneNumberId}`)
         continue
       }
 
       if (value.statuses?.length) {
-        await handleStatuses(value.statuses, summary)
+        await handleStatuses(config.business_id, value.statuses, summary)
       }
 
       if (value.errors?.length) {

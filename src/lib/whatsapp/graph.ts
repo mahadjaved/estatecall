@@ -86,6 +86,12 @@ async function graphFetch<T>(
 }
 
 /** WhatsApp expects MSISDN digits only (no `+`, spaces or dashes). */
+function recipientFields(to: string) {
+  return /^[A-Z]{2}\.[A-Z0-9.]+$/i.test(to)
+    ? { recipient: to }
+    : { to: normalizePhone(to) }
+}
+
 export function normalizePhone(input: string): string {
   return (input || '').replace(/[^\d]/g, '')
 }
@@ -125,7 +131,7 @@ export async function sendTextMessage(
   const payload: Record<string, unknown> = {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
-    to: normalizePhone(to),
+    ...recipientFields(to),
     type: 'text',
     text: { preview_url: options.previewUrl ?? true, body },
   }
@@ -144,11 +150,12 @@ export async function sendTemplateMessage(
   to: string,
   templateName: string,
   languageCode = 'en_US',
-  bodyParameters: string[] = []
+  bodyParameters: string[] = [],
+  approvedComponents?: TemplateSendComponent[]
 ): Promise<GraphResult<GraphSendResponse>> {
-  const components = bodyParameters.length
+  const components = approvedComponents ?? (bodyParameters.length
     ? [{ type: 'body', parameters: bodyParameters.map((text) => ({ type: 'text', text })) }]
-    : undefined
+    : undefined)
 
   return graphFetch<GraphSendResponse>(`${GRAPH_API_BASE}/${creds.phoneNumberId}/messages`, {
     method: 'POST',
@@ -156,11 +163,56 @@ export async function sendTemplateMessage(
     body: JSON.stringify({
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
-      to: normalizePhone(to),
+      ...recipientFields(to),
       type: 'template',
       template: { name: templateName, language: { code: languageCode }, ...(components ? { components } : {}) },
     }),
   })
+}
+
+export interface ApprovedTemplate {
+  id: string
+  name: string
+  language: string
+  status: string
+  components: {
+    type: string
+    format?: string
+    text?: string
+    buttons?: { type: string; text?: string; url?: string }[]
+  }[]
+}
+
+export async function sendReaction(creds: WhatsAppCredentials, to: string, messageId: string, emoji: string) {
+  return graphFetch<GraphSendResponse>(`${GRAPH_API_BASE}/${creds.phoneNumberId}/messages`, {
+    method: 'POST',
+    accessToken: creds.accessToken,
+    body: JSON.stringify({
+      messaging_product: 'whatsapp', recipient_type: 'individual', ...recipientFields(to),
+      type: 'reaction', reaction: { message_id: messageId, emoji },
+    }),
+  })
+}
+
+export interface TemplateSendComponent {
+  type: 'header' | 'body' | 'button'
+  sub_type?: 'url'
+  index?: string
+  parameters: Array<Record<string, unknown> & { type: string }>
+}
+
+export async function fetchApprovedTemplates(wabaId: string, accessToken: string, after?: string, name?: string) {
+  const query = new URLSearchParams({
+    fields: 'id,name,language,status,components',
+    status: 'APPROVED',
+    limit: '100',
+  })
+  if (after) query.set('after', after)
+  if (name) query.set('name', name)
+  return graphFetch<{ data: ApprovedTemplate[]; paging?: { next?: string; cursors?: { after?: string } } }>(
+    `${GRAPH_API_BASE}/${encodeURIComponent(wabaId)}/message_templates?${query}`,
+    { accessToken },
+  )
 }
 
 /** Media kinds the composer can send. Meta keys the payload by this value. */
@@ -181,6 +233,7 @@ export async function sendMediaMessage(
     url: string
     caption?: string
     filename?: string
+    voice?: boolean
   },
   options: { replyToMessageId?: string } = {}
 ): Promise<GraphResult<GraphSendResponse>> {
@@ -189,11 +242,12 @@ export async function sendMediaMessage(
   // Meta rejects `caption` on audio, and only shows `filename` on documents.
   if (media.caption && media.type !== 'audio') node.caption = media.caption.slice(0, 1024)
   if (media.type === 'document' && media.filename) node.filename = media.filename
+  if (media.type === 'audio' && media.voice) node.voice = true
 
   const payload: Record<string, unknown> = {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
-    to: normalizePhone(to),
+    ...recipientFields(to),
     type: media.type,
     [media.type]: node,
   }
@@ -242,7 +296,7 @@ export async function sendInteractiveButtons(
     body: JSON.stringify({
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
-      to: normalizePhone(to),
+      ...recipientFields(to),
       type: 'interactive',
       interactive,
     }),
@@ -289,7 +343,7 @@ export async function sendInteractiveList(
     body: JSON.stringify({
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
-      to: normalizePhone(to),
+      ...recipientFields(to),
       type: 'interactive',
       interactive,
     }),
@@ -331,6 +385,16 @@ export async function fetchPhoneNumber(creds: WhatsAppCredentials): Promise<Grap
     `${GRAPH_API_BASE}/${creds.phoneNumberId}?fields=id,display_phone_number,verified_name,quality_rating,code_verification_status,platform_type`,
     { method: 'GET', accessToken: creds.accessToken }
   )
+}
+
+export async function inspectWaba(wabaId: string, accessToken: string) {
+  const endpoint = `${GRAPH_API_BASE}/${encodeURIComponent(wabaId)}`
+  const subscriptions = graphFetch<{ data: unknown[] }>(`${endpoint}/subscribed_apps`, { accessToken })
+  const numbers = graphFetch<{ data: { id: string }[]; paging?: { next?: string } }>(
+    `${endpoint}/phone_numbers?fields=id&limit=100`, { accessToken },
+  )
+  const [registered, apps] = await Promise.all([numbers, subscriptions])
+  return { registered, apps }
 }
 
 /** Subscribe the app to the WABA so Meta actually delivers webhooks. */

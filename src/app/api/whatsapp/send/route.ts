@@ -6,11 +6,15 @@
  * case the contact is created on the fly.
  */
 
+import { createHash } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { requirePermission, isDenied } from '@/lib/business/require-role'
 import { ensureConfigRow, getWebhookUrl } from '@/lib/whatsapp/config'
-import { normalizePhone } from '@/lib/whatsapp/graph'
-import { sendAndRecordText, sendAndRecordTemplate, sendAndRecordMedia } from '@/lib/whatsapp/outbound'
+import { fetchApprovedTemplates, normalizePhone, type TemplateSendComponent } from '@/lib/whatsapp/graph'
+import { interactiveMessage } from '@/lib/whatsapp/interactive'
+import { customerWindowEnds, renderTemplate, templateComponents } from '@/lib/whatsapp/templates'
+import { sendAndRecordText, sendAndRecordTemplate, sendAndRecordMedia, sendAndRecordInteractive } from '@/lib/whatsapp/outbound'
+import { privateWhatsappMediaBucket } from '@/lib/whatsapp/media'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 import { ensureLead, markConversationRead, upsertContactDetailed } from '@/lib/whatsapp/store'
 import { dispatchNewContactToFlows } from '@/lib/flows/engine'
@@ -21,15 +25,22 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 interface SendBody {
+  requestId?: string
+  replyToId?: string
+  interactive?: unknown
   contactId?: string
   to?: string
   content?: string
+  templateId?: string
+  templateValues?: Record<string, string>
   templateName?: string
   templateLanguage?: string
   templateParameters?: string[]
   /** Attachment fields — `mediaUrl` must be publicly reachable by Meta. */
   mediaType?: OutboundMediaType
   mediaUrl?: string
+  mediaPath?: string
+  voice?: boolean
   filename?: string
 }
 
@@ -46,9 +57,30 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
   }
 
-  const content = (body.content || '').trim()
-  const isMedia = Boolean(body.mediaUrl)
+  if (!body || typeof body !== 'object' ||
+      (body.content != null && typeof body.content !== 'string') ||
+      (body.to != null && typeof body.to !== 'string') ||
+      (body.requestId != null && (typeof body.requestId !== 'string' ||
+        !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.requestId)))) {
+    return NextResponse.json({ error: 'Invalid message request' }, { status: 400 })
+  }
+  let content = (body.content || '').trim()
+  let components: TemplateSendComponent[] | undefined
+  const isMedia = Boolean(body.mediaPath || body.mediaUrl)
+  const interactive = interactiveMessage.safeParse(body.interactive)
+  if (body.interactive !== undefined && (!interactive.success || isMedia || body.templateName || body.replyToId)) {
+    return NextResponse.json({ error: 'Invalid interactive message' }, { status: 400 })
+  }
+  if ((isMedia && body.templateName) || (body.templateName && typeof body.templateName !== 'string') ||
+      (body.templateValues && (typeof body.templateValues !== 'object' || Array.isArray(body.templateValues)))) {
+    return NextResponse.json({ error: 'Invalid template request' }, { status: 400 })
+  }
 
+  if (body.replyToId && (isMedia || body.templateName ||
+      typeof body.replyToId !== 'string' ||
+      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.replyToId))) {
+    return NextResponse.json({ error: 'Choose a valid message to reply to with text' }, { status: 400 })
+  }
   if (isMedia) {
     if (!body.mediaType || !MEDIA_TYPES.includes(body.mediaType)) {
       return NextResponse.json(
@@ -56,10 +88,10 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       )
     }
-    if (!/^https?:\/\//i.test(body.mediaUrl || '')) {
+    if (!body.mediaPath && !/^https?:\/\//i.test(body.mediaUrl || '')) {
       return NextResponse.json({ error: 'mediaUrl must be an absolute http(s) URL' }, { status: 400 })
     }
-  } else if (!content && !body.templateName) {
+  } else if (!content && !body.templateName && !interactive.success) {
     return NextResponse.json({ error: 'Message content is required' }, { status: 400 })
   }
 
@@ -102,6 +134,101 @@ export async function POST(request: NextRequest) {
 
   if (!contact) return NextResponse.json({ error: 'contactId or to is required' }, { status: 400 })
 
+  let parentProviderId: string | undefined
+  if (body.replyToId) {
+    const { data: parent } = await supabase.from('messages').select('wa_message_id')
+      .eq('business_id', auth.businessId).eq('contact_id', contact.id)
+      .eq('id', body.replyToId).maybeSingle()
+    if (!parent?.wa_message_id) return NextResponse.json({ error: 'Quoted message is unavailable' }, { status: 422 })
+    parentProviderId = parent.wa_message_id
+  }
+
+  const recipient = contact.phone_number || contact.wa_user_id
+  if (!recipient) return NextResponse.json({ error: 'This contact has no WhatsApp address' }, { status: 422 })
+
+  const config = await ensureConfigRow(auth.businessId, getWebhookUrl(request.nextUrl.origin))
+  if (!config?.phone_number_id || !config.access_token) {
+    return NextResponse.json({ error: 'WhatsApp is not configured' }, { status: 503 })
+  }
+
+  if (body.templateId) {
+    if (!body.templateName || !config.waba_id) {
+      return NextResponse.json({ error: 'Choose an approved WhatsApp template' }, { status: 400 })
+    }
+    const approved = await fetchApprovedTemplates(config.waba_id, config.access_token, undefined, body.templateName)
+    if (!approved.ok) return NextResponse.json({ error: 'Could not verify template approval' }, { status: 502 })
+    const template = approved.data?.data.find((item) =>
+      item.id === body.templateId && item.status === 'APPROVED' &&
+      item.name === body.templateName && item.language === body.templateLanguage
+    )
+    const values = body.templateValues || {}
+    const validated = template && templateComponents(template, values)
+    if (!template || !validated) {
+      return NextResponse.json({ error: 'Template is unavailable or has incomplete parameters' }, { status: 422 })
+    }
+    content = renderTemplate(template, values)
+    components = validated
+  }
+  if (!body.templateName && !(customerWindowEnds(contact.last_inbound_at) > Date.now())) {
+    return NextResponse.json({ error: 'Use an approved template to start or resume this chat.' }, { status: 422 })
+  }
+
+  let mediaUrl = body.mediaUrl
+  let storedMediaUrl: string | undefined
+  if (body.mediaPath) {
+    const prefix = `${auth.businessId}/outbound/${auth.userId}/`
+    const mediaKey = typeof body.mediaPath === 'string' && body.mediaPath.startsWith(prefix)
+      ? body.mediaPath.slice(prefix.length) : ''
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(mediaKey)) {
+      return NextResponse.json({ error: 'Attachment is unavailable' }, { status: 404 })
+    }
+    const { data } = await supabase.storage.from(privateWhatsappMediaBucket).createSignedUrl(body.mediaPath, 300)
+    if (!data?.signedUrl) return NextResponse.json({ error: 'Attachment could not be opened' }, { status: 404 })
+    mediaUrl = data.signedUrl
+    storedMediaUrl = `/api/whatsapp/media/${mediaKey}`
+  }
+
+  if (body.requestId) {
+    const fingerprint = createHash('sha256').update(JSON.stringify([
+      contact.id, content, body.mediaPath || body.mediaUrl, body.mediaType, body.filename, body.voice,
+      body.templateName, body.templateLanguage, body.templateParameters, components, body.replyToId, interactive.data,
+    ])).digest('hex')
+    const { data: claim, error } = await supabase.from('whatsapp_send_attempts')
+      .upsert({
+        business_id: auth.businessId, contact_id: contact.id, user_id: auth.userId,
+        request_id: body.requestId, fingerprint,
+      }, { onConflict: 'business_id,request_id', ignoreDuplicates: true })
+      .select('request_id').maybeSingle()
+    if (error) return NextResponse.json({ error: 'Could not start sending' }, { status: 503 })
+
+    if (!claim) {
+      const { data: attempt } = await supabase.from('whatsapp_send_attempts').select('*')
+        .eq('business_id', auth.businessId).eq('request_id', body.requestId).maybeSingle()
+      if (!attempt || attempt.user_id !== auth.userId || attempt.fingerprint !== fingerprint) {
+        return NextResponse.json({ error: 'Send request ID is already in use' }, { status: 409 })
+      }
+      if (!attempt.http_status) {
+        return NextResponse.json({
+          error: 'Send outcome is pending. Check the thread before sending again.',
+          deliveryUnknown: true,
+        }, { status: 409 })
+      }
+      const { data: rows, error: historyError } = attempt.message_ids.length
+        ? await supabase.from('messages').select('*')
+            .eq('business_id', auth.businessId).eq('contact_id', contact.id)
+            .in('id', attempt.message_ids).order('timestamp').order('id')
+        : { data: [], error: null }
+      if (historyError) return NextResponse.json({ error: 'Could not load send result' }, { status: 503 })
+      const messages = rows || []
+      return NextResponse.json({
+        ...(attempt.http_status === 200
+          ? { success: true, message: messages.at(-1) ?? null }
+          : { error: attempt.error, errorCode: attempt.error_code, deliveryUnknown: attempt.http_status === 409 }),
+        messages, contact,
+      }, { status: attempt.http_status })
+    }
+  }
+
   // A human reply to an inactivity-closed assigned query resumes that same
   // transfer so the first-response metric is recorded by the message trigger.
   if (contact.status === 'closed') {
@@ -128,15 +255,19 @@ export async function POST(request: NextRequest) {
     ai_autoreply_disabled: true,
   }).eq('id', contact.id).eq('business_id', auth.businessId)
 
-  const config = await ensureConfigRow(auth.businessId, getWebhookUrl(request.nextUrl.origin))
-  if (!config) return NextResponse.json({ error: 'WhatsApp is not configured' }, { status: 503 })
-
-  const result = isMedia
+  const result = interactive.success
+    ? await sendAndRecordInteractive(config, {
+        contactId: contact.id, to: recipient, actor: auth.userId, interactive: interactive.data,
+      })
+    : isMedia
     ? await sendAndRecordMedia(config, {
         contactId: contact.id,
-        to: contact.phone_number,
+        to: recipient,
         mediaType: body.mediaType!,
-        mediaUrl: body.mediaUrl!,
+        mediaUrl: mediaUrl!,
+        storedMediaUrl,
+        mediaStoragePath: body.mediaPath,
+        voice: body.voice === true,
         caption: content || undefined,
         filename: body.filename,
         sender: 'agent',
@@ -145,32 +276,50 @@ export async function POST(request: NextRequest) {
     : body.templateName
     ? await sendAndRecordTemplate(config, {
         contactId: contact.id,
-        to: contact.phone_number,
+        to: recipient,
         templateName: body.templateName,
         languageCode: body.templateLanguage,
         bodyParameters: body.templateParameters,
+        components,
         transcriptText: content || undefined,
         senderUserId: auth.userId,
       })
     : await sendAndRecordText(config, {
         contactId: contact.id,
-        to: contact.phone_number,
+        to: recipient,
         content,
+        replyToMessageId: parentProviderId,
         sender: 'agent',
         senderUserId: auth.userId,
       })
+
+  const resultStatus = result.ok ? 200 : result.deliveryUnknown ? 409 : 502
+  const resultError = result.deliveryUnknown
+    ? 'WhatsApp did not confirm delivery. Check the thread before sending again.'
+    : result.error || 'Failed to send message'
+
+  if (body.requestId) {
+    const { error } = await supabase.from('whatsapp_send_attempts').update({
+      http_status: resultStatus,
+      message_ids: result.messages.map((message) => message.id),
+      error: result.ok ? null : resultError,
+      error_code: result.errorCode ?? null,
+    }).eq('business_id', auth.businessId).eq('request_id', body.requestId)
+    if (error) console.error('[whatsapp] could not save send outcome:', error.message)
+  }
 
   await markConversationRead(contact.id)
 
   if (!result.ok) {
     return NextResponse.json(
       {
-        error: result.error || 'Failed to send message',
+        error: resultError,
+        deliveryUnknown: result.deliveryUnknown,
         errorCode: result.errorCode,
         messages: result.messages,
         contact,
       },
-      { status: 502 }
+      { status: resultStatus }
     )
   }
 

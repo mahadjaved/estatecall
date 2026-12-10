@@ -3,9 +3,10 @@
  * the local transcript with an accurate delivery status in one step.
  */
 
-import { sendInteractiveButtons, sendMediaMessage, sendTemplateMessage, sendTextMessage, splitForWhatsApp, type OutboundMediaType } from './graph'
+import { sendInteractiveButtons, sendInteractiveList, sendMediaMessage, sendTemplateMessage, sendTextMessage, splitForWhatsApp, type OutboundMediaType, type TemplateSendComponent } from './graph'
 import { recordConnectionState } from './config'
 import { recordMessage } from './store'
+import type { InteractiveMessage } from './interactive'
 import type { MessageSender, StoredMessage, WhatsAppConfig } from './types'
 
 export interface SendResult {
@@ -14,6 +15,7 @@ export interface SendResult {
   waMessageIds: string[]
   error: string | null
   errorCode: number | null
+  deliveryUnknown?: boolean
 }
 
 /**
@@ -71,7 +73,8 @@ export async function sendAndRecordText(
       senderUserId: params.senderUserId,
       content: chunk,
       waMessageId: waId,
-      status: response.ok ? 'sent' : 'failed',
+      replyToWaMessageId: index === 0 ? params.replyToMessageId : undefined,
+      status: response.ok ? 'sent' : response.status === 0 ? 'pending' : 'failed',
       errorMessage: response.ok ? null : response.error,
     })
 
@@ -82,6 +85,7 @@ export async function sendAndRecordText(
       allOk = false
       result.error = response.error
       result.errorCode = response.errorCode
+      result.deliveryUnknown = response.status === 0
       console.error('[whatsapp] send failed:', response.status, response.error)
       break
     }
@@ -107,6 +111,7 @@ export async function sendAndRecordTemplate(
     templateName: string
     languageCode?: string
     bodyParameters?: string[]
+    components?: TemplateSendComponent[]
     transcriptText?: string
     senderUserId?: string | null
   }
@@ -123,7 +128,8 @@ export async function sendAndRecordTemplate(
     params.to,
     params.templateName,
     params.languageCode || 'en_US',
-    params.bodyParameters || []
+    params.bodyParameters || [],
+    params.components
   )
 
   const waId = response.data?.messages?.[0]?.id || null
@@ -135,7 +141,7 @@ export async function sendAndRecordTemplate(
     content: params.transcriptText || `[template: ${params.templateName}]`,
     messageType: 'template',
     waMessageId: waId,
-    status: response.ok ? 'sent' : 'failed',
+    status: response.ok ? 'sent' : response.status === 0 ? 'pending' : 'failed',
     errorMessage: response.ok ? null : response.error,
   })
 
@@ -144,6 +150,7 @@ export async function sendAndRecordTemplate(
   result.ok = response.ok
   result.error = response.error
   result.errorCode = response.errorCode
+  result.deliveryUnknown = response.status === 0
   return result
 }
 
@@ -161,6 +168,9 @@ export async function sendAndRecordMedia(
     to: string
     mediaType: OutboundMediaType
     mediaUrl: string
+    storedMediaUrl?: string
+    mediaStoragePath?: string
+    voice?: boolean
     caption?: string
     filename?: string
     sender: MessageSender
@@ -178,7 +188,9 @@ export async function sendAndRecordMedia(
       senderUserId: params.senderUserId,
       content: params.caption || `[${params.mediaType}]`,
       messageType: params.mediaType,
-      mediaUrl: params.mediaUrl,
+      mediaUrl: params.storedMediaUrl || params.mediaUrl,
+      mediaStoragePath: params.mediaStoragePath,
+      mediaFilename: params.filename,
       status: 'failed',
       errorMessage: result.error,
     })
@@ -194,6 +206,7 @@ export async function sendAndRecordMedia(
       url: params.mediaUrl,
       caption: params.caption,
       filename: params.filename,
+      voice: params.voice,
     }
   )
 
@@ -206,9 +219,11 @@ export async function sendAndRecordMedia(
     senderUserId: params.senderUserId,
     content: params.caption || params.filename || `[${params.mediaType}]`,
     messageType: params.mediaType,
-    mediaUrl: params.mediaUrl,
+    mediaUrl: params.storedMediaUrl || params.mediaUrl,
+    mediaStoragePath: params.mediaStoragePath,
+    mediaFilename: params.filename,
     waMessageId: waId,
-    status: response.ok ? 'sent' : 'failed',
+    status: response.ok ? 'sent' : response.status === 0 ? 'pending' : 'failed',
     errorMessage: response.ok ? null : response.error,
   })
 
@@ -218,6 +233,7 @@ export async function sendAndRecordMedia(
   result.ok = response.ok
   result.error = response.error
   result.errorCode = response.errorCode
+  result.deliveryUnknown = response.status === 0
 
   if (!response.ok) console.error('[whatsapp] media send failed:', response.status, response.error)
 
@@ -228,6 +244,33 @@ export async function sendAndRecordMedia(
   })
 
   return result
+}
+
+export async function sendAndRecordInteractive(
+  config: WhatsAppConfig,
+  params: { contactId: string; to: string; actor: string; interactive: InteractiveMessage },
+): Promise<SendResult> {
+  if (!config.phone_number_id || !config.access_token) {
+    return { ok: false, messages: [], waMessageIds: [], error: 'WhatsApp is not connected.', errorCode: null }
+  }
+  const creds = { phoneNumberId: config.phone_number_id, accessToken: config.access_token }
+  const interactive = params.interactive
+  const response = interactive.type === 'buttons'
+    ? await sendInteractiveButtons(creds, params.to, { bodyText: interactive.body, buttons: interactive.options })
+    : await sendInteractiveList(creds, params.to, {
+      bodyText: interactive.body, buttonLabel: interactive.buttonLabel, sections: [{ rows: interactive.options }],
+    })
+  const providerId = response.data?.messages?.[0]?.id
+  const stored = await recordMessage({
+    contactId: params.contactId, businessId: config.business_id, sender: 'agent', senderUserId: params.actor,
+    content: interactive.body, messageType: 'interactive', interactiveData: interactive, waMessageId: providerId,
+    status: response.ok ? 'sent' : response.status === 0 ? 'pending' : 'failed',
+    errorMessage: response.error,
+  })
+  return {
+    ok: response.ok, messages: stored ? [stored] : [], waMessageIds: providerId ? [providerId] : [],
+    error: response.error, errorCode: response.errorCode, deliveryUnknown: response.status === 0,
+  }
 }
 
 export async function sendAndRecordButtons(

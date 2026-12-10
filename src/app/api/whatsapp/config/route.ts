@@ -18,6 +18,7 @@ import {
 } from '@/lib/whatsapp/config'
 import { fetchPhoneNumber, subscribeAppToWaba } from '@/lib/whatsapp/graph'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
+import { encryptWhatsappSecret } from '@/lib/whatsapp/secrets'
 import type { WhatsAppConfig } from '@/lib/whatsapp/types'
 
 export const runtime = 'nodejs'
@@ -69,7 +70,7 @@ export async function PATCH(request: NextRequest) {
   if (body.phone_number_id !== undefined) updates.phone_number_id = body.phone_number_id?.trim() || null
   if (body.waba_id !== undefined) updates.waba_id = body.waba_id?.trim() || null
   if (body.verify_token !== undefined) updates.verify_token = body.verify_token?.trim() || DEFAULT_VERIFY_TOKEN
-  if (body.app_secret !== undefined) updates.app_secret = body.app_secret?.trim() || null
+  if (body.app_secret !== undefined) updates.app_secret = encryptWhatsappSecret(body.app_secret?.trim() || null)
   if (body.is_active !== undefined) updates.is_active = Boolean(body.is_active)
   if (body.auto_reply !== undefined) updates.auto_reply = Boolean(body.auto_reply)
   if (body.ai_agent_id !== undefined) {
@@ -78,7 +79,7 @@ export async function PATCH(request: NextRequest) {
   }
 
   // An empty string means "clear the token"; undefined means "leave unchanged".
-  if (body.access_token !== undefined) updates.access_token = body.access_token?.trim() || null
+  if (body.access_token !== undefined) updates.access_token = encryptWhatsappSecret(body.access_token?.trim() || null)
 
   const { data: updated, error } = await supabase
     .from('whatsapp_config')
@@ -93,7 +94,7 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 
-  let config = mergeWithEnv(updated as Partial<WhatsAppConfig>, auth.businessId)
+  let config = await mergeWithEnv(updated as Partial<WhatsAppConfig>, auth.businessId)
 
   // Whenever credentials change, immediately validate them against Meta so the
   // dashboard reflects the true connection state instead of an optimistic one.
@@ -121,7 +122,7 @@ export async function PATCH(request: NextRequest) {
       .select('*')
       .single()
 
-    if (refreshed) config = mergeWithEnv(refreshed as Partial<WhatsAppConfig>, auth.businessId)
+    if (refreshed) config = await mergeWithEnv(refreshed as Partial<WhatsAppConfig>, auth.businessId)
 
     // Make sure Meta actually delivers webhooks to this app for the WABA.
     if (probe.ok && config.waba_id && config.access_token) {

@@ -10,6 +10,7 @@
  */
 
 import { createServiceClient } from './supabase'
+import { decryptWhatsappSecret } from './secrets'
 import type { PublicWhatsAppConfig, WhatsAppConfig } from './types'
 
 export const DEFAULT_VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN || 'estatecall_verify'
@@ -38,21 +39,38 @@ export function getWebhookUrl(requestOrigin?: string | null): string {
   return `${getAppBaseUrl(requestOrigin)}/api/whatsapp/webhook`
 }
 
-/** Merge a DB row with env fallbacks into the effective config. */
-export function mergeWithEnv(row: Partial<WhatsAppConfig> | null, businessId: string): WhatsAppConfig {
+async function envBusinessId(): Promise<string | null> {
+  const supabase = createServiceClient()
+  if (!supabase) return null
+  const explicit = process.env.WHATSAPP_BUSINESS_ID
+  if (explicit) {
+    const { data } = await supabase.from('businesses').select('id').eq('id', explicit).maybeSingle()
+    return data?.id ?? null
+  }
+  const { data } = await supabase.from('businesses').select('id').limit(2)
+  return data?.length === 1 ? data[0].id : null
+}
+
+/** Environment credentials belong to a single identified EstateCall business. */
+export async function mergeWithEnv(row: Partial<WhatsAppConfig> | null, businessId: string): Promise<WhatsAppConfig> {
   const env = envCredentials()
+  const useEnv = Boolean(
+    env.phoneNumberId &&
+    (!row?.phone_number_id || row.phone_number_id === env.phoneNumberId) &&
+    businessId === await envBusinessId()
+  )
   return {
     id: row?.id || '',
     business_id: row?.business_id || businessId,
-    phone_number_id: row?.phone_number_id || env.phoneNumberId,
-    waba_id: row?.waba_id || env.wabaId,
-    access_token: row?.access_token || env.accessToken,
-    app_secret: row?.app_secret || env.appSecret,
-    verify_token: row?.verify_token || env.verifyToken || DEFAULT_VERIFY_TOKEN,
+    phone_number_id: row?.phone_number_id || (useEnv ? env.phoneNumberId : null),
+    waba_id: row?.waba_id || (useEnv ? env.wabaId : null),
+    access_token: decryptWhatsappSecret(row?.access_token) || (useEnv ? env.accessToken : null),
+    app_secret: decryptWhatsappSecret(row?.app_secret) || env.appSecret,
+    verify_token: row?.verify_token || (useEnv ? env.verifyToken : null) || DEFAULT_VERIFY_TOKEN,
     display_phone_number: row?.display_phone_number || null,
     verified_name: row?.verified_name || null,
     webhook_url: row?.webhook_url || null,
-    is_active: row?.is_active ?? Boolean(env.phoneNumberId && env.accessToken),
+    is_active: row?.is_active ?? Boolean(useEnv && env.accessToken),
     auto_reply: row?.auto_reply ?? true,
     ai_agent_id: row?.ai_agent_id ?? null,
     connection_status: row?.connection_status || 'disconnected',
@@ -73,20 +91,20 @@ export async function getConfigByPhoneNumberId(phoneNumberId: string): Promise<W
   const supabase = createServiceClient()
   if (!supabase) return null
 
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('whatsapp_config')
     .select('*')
     .eq('phone_number_id', phoneNumberId)
-    .limit(1)
-    .maybeSingle()
+    .limit(2)
+  if (error || !data || data.length > 1) return null
+  if (data[0]) return mergeWithEnv(data[0] as WhatsAppConfig, data[0].business_id)
 
-  if (data) return mergeWithEnv(data as Partial<WhatsAppConfig>, (data as WhatsAppConfig).business_id)
-
-  // Env-only (single tenant) deployments: fall back to the first business.
   const env = envCredentials()
-  if (env.phoneNumberId && env.phoneNumberId === phoneNumberId && env.accessToken) {
-    const { data: business } = await supabase.from('businesses').select('id').limit(1).maybeSingle()
-    if (business) return mergeWithEnv(null, (business as { id: string }).id)
+  if (env.phoneNumberId === phoneNumberId && env.accessToken) {
+    const businessId = await envBusinessId()
+    if (!businessId) return null
+    const config = await getConfigByBusinessId(businessId)
+    if (config?.phone_number_id === phoneNumberId) return config
   }
 
   return null

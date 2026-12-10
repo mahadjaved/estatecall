@@ -186,3 +186,34 @@ in sync rather than drifting apart.
 | `GET/POST/DELETE /api/crm/quick-replies` | Saved snippets |
 
 `GET /api/whatsapp/conversations` also accepts `?status=` and `?tag=` filters.
+
+## Inbox schema upgrades
+
+Apply these migrations after the existing WhatsApp schema and before deploying
+this version.
+
+- `add_whatsapp_contact_identity.sql`
+- `add_whatsapp_delivery_receipts.sql`
+- `add_whatsapp_history_index.sql`
+- `add_whatsapp_inbox_presence.sql`
+- `add_whatsapp_inbox_queues.sql`
+- `add_whatsapp_interactive_content.sql`
+- `add_whatsapp_private_media.sql`
+- `add_whatsapp_reactions.sql`
+- `add_whatsapp_reply_context.sql`
+- `add_whatsapp_send_attempts.sql`
+
+The receipts migration reconciles callbacks received before the corresponding
+outbound row. Send attempts track the durable ID of each inbox submission.
+Existing attachment links remain readable alongside new private attachments.
+
+When setting WhatsApp credentials through deployment variables, set
+`WHATSAPP_BUSINESS_ID` to the EstateCall business UUID that owns that number.
+A single-business database can infer this UUID. On a multi-business database,
+each business can also save its own connection in WhatsApp Settings.
+
+Set `WHATSAPP_CREDENTIAL_KEY` to a base64-encoded 32-byte encryption key before
+saving credentials. Keep the same key across app instances. Existing credentials
+saved as plaintext are readable during rollout and can be re-saved in Settings
+to encrypt them. The template picker reads approved templates directly from the
+configured WhatsApp Business Account and needs a token with template read access.
