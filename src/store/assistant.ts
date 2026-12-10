@@ -1,6 +1,7 @@
 'use client'
 
 import { create } from 'zustand'
+import type { Toolbox } from '@/lib/assistant/types'
 
 export type AssistantTab = 'chat' | 'voice' | 'settings'
 export type AssistantVia = 'text' | 'voice'
@@ -21,12 +22,15 @@ interface AssistantState {
   /** The Voice tab is capturing. */
   listening: boolean
   messages: AssistantMessage[]
+  /** Toolboxes the server has opened for this conversation (section 5.3). */
+  toolboxes: Toolbox[]
 
   setOpen: (open: boolean) => void
   toggle: () => void
   setTab: (tab: AssistantTab) => void
   setThinking: (thinking: boolean) => void
   setListening: (listening: boolean) => void
+  setToolboxes: (toolboxes: Toolbox[]) => void
   addMessage: (message: Omit<AssistantMessage, 'id'>) => string
 }
 
@@ -43,6 +47,7 @@ export const useAssistantStore = create<AssistantState>((set) => ({
   thinking: false,
   listening: false,
   messages: [],
+  toolboxes: [],
 
   // Closing ends voice capture: there is no way to stop it from a closed panel.
   setOpen: (open) => set(open ? { open } : { open, listening: false }),
@@ -52,6 +57,7 @@ export const useAssistantStore = create<AssistantState>((set) => ({
   setTab: (tab) => set(tab === 'voice' ? { tab } : { tab, listening: false }),
   setThinking: (thinking) => set({ thinking }),
   setListening: (listening) => set({ listening }),
+  setToolboxes: (toolboxes) => set({ toolboxes }),
   addMessage: (message) => {
     nextMessageId += 1
     const id = `m${nextMessageId}`

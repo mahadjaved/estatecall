@@ -17,8 +17,6 @@ import {
   MessageContent,
   MessageGroup,
 } from './message-primitives'
-import { PreviewNotice } from './preview-notice'
-
 /** A long reply still finishes appearing in about this long. */
 const REVEAL_BUDGET_SECONDS = 1.6
 const REVEAL_STAGGER_SECONDS = 0.08
@@ -220,8 +218,6 @@ export function ChatPanel() {
       transition={{ duration: 0.2, ease: 'easeOut' }}
       className="flex h-full min-h-0 w-full flex-col gap-3 p-5"
     >
-      <PreviewNotice>Replies are placeholders and nothing is changed yet.</PreviewNotice>
-
       <div
         ref={scrollRef}
         role="log"

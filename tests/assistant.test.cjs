@@ -410,35 +410,69 @@ test('messages keep their order and get distinct ids', () => {
   )
 })
 
-test('a command is sent once, trimmed, and answered even with the panel closed', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const load = createLoader()
-  const { useAssistantStore } = load('src/store/assistant.ts')
-  const { sendAssistantMessage } = load('src/hooks/use-assistant.ts')
-  const { PREVIEW_REPLY_DELAY_MS } = load('src/components/assistant/preview.ts')
-  const state = () => useAssistantStore.getState()
+test('a command is posted to the engine, trimmed, and answered even with the panel closed', async () => {
+  const requests = []
+  const applied = []
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (url, init) => {
+    requests.push({ url, body: JSON.parse(init.body) })
+    return {
+      ok: true,
+      json: async () => ({
+        reply: 'Compact mode is on.',
+        effects: [{ type: 'preference', key: 'compact_mode', value: 'true' }],
+        actions: [],
+        toolboxes: ['general'],
+      }),
+    }
+  }
+  try {
+    const load = createLoader({
+      '@/components/assistant/client-effects': {
+        applyClientEffects: (effects) => applied.push(effects),
+      },
+    })
+    const { useAssistantStore } = load('src/store/assistant.ts')
+    const { sendAssistantMessage } = load('src/hooks/use-assistant.ts')
+    const state = () => useAssistantStore.getState()
 
-  await sendAssistantMessage('   ')
-  assert.equal(state().messages.length, 0)
+    await sendAssistantMessage('   ')
+    assert.equal(state().messages.length, 0)
+    assert.equal(requests.length, 0)
 
-  const pending = sendAssistantMessage('  create a lead with the name sarah  ', 'voice')
-  assert.equal(state().thinking, true)
-  assert.deepEqual(
-    state().messages.map(({ role, text, via }) => [role, text, via]),
-    [['user', 'create a lead with the name sarah', 'voice']]
-  )
+    const pending = sendAssistantMessage('  create a lead with the name sarah  ', 'voice')
+    assert.equal(state().thinking, true)
+    assert.deepEqual(
+      state().messages.map(({ role, text, via }) => [role, text, via]),
+      [['user', 'create a lead with the name sarah', 'voice']]
+    )
 
-  // A second command while the first is pending is ignored.
-  await sendAssistantMessage('turn on compact mode')
-  assert.equal(state().messages.length, 1)
+    // A second command while the first is pending is ignored.
+    await sendAssistantMessage('turn on compact mode')
+    assert.equal(state().messages.length, 1)
 
-  // Closing the panel does not lose the reply.
-  state().setOpen(false)
-  t.mock.timers.tick(PREVIEW_REPLY_DELAY_MS)
-  await pending
+    // Closing the panel does not lose the reply.
+    state().setOpen(false)
+    await pending
 
-  assert.equal(state().thinking, false)
-  assert.equal(state().messages.length, 2)
-  assert.equal(state().messages[1].role, 'assistant')
-  assert.equal(state().messages[1].via, 'voice')
+    assert.equal(state().thinking, false)
+    assert.equal(state().messages.length, 2)
+    assert.equal(state().messages[1].role, 'assistant')
+    assert.equal(state().messages[1].text, 'Compact mode is on.')
+
+    // The engine received the thread, the browser context and its open
+    // toolboxes (section 5.3).
+    assert.equal(requests.length, 1)
+    assert.equal(requests[0].url, '/api/assistant/chat')
+    assert.deepEqual(requests[0].body.messages, [
+      { role: 'user', parts: 'create a lead with the name sarah' },
+    ])
+    assert.equal(typeof requests[0].body.timezone, 'string')
+    assert.equal(typeof requests[0].body.pathname, 'string')
+    assert.deepEqual(requests[0].body.toolboxes, [])
+    assert.deepEqual(applied, [[{ type: 'preference', key: 'compact_mode', value: 'true' }]])
+    assert.deepEqual(state().toolboxes, ['general'])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })

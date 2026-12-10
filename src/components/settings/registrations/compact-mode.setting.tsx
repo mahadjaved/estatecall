@@ -6,8 +6,7 @@ import type { SettingRegistration } from '@/lib/settings-registry'
 import { Switch } from '@/components/ui/switch'
 import {
   useCompactMode,
-  COMPACT_MODE_STORAGE_KEY,
-  COMPACT_MODE_EVENT,
+  persistCompactMode,
 } from '@/hooks/use-compact-mode'
 import { saveDashboardPreference } from '@/components/dashboard-preferences-sync'
 
@@ -24,15 +23,7 @@ export default function ExperimentalCompactModeSetting() {
   useEffect(() => setMounted(true), [])
 
   const toggle = (checked: boolean) => {
-    try {
-      localStorage.setItem(COMPACT_MODE_STORAGE_KEY, String(checked))
-    } catch {}
-    if (checked) {
-      document.documentElement.setAttribute('data-compact', 'true')
-    } else {
-      document.documentElement.removeAttribute('data-compact')
-    }
-    window.dispatchEvent(new CustomEvent(COMPACT_MODE_EVENT, { detail: checked }))
+    persistCompactMode(checked)
     saveDashboardPreference({ compact_mode: checked } as any)
   }
 

@@ -1,8 +1,10 @@
 # Personal assistant (orb) — implementation plan
 
-Status: **phase 1 (the shell) is built; phases 2 to 7 are not.** Replies, the microphone and the
-owner's switches are placeholders until their phases land. Revision 2, 2026-11-15, written against
-`main` @ `07a4072`; section 13 was brought in line with what phase 1 built on 2026-11-16.
+Status: **phases 1 (the shell) and 2 (the engine) are built; phases 3 to 7 are not.** The chat tab
+answers through the workspace's AI model with the `general` toolbox; the microphone and the owner's
+switches are still placeholders, and change tools come with phase 3. Revision 2, 2026-11-15, written
+against `main` @ `07a4072`; section 13 was brought in line with what phase 1 built on 2026-11-16, and
+the status line on 2026-11-17.
 
 Naming used in this document: the **assistant** is the feature, the **orb** is the launcher in the
 corner, the **panel** is the menu it opens, a **tool** is one operation the model may request, a
