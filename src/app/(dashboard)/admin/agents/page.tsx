@@ -1,15 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { motion } from 'framer-motion'
+import dynamic from 'next/dynamic'
 import { BarChart3, Bot, BookOpen, Globe2, Loader2, Settings2, Sparkles, Phone } from 'lucide-react'
-import AgentsList from './agents-list'
 import AiSetup from './ai-setup'
-import AiCalling from './ai-calling'
-import AiPlayground from './ai-playground'
-import AiKnowledge from './ai-knowledge'
-import WebsiteKnowledgeImport from './website-knowledge-import'
-import AiUsage from './ai-usage'
 import type { AiProviderMeta, PublicAiConfig } from './ai-types'
 import { cn } from '@/lib/utils'
 import { useDeepLinkTab } from '@/hooks/use-deep-link-action'
@@ -17,6 +11,17 @@ import { useModuleAccess } from '@/hooks/use-business-access'
 
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card'
 import { Info } from 'lucide-react'
+
+function TabLoading() {
+  return <p role="status" className="py-12 text-center text-sm text-muted-foreground">Loading tab…</p>
+}
+
+const AgentsList = dynamic(() => import('./agents-list'), { loading: TabLoading })
+const AiCalling = dynamic(() => import('./ai-calling'), { loading: TabLoading })
+const AiPlayground = dynamic(() => import('./ai-playground'), { loading: TabLoading })
+const AiKnowledge = dynamic(() => import('./ai-knowledge'), { loading: TabLoading })
+const WebsiteKnowledgeImport = dynamic(() => import('./website-knowledge-import'), { loading: TabLoading })
+const AiUsage = dynamic(() => import('./ai-usage'), { loading: TabLoading })
 
 type Tab = 'calling' | 'setup' | 'playground' | 'knowledge' | 'website-import' | 'usage' | 'agents'
 
@@ -70,7 +75,7 @@ export default function AgentsPage() {
   }, [load])
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500 pb-20">
+    <div className="space-y-6 pb-20">
       <div className="flex flex-col gap-1">
         <h1 className="text-3xl font-bold tracking-tight">AI Agent</h1>
         <p className="text-muted-foreground">Configure, train, and monitor your AI calling agents.</p>
@@ -131,13 +136,7 @@ export default function AgentsPage() {
           </div>
         ) : (
           <fieldset disabled={!canEdit} className="contents">
-          <motion.div
-            key={tab}
-            initial={{ opacity: 0, x: 10 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -10 }}
-            transition={{ duration: 0.2 }}
-          >
+          <div key={tab} className="motion-safe:animate-in motion-safe:fade-in motion-safe:duration-100">
             {tab === 'setup' && config && <AiSetup config={config} providers={providers} onSaved={setConfig} />}
             {tab === 'calling' && <AiCalling />}
             {tab === 'playground' && config && <AiPlayground config={config} />}
@@ -145,7 +144,7 @@ export default function AgentsPage() {
             {tab === 'website-import' && <WebsiteKnowledgeImport />}
             {tab === 'usage' && <AiUsage />}
             {tab === 'agents' && <AgentsList />}
-          </motion.div>
+          </div>
           </fieldset>
         )}
       </div>

@@ -14,7 +14,6 @@ import {
   Ticket,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { getAccessibleBusiness } from '@/lib/business/access'
 import {
   useUnreadNotifications,
   announceUnreadNotificationsChanged,
@@ -73,7 +72,7 @@ const PAGE_SIZE = 15
 
 export function NotificationsBell({ className }: { className?: string }) {
   const unreadCount = useUnreadNotifications()
-  const { canEdit } = useModuleAccess('notifications')
+  const { canEdit, businessId } = useModuleAccess('notifications')
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState<AppNotification[]>([])
@@ -90,21 +89,18 @@ export function NotificationsBell({ className }: { className?: string }) {
    * higher appends (scrolled to the bottom).
    */
   const load = useCallback(async (offset: number) => {
-    if (fetchingRef.current) return
+    if (!businessId || fetchingRef.current) return
     fetchingRef.current = true
     if (offset === 0) setLoading(true)
     else setLoadingMore(true)
 
     try {
       const supabase = createClient()
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
-      const business = await getAccessibleBusiness(supabase, user, 'id')
-      if (!business) return
+      if (!supabase) return
       const { data } = await supabase
         .from('notifications')
-        .select('*')
-        .eq('business_id', business.id)
+        .select('id, business_id, type, title, description, is_read, ref_id, created_at')
+        .eq('business_id', businessId)
         .order('created_at', { ascending: false })
         .range(offset, offset + PAGE_SIZE - 1)
 
@@ -124,7 +120,7 @@ export function NotificationsBell({ className }: { className?: string }) {
       setLoading(false)
       setLoadingMore(false)
     }
-  }, [])
+  }, [businessId])
 
   useEffect(() => {
     if (!open) return
@@ -167,15 +163,12 @@ export function NotificationsBell({ className }: { className?: string }) {
   const markAll = async () => {
     if (!canEdit) return
     const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return
-    const business = await getAccessibleBusiness(supabase, user, 'id')
-    if (!business) return
+    if (!supabase || !businessId) return
 
     const { error } = await supabase
       .from('notifications')
       .update({ is_read: true })
-      .eq('business_id', business.id)
+      .eq('business_id', businessId)
       .eq('is_read', false)
 
     if (error) {

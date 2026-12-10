@@ -7,7 +7,6 @@ import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
 import { cn } from '@/lib/utils'
 import { addToast } from '@/lib/toast-store'
-import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DateRangePicker } from '@/components/ui/date-range-picker'
@@ -26,7 +25,7 @@ const MAX_ROWS = 500
 
 export default function LogsPage() {
   const confirm = useConfirm()
-  const { canEdit } = useModuleAccess('logs')
+  const { canEdit, businessId } = useModuleAccess('logs')
   const [logs, setLogs] = useState<ChatLog[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedLog, setSelectedLog] = useState<ChatLog | null>(null)
@@ -35,11 +34,7 @@ export default function LogsPage() {
   const fetchLogs = useCallback(async () => {
     setLoading(true)
     const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return
-
-    const business = await getAccessibleBusiness(supabase, user, 'id')
-    if (!business) {
+    if (!supabase || !businessId) {
       setLoading(false)
       return
     }
@@ -47,7 +42,7 @@ export default function LogsPage() {
     let query = supabase
       .from('chat_logs')
       .select('*')
-      .eq('business_id', business.id)
+      .eq('business_id', businessId)
       .order('created_at', { ascending: false })
       .limit(MAX_ROWS)
 
@@ -69,7 +64,7 @@ export default function LogsPage() {
     const { data } = await query
     setLogs(data || [])
     setLoading(false)
-  }, [dateRange])
+  }, [businessId, dateRange])
 
   useEffect(() => { fetchLogs() }, [fetchLogs])
 

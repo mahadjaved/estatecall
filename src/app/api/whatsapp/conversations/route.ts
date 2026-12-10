@@ -9,10 +9,31 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requirePermission, isDenied } from '@/lib/business/require-role'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 import { closeInactiveChats } from '@/lib/whatsapp/routing'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import type { StoredContact, StoredMessage } from '@/lib/whatsapp/types'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+
+async function loadAssigneeNames(supabase: SupabaseClient, businessId: string, assignedIds: string[]) {
+  if (!assignedIds.length) return new Map<string, string>()
+  const { data, error } = await supabase.rpc('whatsapp_inbox_assignee_names', {
+    workspace_id: businessId, assignee_ids: assignedIds,
+  })
+  if (!error && Array.isArray(data)) {
+    return new Map((data as { user_id: string; full_name: string }[]).map(row => [row.user_id, row.full_name]))
+  }
+
+  const entries = await Promise.all(assignedIds.map(async userId => {
+    const { data } = await supabase.auth.admin.getUserById(userId)
+    const user = data?.user
+    const meta = (user?.user_metadata || {}) as Record<string, unknown>
+    const name = (typeof meta.full_name === 'string' && meta.full_name) ||
+      (typeof meta.name === 'string' && meta.name) || user?.email || 'Sales Agent'
+    return [userId, name] as const
+  }))
+  return new Map(entries)
+}
 
 export async function GET(request: NextRequest) {
   const auth = await requirePermission('whatsapp', 'view')
@@ -21,12 +42,10 @@ export async function GET(request: NextRequest) {
   const supabase = createServiceClient()
   if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
 
-  await closeInactiveChats(auth.businessId)
-
   const params = request.nextUrl.searchParams
   const search = (params.get('search') || '').trim()
   const cursor = params.get('before')?.split('|')
-  const pageSize = 200
+  const pageSize = 50
   if (cursor && (
     cursor.length !== 2 ||
     (cursor[0] !== 'null' && (
@@ -37,6 +56,8 @@ export async function GET(request: NextRequest) {
   )) {
     return NextResponse.json({ error: 'Invalid conversation page' }, { status: 400 })
   }
+  await closeInactiveChats(auth.businessId)
+
   const status = (request.nextUrl.searchParams.get('status') || '').trim()
   const tagId = (request.nextUrl.searchParams.get('tag') || '').trim()
 
@@ -121,43 +142,28 @@ export async function GET(request: NextRequest) {
     : null
   if (rows.length === 0) return NextResponse.json({ conversations: [], businessId: auth.businessId })
 
-  // Tags for every listed conversation, in one round-trip.
-  const { data: tagRows } = await supabase
-    .from('contact_tags')
-    .select('contact_id, tags(id, name, color)')
-    .in('contact_id', rows.map((r) => r.id))
+  const assignedIds = [...new Set(rows.flatMap(row => row.assigned_to ? [row.assigned_to] : []))]
+  const [{ data: tagRows }, { data: presence }, assigneeNames] = await Promise.all([
+    supabase.from('contact_tags').select('contact_id, tags(id, name, color)').in('contact_id', rows.map(row => row.id)),
+    assignedIds.length
+      ? supabase.from('whatsapp_inbox_presence').select('user_id, last_seen_at')
+        .eq('business_id', auth.businessId).in('user_id', assignedIds)
+      : { data: [] },
+    loadAssigneeNames(supabase, auth.businessId, assignedIds),
+  ])
 
   type TagRef = { id: string; name: string; color: string }
   const tagsByContact = new Map<string, TagRef[]>()
   for (const row of (tagRows || []) as unknown as Array<{ contact_id: string; tags: TagRef | TagRef[] | null }>) {
     if (!row.tags) continue
-    // PostgREST returns the embedded row as an object or an array depending on
-    // how the relationship is inferred — normalise both.
     const refs = Array.isArray(row.tags) ? row.tags : [row.tags]
     const list = tagsByContact.get(row.contact_id) || []
     list.push(...refs)
     tagsByContact.set(row.contact_id, list)
   }
 
-  const assignedIds = [...new Set(rows.map((row) => row.assigned_to).filter(Boolean))] as string[]
-  const assigneeNames = new Map<string, string>()
-  const { data: presence } = assignedIds.length ? await supabase.from('whatsapp_inbox_presence')
-    .select('user_id, last_seen_at').eq('business_id', auth.businessId).in('user_id', assignedIds)
-    : { data: [] }
   const now = Date.now()
-  const availability = new Map((presence || []).map((row) => [row.user_id, now - Date.parse(row.last_seen_at) < 90_000]))
-  await Promise.all(assignedIds.map(async (userId) => {
-    const { data } = await supabase.auth.admin.getUserById(userId)
-    const user = data?.user
-    const meta = (user?.user_metadata || {}) as Record<string, unknown>
-    assigneeNames.set(
-      userId,
-      (typeof meta.full_name === 'string' && meta.full_name) ||
-        (typeof meta.name === 'string' && meta.name) ||
-        user?.email ||
-        'Sales Agent'
-    )
-  }))
+  const availability = new Map((presence || []).map(row => [row.user_id, now - Date.parse(row.last_seen_at) < 90_000]))
 
   const conversations = rows
     .map(({ preview, ...contact }) => {

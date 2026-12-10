@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTheme } from 'next-themes'
+import dynamic from 'next/dynamic'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -25,14 +26,9 @@ import {
   Trash2,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import SettingsPanel from './settings-panel'
 import ContactSidebar from './contact-sidebar'
-import QuickReplyPicker from './quick-replies'
-import VoiceRecorder from './voice-recorder'
-import MediaGallery from './media-gallery'
-import InteractiveComposer from './interactive-composer'
 import type { InteractiveMessage } from '@/lib/whatsapp/interactive'
-import TemplateComposer, { type TemplateSelection } from './template-composer'
+import type { TemplateSelection } from './template-composer'
 import { customerWindowEnds } from '@/lib/whatsapp/templates'
 import {
   Avatar,
@@ -113,6 +109,17 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 
+function InboxToolLoading() {
+  return <p role="status" className="p-3 text-sm text-muted-foreground">Loading…</p>
+}
+
+const SettingsPanel = dynamic(() => import('./settings-panel'), { loading: InboxToolLoading })
+const QuickReplyPicker = dynamic(() => import('./quick-replies'), { loading: InboxToolLoading })
+const VoiceRecorder = dynamic(() => import('./voice-recorder'), { loading: InboxToolLoading })
+const MediaGallery = dynamic(() => import('./media-gallery'), { loading: InboxToolLoading })
+const InteractiveComposer = dynamic(() => import('./interactive-composer'), { loading: InboxToolLoading })
+const TemplateComposer = dynamic(() => import('./template-composer'), { loading: InboxToolLoading })
+
 export default function WhatsAppPage() {
   const { canEdit, isOwner } = useModuleAccess('whatsapp')
   const [config, setConfig] = useState<PublicConfig | null>(null)
@@ -123,7 +130,7 @@ export default function WhatsAppPage() {
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null)
   const [listCursor, setListCursor] = useState<string | null>(null)
   const [listError, setListError] = useState(false)
-  const [loadingList, setLoadingList] = useState(false)
+  const [loadingList, setLoadingList] = useState(true)
   const listRequest = useRef<AbortController | null>(null)
   const listDepth = useRef(1)
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -139,6 +146,7 @@ export default function WhatsAppPage() {
   const scrollAnchor = useRef<{ height: number; top: number } | null>(null)
 
   const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [draft, setDraft] = useState('')
   const [drafting, setDrafting] = useState(false)
   const [enterSends, setEnterSends] = useState(true)
@@ -207,13 +215,18 @@ export default function WhatsAppPage() {
     } catch {}
   }, [])
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search), 200)
+    return () => window.clearTimeout(timer)
+  }, [search])
+
   const listFilters = useMemo(() => new URLSearchParams({
-    search, status: filter, tag: tagFilter ?? '', assignment: assignmentFilter ?? '',
-  }).toString(), [search, filter, tagFilter, assignmentFilter])
+    search: debouncedSearch, status: filter, tag: tagFilter ?? '', assignment: assignmentFilter ?? '',
+  }).toString(), [debouncedSearch, filter, tagFilter, assignmentFilter])
   const currentListFilters = useRef(listFilters)
   currentListFilters.current = listFilters
 
-  const loadConversations = useCallback(async (more = false, filters = currentListFilters.current) => {
+  const loadConversations = useCallback(async (filters = currentListFilters.current, after?: string) => {
     if (listRequest.current) return
     const controller = new AbortController()
     listRequest.current = controller
@@ -222,8 +235,8 @@ export default function WhatsAppPage() {
     try {
       const params = new URLSearchParams(filters)
       const rows: Conversation[] = []
-      let cursor: string | null = null
-      const pages = listDepth.current + (more ? 1 : 0)
+      let cursor = after ?? null
+      const pages = after ? 1 : listDepth.current
       for (let page = 0; page < pages; page += 1) {
         if (cursor) params.set('before', cursor)
         const res = await fetch(`/api/whatsapp/conversations?${params}`, { signal: controller.signal })
@@ -234,8 +247,14 @@ export default function WhatsAppPage() {
         if (!cursor) break
       }
       if (controller.signal.aborted || currentListFilters.current !== filters) return
-      listDepth.current = pages
-      setConversations([...new Map(rows.map((row) => [row.id, row])).values()])
+      if (after) listDepth.current += 1
+      setConversations(previous => {
+        const updated = new Map(after ? previous.map(row => [row.id, row]) : [])
+        for (const row of rows) {
+          if (!updated.has(row.id)) updated.set(row.id, row)
+        }
+        return Array.from(updated.values())
+      })
       setListCursor(cursor)
       const selected = rows.find((row) => row.id === activeIdRef.current)
       if (selected) setSelectedConversation(selected)
@@ -253,9 +272,8 @@ export default function WhatsAppPage() {
     listDepth.current = 1
     setListCursor(null)
     setConversations([])
-    const timer = setTimeout(() => { void loadConversations(false, listFilters) }, 200)
+    void loadConversations(listFilters)
     return () => {
-      clearTimeout(timer)
       listRequest.current?.abort()
       listRequest.current = null
     }
@@ -338,11 +356,15 @@ export default function WhatsAppPage() {
   }, [isOwner])
 
   useEffect(() => {
-    ;(async () => {
-      await Promise.all([loadConfig(), loadTags(), loadSalesAgents()])
-      setLoading(false)
-    })()
-  }, [loadConfig, loadTags, loadSalesAgents])
+    let active = true
+    void loadConfig().then(() => { if (active) setLoading(false) })
+    void loadTags()
+    return () => { active = false }
+  }, [loadConfig, loadTags])
+
+  useEffect(() => {
+    void loadSalesAgents()
+  }, [loadSalesAgents])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -389,6 +411,15 @@ export default function WhatsAppPage() {
     const supabase = createClient()
     if (!supabase) return
 
+    let refreshTimer: number | undefined
+    const refreshList = () => {
+      if (document.hidden || refreshTimer !== undefined) return
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = undefined
+        if (!document.hidden) void loadConversations()
+      }, 150)
+    }
+
     const channel = supabase
       .channel(`whatsapp-inbox-${businessId}`)
       .on(
@@ -399,7 +430,7 @@ export default function WhatsAppPage() {
           if (message.contact_id === activeIdRef.current) {
             setMessages((prev) => mergeMessages(prev, [message]))
           }
-          loadConversations()
+          refreshList()
         }
       )
       .on(
@@ -413,11 +444,12 @@ export default function WhatsAppPage() {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'contacts', filter: `business_id=eq.${businessId}` },
-        () => loadConversations()
+        refreshList
       )
       .subscribe()
 
     return () => {
+      window.clearTimeout(refreshTimer)
       supabase.removeChannel(channel)
     }
   }, [config?.business_id, loadConversations])
@@ -808,6 +840,12 @@ export default function WhatsAppPage() {
     }
   }
 
+  const threadMessages = useMemo(() => messages.filter(message => message.contact_id === activeId), [messages, activeId])
+  const groups = useMemo(() => groupByDay(threadMessages), [threadMessages])
+  const messagesByProviderId = useMemo(() => new Map(
+    threadMessages.filter(message => message.wa_message_id).map(message => [message.wa_message_id, message])
+  ), [threadMessages])
+
   if (loading) {
     return (
       <div className="h-[calc(100vh-8rem)] flex items-center justify-center">
@@ -825,9 +863,6 @@ export default function WhatsAppPage() {
   }
 
   const notConnected = !config || config.connection_status !== 'connected' || !config.is_active
-  const threadMessages = messages.filter((message) => message.contact_id === activeId)
-  const groups = groupByDay(threadMessages)
-  const messagesByProviderId = new Map(threadMessages.filter((m) => m.wa_message_id).map((m) => [m.wa_message_id, m]))
   const theme = dark ? WA.dark : WA.light
 
   return (
@@ -968,7 +1003,7 @@ export default function WhatsAppPage() {
 
           {/* Conversation rows */}
           <div ref={chatListRef} className="flex-1 overflow-y-auto">
-            {loadingList && filtered.length === 0 ? (
+            {(loadingList || search !== debouncedSearch) && filtered.length === 0 ? (
               <div role="status" className="px-4 py-6 text-center text-sm">Loading conversations</div>
             ) : listError && filtered.length === 0 ? null : filtered.length === 0 ? (
               <div className="px-8 py-16 text-center">
@@ -1058,7 +1093,7 @@ export default function WhatsAppPage() {
             {(listCursor || listError) && (
               <div className="flex justify-center py-3">
                 <button type="button" disabled={loadingList} className="rounded px-3 py-1.5 text-sm underline"
-                  onClick={() => void loadConversations(!listError)}>
+                  onClick={() => void loadConversations(listFilters, listError ? undefined : listCursor ?? undefined)}>
                   {listError ? 'Retry loading conversations' : loadingList ? 'Loading conversations' : 'Load more conversations'}
                 </button>
               </div>
@@ -1507,7 +1542,7 @@ export default function WhatsAppPage() {
           }} />}
         </DialogContent>
       </Dialog>
-      <MediaGallery messages={threadMessages} selectedId={mediaGalleryId} onSelect={setMediaGalleryId} />
+      {mediaGalleryId && <MediaGallery messages={threadMessages} selectedId={mediaGalleryId} onSelect={setMediaGalleryId} />}
 
       {/* Hidden picker — one input reused for every attachment kind. */}
       <input

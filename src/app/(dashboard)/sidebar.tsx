@@ -29,7 +29,6 @@ import {
   ChevronRight,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { getAccessibleBusiness } from '@/lib/business/access'
 import type { User as SupabaseUser } from '@supabase/supabase-js'
 import { useTheme } from 'next-themes'
 import { cn } from '@/lib/utils'
@@ -125,31 +124,14 @@ function SidebarBody({ user }: DashboardSidebarProps) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const router = useRouter()
-  const { can } = useBusinessAccess()
+  const { can, brandName } = useBusinessAccess()
   const { websiteEnabled } = useWebsiteEnabled()
   const { resolvedTheme, setTheme } = useTheme()
   const unreadCount = useUnreadNotifications()
   const sticky = useStickySidebar()
-  const [brandName, setBrandName] = useState('')
   const { state, isMobile, setOpen, setOpenMobile } = useSidebar()
   const collapsed = state === 'collapsed'
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
-
-  const fetchBusinessData = useCallback(async () => {
-    try {
-      const supabase = createClient()
-      const { data: { user: u }, error: authError } = await supabase.auth.getUser()
-      if (authError || !u) return
-      const business = await getAccessibleBusiness(supabase, u, 'id, name, slug, brand_name')
-      if (business) setBrandName(business.brand_name || '')
-    } catch {
-      /* branding is decorative — fall back to "Dashboard" */
-    }
-  }, [])
-
-  useEffect(() => {
-    fetchBusinessData()
-  }, [fetchBusinessData])
 
   const handleSignOut = async () => {
     const supabase = createClient()
