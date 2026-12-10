@@ -82,7 +82,7 @@ function StatusIcon({ status }: { status: string }) {
 }
 
 export default function TicketsPage() {
-  const { canEdit } = useModuleAccess('tickets')
+  const { canEdit, businessId } = useModuleAccess('tickets')
   const [tickets, setTickets] = useState<Ticket[]>([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<FilterTab>('all')
@@ -105,15 +105,7 @@ export default function TicketsPage() {
 
   const fetchTickets = useCallback(async () => {
     const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      setLoading(false)
-      return
-    }
-
-    const business = await getAccessibleBusiness(supabase, user, 'id')
-
-    if (!business) {
+    if (!supabase || !businessId) {
       setLoading(false)
       return
     }
@@ -121,12 +113,12 @@ export default function TicketsPage() {
     const { data } = await supabase
       .from('tickets')
       .select('*')
-      .eq('business_id', business.id)
+      .eq('business_id', businessId)
       .order('created_at', { ascending: false })
 
     setTickets(data ?? [])
     setLoading(false)
-  }, [])
+  }, [businessId])
 
   useEffect(() => {
     fetchTickets()

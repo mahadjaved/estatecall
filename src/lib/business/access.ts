@@ -84,12 +84,17 @@ export async function getAccessibleBusiness(
   //
   // Ordering by joined_at picks the workspace the user has belonged to
   // longest, which for an owner is their own business.
-  const { data: memberships } = await supabase
+  const { data: memberships, error: membershipError } = await supabase
     .from('business_members')
     .select(`role, permissions, is_active, joined_at, businesses(${select})`)
     .eq('user_id', user.id)
     .eq('is_active', true)
     .order('joined_at', { ascending: true })
+
+  const withoutBrand = select.split(',').map(column => column.trim()).filter(column => column !== 'brand_name').join(', ')
+  if (withoutBrand !== select && membershipError?.code === '42703' && membershipError.message.includes('brand_name')) {
+    return getAccessibleBusiness(supabase, user, withoutBrand)
+  }
 
   const rows = (memberships as any[] | null) ?? []
   if (rows.length > 0) {
@@ -113,13 +118,17 @@ export async function getAccessibleBusiness(
 
   // Fallback for a deployment where add_team_access.sql has not been
   // applied yet (no membership rows at all): the legacy owner lookup.
-  const { data: owned } = await supabase
+  const { data: owned, error: ownerError } = await supabase
     .from('businesses')
     .select(select)
     .eq('user_id', user.id)
     .order('created_at', { ascending: true })
     .limit(1)
     .maybeSingle()
+
+  if (withoutBrand !== select && ownerError?.code === '42703' && ownerError.message.includes('brand_name')) {
+    return getAccessibleBusiness(supabase, user, withoutBrand)
+  }
 
   return normalizeBusiness(owned, 'owner')
 }

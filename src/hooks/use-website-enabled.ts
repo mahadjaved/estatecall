@@ -2,105 +2,80 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { getAccessibleBusiness } from '@/lib/business/access'
-
-/**
- * Is the built-in website builder (custom site + listing manager) enabled?
- *
- * Realtors with their own existing website turn the builder off — the built-in
- * listing manager, its public listing pages and the AI's listing-database
- * context all disable together, while the embeddable widget and Website
- * Knowledge Import become the source of truth.
- *
- * Tri-state semantics: `true` is the default (builder never touched → no
- * websites row, or an error reading state), `false` only when the row exists
- * and is explicitly unpublished.
- *
- * The website builder page dispatches `estatecall:website-state` after saving
- * so every consumer updates instantly; a focus refresh covers edits made in
- * another tab.
- */
+import { useBusinessAccess } from '@/hooks/use-business-access'
 
 export const WEBSITE_STATE_EVENT = 'estatecall:website-state'
 
 export function announceWebsiteState(isPublished: boolean) {
-  if (typeof window === 'undefined') return
-  cache = isPublished
-  window.dispatchEvent(new CustomEvent(WEBSITE_STATE_EVENT, { detail: { isPublished } }))
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(WEBSITE_STATE_EVENT, { detail: { isPublished } }))
+  }
 }
 
-let cache: boolean | null = null
-let inflight: Promise<boolean> | null = null
+const cache = new Map<string, boolean>()
+const requests = new Map<string, Promise<boolean>>()
 
-async function loadWebsiteEnabled(): Promise<boolean> {
-  if (cache !== null) return cache
-  if (inflight) return inflight
+async function loadWebsiteEnabled(businessId: string, revalidate: boolean): Promise<boolean> {
+  const pending = requests.get(businessId)
+  if (pending) return pending
+  const cached = cache.get(businessId)
+  if (!revalidate && cached !== undefined) return cached
 
-  inflight = (async () => {
+  const supabase = createClient()
+  if (!supabase) return true
+  const request: Promise<boolean> = Promise.resolve().then(async () => {
     try {
-      const supabase = createClient()
-      if (!supabase) return true
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
-      if (!user) return true
-
-      const biz = await getAccessibleBusiness(supabase, user, 'id')
-      if (!biz) return true
-
-      const { data: site } = await supabase
-        .from('websites')
-        .select('is_published')
-        .eq('business_id', biz.id)
-        .limit(1)
-        .maybeSingle()
-
-      const enabled = (site as { is_published?: boolean } | null)?.is_published !== false
-      cache = enabled
+      const { data, error } = await supabase.from('websites').select('is_published')
+        .eq('business_id', businessId).limit(1).maybeSingle()
+      if (requests.get(businessId) !== request) return cache.get(businessId) ?? true
+      if (error) return cache.get(businessId) ?? true
+      const enabled = data?.is_published !== false
+      cache.set(businessId, enabled)
       return enabled
     } catch {
-      // Fail open — the builder is the default experience.
-      return true
+      return cache.get(businessId) ?? true
     } finally {
-      inflight = null
+      if (requests.get(businessId) === request) requests.delete(businessId)
     }
-  })()
+  })
 
-  return inflight
+  requests.set(businessId, request)
+  return request
 }
 
 export function useWebsiteEnabled() {
-  const [websiteEnabled, setWebsiteEnabled] = useState(cache ?? true)
-  const [loading, setLoading] = useState(cache === null)
+  const { businessId } = useBusinessAccess()
+  const cached = businessId ? cache.get(businessId) : undefined
+  const [websiteEnabled, setWebsiteEnabled] = useState(cached ?? true)
+  const [loading, setLoading] = useState(Boolean(businessId && cached === undefined))
 
   const refresh = useCallback(async () => {
-    cache = null
-    const next = await loadWebsiteEnabled()
-    setWebsiteEnabled(next)
+    if (!businessId) return
+    setWebsiteEnabled(await loadWebsiteEnabled(businessId, true))
     setLoading(false)
-  }, [])
+  }, [businessId])
 
   useEffect(() => {
+    if (!businessId) return
     let active = true
-    void loadWebsiteEnabled().then((next) => {
-      if (active) {
-        setWebsiteEnabled(next)
-        setLoading(false)
-      }
+    void loadWebsiteEnabled(businessId, false).then(enabled => {
+      if (!active) return
+      setWebsiteEnabled(enabled)
+      setLoading(false)
     })
 
     const onEvent = (event: Event) => {
-      const detail = (event as CustomEvent<{ isPublished?: boolean }>).detail
-      if (typeof detail?.isPublished === 'boolean') {
-        setWebsiteEnabled(detail.isPublished)
-        setLoading(false)
-      } else {
+      const isPublished = (event as CustomEvent<{ isPublished?: boolean }>).detail?.isPublished
+      if (typeof isPublished !== 'boolean') {
         void refresh()
+        return
       }
+      requests.delete(businessId)
+      cache.set(businessId, isPublished)
+      setWebsiteEnabled(isPublished)
+      setLoading(false)
     }
-    const onFocus = () => {
-      void refresh()
-    }
+    const onFocus = () => { void refresh() }
 
     window.addEventListener(WEBSITE_STATE_EVENT, onEvent)
     window.addEventListener('focus', onFocus)
@@ -109,7 +84,7 @@ export function useWebsiteEnabled() {
       window.removeEventListener(WEBSITE_STATE_EVENT, onEvent)
       window.removeEventListener('focus', onFocus)
     }
-  }, [refresh])
+  }, [businessId, refresh])
 
   return { websiteEnabled, loading, refresh }
 }

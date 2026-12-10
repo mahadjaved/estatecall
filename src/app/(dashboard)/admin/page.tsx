@@ -36,7 +36,8 @@ import type { Listing } from '@/types'
 import Link from 'next/link'
 import { cn, formatPrice } from '@/lib/utils'
 import { useBusinessCurrency } from '@/hooks/use-business-currency'
-import { getAccessibleBusiness } from '@/lib/business/access'
+import { useBusinessAccess } from '@/hooks/use-business-access'
+import { loadLeadSources, loadOverviewMetrics, type LeadSource, type OverviewMetrics } from '@/lib/dashboard/overview-metrics'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -44,20 +45,6 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SelectMenu } from '@/components/ui/select-menu'
 import { TodaysBrief } from './todays-brief'
-
-interface Stats {
-  totalAgents: number
-  upcomingAppointments: number
-  newLeadsToday: number
-  availableListings: number
-}
-
-interface Deltas {
-  agents: number | null
-  appointments: number | null
-  newLeads: number | null
-  availableListings: number | null
-}
 
 interface Appointment {
   id: string
@@ -80,12 +67,6 @@ const RANGE_OPTIONS = [
   { value: 'week', label: 'Next 7 days' },
   { value: 'month', label: 'This month' },
 ]
-
-interface LeadSource {
-  name: string
-  count: number
-  percentage?: number
-}
 
 interface ChatLog {
   id: string
@@ -187,9 +168,9 @@ type ListingSummary = Pick<Listing, 'id' | 'title' | 'price' | 'photos' | 'statu
 
 export default function DashboardPage() {
   const { currency } = useBusinessCurrency()
-  const [businessId, setBusinessId] = useState<string | null | undefined>(undefined)
-  const [stats, setStats] = useState<Stats | null>(null)
-  const [deltas, setDeltas] = useState<Deltas | null>(null)
+  const { businessId } = useBusinessAccess()
+  const [stats, setStats] = useState<OverviewMetrics['stats'] | null>(null)
+  const [deltas, setDeltas] = useState<OverviewMetrics['deltas'] | null>(null)
   const [appointments, setAppointments] = useState<Appointment[] | null>(null)
   const [chartRange, setChartRange] = useState<ChartRange>('week')
   const [chart, setChart] = useState<{ range: ChartRange; days: WeekAppointment[] } | null>(null)
@@ -199,69 +180,16 @@ export default function DashboardPage() {
   const [chatLogs, setChatLogs] = useState<ChatLog[] | null>(null)
 
   useEffect(() => {
-    let active = true
-    async function resolveBusiness() {
-      const supabase: SupabaseClient | null = createClient()
-      if (!supabase) {
-        if (active) setBusinessId(null)
-        return
-      }
-      const { data: { user } } = await supabase.auth.getUser()
-      const business = user ? await getAccessibleBusiness(supabase, user, 'id') : null
-      if (active) setBusinessId(business?.id ?? null)
-    }
-    void resolveBusiness().catch(() => { if (active) setBusinessId(null) })
-    return () => { active = false }
-  }, [])
-
-  useEffect(() => {
     if (!businessId) return
 
     const supabase: SupabaseClient | null = createClient()
     if (!supabase) return
     const controller = new AbortController()
     const { signal } = controller
-    const now = new Date()
-    const todayStart = startOfDay(now)
-    const tomorrowStart = addDays(todayStart, 1)
-    const yesterdayStart = addDays(todayStart, -1)
-    const windowStart = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString()
-    const priorStart = new Date(now.getTime() - 60 * 24 * 60 * 60 * 1000).toISOString()
-
-    const count = (table: string) => supabase.from(table)
-      .select('id', { count: 'exact', head: true }).eq('business_id', businessId)
-    const countBetween = (table: string, from: string, to: string) => count(table)
-      .gte('created_at', from).lt('created_at', to).abortSignal(signal)
-    const newLeadsToday = Promise.resolve(countBetween('leads', todayStart.toISOString(), tomorrowStart.toISOString()))
-
-    void Promise.all([
-      count('agents').abortSignal(signal),
-      count('appointments').gte('scheduled_at', now.toISOString()).abortSignal(signal),
-      newLeadsToday,
-      count('listings').eq('status', 'available').abortSignal(signal),
-    ]).then(([agents, upcoming, leads, available]) => {
-      if (!signal.aborted) setStats({
-        totalAgents: agents.count ?? 0,
-        upcomingAppointments: upcoming.count ?? 0,
-        newLeadsToday: leads.count ?? 0,
-        availableListings: available.count ?? 0,
-      })
-    })
-
-    void Promise.all([
-      countBetween('agents', windowStart, now.toISOString()),
-      countBetween('agents', priorStart, windowStart),
-      countBetween('appointments', windowStart, now.toISOString()),
-      countBetween('appointments', priorStart, windowStart),
-      newLeadsToday,
-      countBetween('leads', yesterdayStart.toISOString(), todayStart.toISOString()),
-    ]).then(([agentsRecent, agentsPrior, apptRecent, apptPrior, today, yesterday]) => {
-      if (!signal.aborted) setDeltas({
-        agents: (agentsRecent.count ?? 0) - (agentsPrior.count ?? 0),
-        appointments: (apptRecent.count ?? 0) - (apptPrior.count ?? 0),
-        newLeads: (today.count ?? 0) - (yesterday.count ?? 0),
-        availableListings: null,
-      })
+    void loadOverviewMetrics(supabase, businessId, new Date(), signal).then(metrics => {
+      if (signal.aborted || !metrics) return
+      setStats(metrics.stats)
+      setDeltas(metrics.deltas)
     })
 
     void supabase.from('appointments').select('id, lead_name, scheduled_at, status, lead_phone')
@@ -270,19 +198,9 @@ export default function DashboardPage() {
         if (!signal.aborted) setAppointments(data ?? [])
       })
 
-    void supabase.from('leads').select('source').eq('business_id', businessId)
-      .abortSignal(signal).then(({ data }) => {
-        if (signal.aborted) return
-        const counts = new Map<string, number>()
-        for (const lead of data ?? []) {
-          const source = lead.source || 'Unknown'
-          counts.set(source, (counts.get(source) ?? 0) + 1)
-        }
-        const total = data?.length ?? 0
-        setSourceData(Array.from(counts, ([name, count]) => ({
-          name, count, percentage: total ? Math.round((count / total) * 100) : 0,
-        })).sort((a, b) => b.count - a.count).slice(0, 6))
-      })
+    void loadLeadSources(supabase, businessId, signal).then(sources => {
+      if (!signal.aborted) setSourceData(sources)
+    })
 
     void supabase.from('listings').select('id, title, price, photos, status')
       .eq('business_id', businessId).order('is_featured', { ascending: false })

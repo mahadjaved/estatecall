@@ -1,71 +1,72 @@
 'use client'
 
-import { useEffect, useState, useCallback } from 'react'
+import { createContext, createElement, useContext, useEffect, useState, type ReactNode } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { getAccessibleBusiness } from '@/lib/business/access'
+import { useBusinessAccess } from '@/hooks/use-business-access'
 
-/**
- * Broadcast that the unread count has changed.
- *
- * Marking notifications read happens in the bell, but the count is owned by
- * this hook and rendered in two places (bell + sidebar). Without a nudge both
- * badges keep their stale value until the next 15s poll, which reads as "mark
- * all didn't work". Mirrors the `estatecall:website-state` pattern.
- */
 export const UNREAD_NOTIFICATIONS_EVENT = 'estatecall:unread-notifications'
+const UnreadContext = createContext(0)
 
 export function announceUnreadNotificationsChanged() {
-  if (typeof window === 'undefined') return
-  window.dispatchEvent(new CustomEvent(UNREAD_NOTIFICATIONS_EVENT))
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(UNREAD_NOTIFICATIONS_EVENT))
 }
 
-/**
- * Returns the count of unread notifications for the current business.
- * Polls every 15s, refreshes on window focus, and re-reads immediately when
- * something announces a change, so badges stay current whether the indicator
- * lives in the sidebar or the top bar.
- */
-export function useUnreadNotifications() {
+export function UnreadNotificationsProvider({ children }: { children: ReactNode }) {
+  const { businessId } = useBusinessAccess()
+  return businessId
+    ? createElement(WorkspaceUnreadNotifications, { key: businessId, businessId }, children)
+    : createElement(UnreadContext.Provider, { value: 0 }, children)
+}
+
+function WorkspaceUnreadNotifications({ businessId, children }: { businessId: string; children?: ReactNode }) {
   const [unreadCount, setUnreadCount] = useState(0)
 
-  const fetchCount = useCallback(async () => {
-    try {
-      const supabase = createClient()
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
-      const business = await getAccessibleBusiness(supabase, user, 'id')
-      if (!business) return
-      const { count } = await supabase
-        .from('notifications')
-        .select('*', { count: 'exact', head: true })
-        .eq('business_id', business.id)
-        .eq('is_read', false)
-      setUnreadCount(count || 0)
-    } catch {
-      // ignore — badge simply stays at its last value
-    }
-  }, [])
-
   useEffect(() => {
-    fetchCount()
-    const interval = setInterval(fetchCount, 15000)
-    return () => clearInterval(interval)
-  }, [fetchCount])
+    let request: AbortController | null = null
+    const supabase = createClient()
+    if (!supabase) return
 
-  useEffect(() => {
-    const onFocus = () => {
-      void fetchCount()
+    async function refresh() {
+      if (document.hidden || request) return
+      const controller = new AbortController()
+      request = controller
+      try {
+        const { count, error } = await supabase.from('notifications')
+          .select('id', { count: 'exact', head: true })
+          .eq('business_id', businessId)
+          .eq('is_read', false)
+          .abortSignal(controller.signal)
+        if (!controller.signal.aborted && !error) setUnreadCount(count ?? 0)
+      } catch {
+        // Keep the existing badge if the next poll fails.
+      } finally {
+        if (request === controller) request = null
+      }
     }
-    const onChanged = () => {
-      void fetchCount()
+
+    function invalidate() {
+      request?.abort()
+      request = null
+      void refresh()
     }
-    window.addEventListener('focus', onFocus)
-    window.addEventListener(UNREAD_NOTIFICATIONS_EVENT, onChanged)
+
+    void refresh()
+    const interval = window.setInterval(refresh, 15_000)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener(UNREAD_NOTIFICATIONS_EVENT, invalidate)
     return () => {
-      window.removeEventListener('focus', onFocus)
-      window.removeEventListener(UNREAD_NOTIFICATIONS_EVENT, onChanged)
+      request?.abort()
+      window.clearInterval(interval)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener(UNREAD_NOTIFICATIONS_EVENT, invalidate)
     }
-  }, [fetchCount])
+  }, [businessId])
 
-  return unreadCount
+  return createElement(UnreadContext.Provider, { value: unreadCount }, children)
+}
+
+export function useUnreadNotifications() {
+  return useContext(UnreadContext)
 }

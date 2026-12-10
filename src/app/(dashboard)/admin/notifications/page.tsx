@@ -67,7 +67,7 @@ function hrefForNotification(n: Notification): string | null {
 }
 
 export default function NotificationsPage() {
-  const { canEdit } = useModuleAccess('notifications')
+  const { canEdit, businessId } = useModuleAccess('notifications')
   const router = useRouter()
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [loading, setLoading] = useState(true)
@@ -76,11 +76,7 @@ export default function NotificationsPage() {
 
   const fetchNotifications = useCallback(async () => {
     const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return
-
-    const business = await getAccessibleBusiness(supabase, user, 'id')
-    if (!business) {
+    if (!supabase || !businessId) {
       setLoading(false)
       return
     }
@@ -88,7 +84,7 @@ export default function NotificationsPage() {
     let query = supabase
       .from('notifications')
       .select('*')
-      .eq('business_id', business.id)
+      .eq('business_id', businessId)
       .order('created_at', { ascending: false })
       .limit(100)
 
@@ -99,7 +95,7 @@ export default function NotificationsPage() {
     const { data } = await query
     setNotifications((data ?? []) as Notification[])
     setLoading(false)
-  }, [filter])
+  }, [businessId, filter])
 
   useEffect(() => {
     fetchNotifications()

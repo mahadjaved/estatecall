@@ -223,6 +223,9 @@ export async function closeInactiveChats(businessId: string): Promise<number> {
   const supabase = createServiceClient()
   if (!supabase) return 0
 
+  const result = await supabase.rpc('whatsapp_close_inactive_chats', { workspace_id: businessId })
+  if (!result.error && typeof result.data === 'number') return result.data
+
   const { data: settings } = await supabase
     .from('chat_transfer_settings')
     .select('inactivity_minutes')

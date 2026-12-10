@@ -90,7 +90,7 @@ const STATUS_OPTIONS = [
 
 export default function LeadsPage() {
   const confirm = useConfirm()
-  const { canEdit } = useModuleAccess('clients')
+  const { canEdit, businessId } = useModuleAccess('clients')
   const [leads, setLeads] = useState<Lead[]>([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState('all')
@@ -120,12 +120,7 @@ export default function LeadsPage() {
 
   const fetchLeads = useCallback(async () => {
     const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return
-
-    const business = await getAccessibleBusiness(supabase, user, 'id')
-
-    if (!business) {
+    if (!supabase || !businessId) {
       setLoading(false)
       return
     }
@@ -133,7 +128,7 @@ export default function LeadsPage() {
     let query = supabase
       .from('leads')
       .select('*')
-      .eq('business_id', business.id)
+      .eq('business_id', businessId)
       .order('created_at', { ascending: false })
 
     if (filter !== 'all') {
@@ -143,7 +138,7 @@ export default function LeadsPage() {
     const { data } = await query
     setLeads(data ?? [])
     setLoading(false)
-  }, [filter])
+  }, [businessId, filter])
 
   useEffect(() => {
     fetchLeads()

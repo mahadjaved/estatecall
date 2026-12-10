@@ -37,7 +37,6 @@ import { useBusinessCurrency } from '@/hooks/use-business-currency'
 import { useWebsiteEnabled } from '@/hooks/use-website-enabled'
 import { TAB_PARAM } from '@/lib/search/registry'
 import { cn, formatPrice } from '@/lib/utils'
-import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -45,7 +44,7 @@ import { useConfirm } from '@/components/ui/confirm-dialog'
 
 export default function ListingsPage() {
   const confirm = useConfirm()
-  const { canEdit } = useModuleAccess('listings')
+  const { canEdit, businessId } = useModuleAccess('listings')
   const router = useRouter()
   const { currency } = useBusinessCurrency()
   const { websiteEnabled, loading: websiteStateLoading } = useWebsiteEnabled()
@@ -61,34 +60,21 @@ export default function ListingsPage() {
 
   const fetchListings = useCallback(async () => {
     const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return
-
-    const business = await getAccessibleBusiness(supabase, user, 'id')
-
-    if (!business) {
+    if (!supabase || !businessId) {
       setLoading(false)
       return
     }
 
-    const { data: agentsData } = await supabase
-      .from('agents')
-      .select('id, name')
-      .eq('business_id', business.id)
-      .eq('is_active', true)
-
+    const [{ data }, { data: agentsData }] = await Promise.all([
+      supabase.from('listings').select('*').eq('business_id', businessId)
+        .order('is_featured', { ascending: false })
+        .order('created_at', { ascending: sortOrder === 'asc' }),
+      supabase.from('agents').select('id, name').eq('business_id', businessId).eq('is_active', true),
+    ])
     setAgents(agentsData ?? [])
-
-    const { data } = await supabase
-      .from('listings')
-      .select('*')
-      .eq('business_id', business.id)
-      .order('is_featured', { ascending: false })
-      .order('created_at', { ascending: sortOrder === 'asc' })
-
     setListings(data ?? [])
     setLoading(false)
-  }, [sortOrder])
+  }, [businessId, sortOrder])
 
   useEffect(() => {
     fetchListings()

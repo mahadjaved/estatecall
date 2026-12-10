@@ -2,18 +2,17 @@ import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
 export async function updateSession(request: NextRequest) {
-  if (
-    !process.env.NEXT_PUBLIC_SUPABASE_URL ||
-    process.env.NEXT_PUBLIC_SUPABASE_URL === 'supabase_url'
-  ) {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  if (!url || url === 'supabase_url' || !key || key === 'supabase_anon_key') {
     return NextResponse.next()
   }
 
   let supabaseResponse = NextResponse.next({ request })
 
   const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    url,
+    key,
     {
       cookies: {
         getAll() {
@@ -37,26 +36,43 @@ export async function updateSession(request: NextRequest) {
               options as Parameters<typeof supabaseResponse.cookies.set>[2]
             )
           )
+          if (cookiesToSet.length) supabaseResponse.headers.set('Cache-Control', 'private, no-store')
         },
       },
     }
   )
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  function withUpdatedCookies(response: NextResponse) {
+    const updated = supabaseResponse.cookies.getAll()
+    for (const cookie of updated) response.cookies.set(cookie)
+    if (updated.length) response.headers.set('Cache-Control', 'private, no-store')
+    return response
+  }
 
   const pathname = request.nextUrl.pathname
-  const isUnverified = user && !user.email_confirmed_at
-  const isAdminRoute = pathname.startsWith('/admin')
+  const redirectTo = (path: string) => {
+    const destination = request.nextUrl.clone()
+    destination.pathname = path
+    return withUpdatedCookies(NextResponse.redirect(destination))
+  }
+
+  if (pathname === '/login') {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (user?.email_confirmed_at) return redirectTo('/admin')
+    return supabaseResponse
+  }
+
+  // Verify the token and refresh expired cookies. The dashboard layout checks
+  // the current Auth user once before loading its workspace.
+  const { data, error } = await supabase.auth.getClaims()
+  if ((pathname === '/admin' || pathname.startsWith('/admin/')) && (error || !data?.claims.sub)) {
+    return redirectTo('/login')
+  }
 
   // ── Disabled-website: block /listings public routes ─────────────────
   // When the custom website is off, the public listings pages are disabled.
   // Chat, portal, widget, and all other routes remain functional.
-  if (
-    !isAdminRoute &&
-    (pathname === '/listings' || pathname.startsWith('/listings/'))
-  ) {
+  if (pathname === '/listings' || pathname.startsWith('/listings/')) {
     try {
       const { data: site } = await supabase
         .from('websites')
@@ -67,41 +83,11 @@ export async function updateSession(request: NextRequest) {
       if (site && (site as { is_published?: boolean }).is_published === false) {
         const url = request.nextUrl.clone()
         url.pathname = '/__not_found__'
-        return NextResponse.rewrite(url)
+        return withUpdatedCookies(NextResponse.rewrite(url, { request }))
       }
     } catch {
       // Fail open — allow the request through on error
     }
-  }
-
-  if (isUnverified && isAdminRoute) {
-    const url = request.nextUrl.clone()
-    url.pathname = '/login'
-    url.searchParams.set('unverified', 'true')
-    return NextResponse.redirect(url)
-  }
-
-  if (
-    !user &&
-    !pathname.startsWith('/login') &&
-    !pathname.startsWith('/auth') &&
-    !pathname.startsWith('/join') &&
-    !pathname.startsWith('/sites') &&
-    !pathname.startsWith('/widget-demo') &&
-    pathname.startsWith('/admin')
-  ) {
-    const url = request.nextUrl.clone()
-    url.pathname = '/login'
-    return NextResponse.redirect(url)
-  }
-
-  if (
-    user &&
-    pathname.startsWith('/login')
-  ) {
-    const url = request.nextUrl.clone()
-    url.pathname = '/admin'
-    return NextResponse.redirect(url)
   }
 
   return supabaseResponse

@@ -62,7 +62,7 @@ const STATUS_OPTIONS = [
 
 export default function AppointmentsPage() {
   const confirm = useConfirm()
-  const { canEdit } = useModuleAccess('viewings')
+  const { canEdit, businessId } = useModuleAccess('viewings')
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [rescheduleRequests, setRescheduleRequests] = useState<RescheduleRequest[]>([])
   const [loading, setLoading] = useState(true)
@@ -82,12 +82,7 @@ export default function AppointmentsPage() {
 
   const fetchData = useCallback(async () => {
     const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return
-
-    const business = await getAccessibleBusiness(supabase, user, 'id')
-
-    if (!business) {
+    if (!supabase || !businessId) {
       setLoading(false)
       return
     }
@@ -95,26 +90,24 @@ export default function AppointmentsPage() {
     let query = supabase
       .from('appointments')
       .select('*')
-      .eq('business_id', business.id)
+      .eq('business_id', businessId)
       .order('scheduled_at', { ascending: false })
 
     if (filter !== 'all') {
       query = query.eq('status', filter)
     }
 
-    const { data } = await query
-    setAppointments(data ?? [])
-
-    const { data: requests } = await supabase
+    const [{ data }, { data: requests }] = await Promise.all([query, supabase
       .from('reschedule_requests')
       .select('*')
-      .eq('business_id', business.id)
+      .eq('business_id', businessId)
       .eq('status', 'pending')
-      .order('created_at', { ascending: false })
+      .order('created_at', { ascending: false })])
 
+    setAppointments(data ?? [])
     setRescheduleRequests((requests ?? []) as RescheduleRequest[])
     setLoading(false)
-  }, [filter])
+  }, [businessId, filter])
 
   useEffect(() => {
     fetchData()
