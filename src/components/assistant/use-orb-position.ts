@@ -6,7 +6,7 @@ import {
   getCornerRegions,
   subscribeCornerRegions,
 } from '@/hooks/use-assistant-corner'
-import { ANCHOR_BOTTOM_REM, resolveOrbGeometry, type AssistantAnchor, type Box } from './placement'
+import { anchorBottomRem, resolveOrbGeometry, type AssistantAnchor, type Box } from './placement'
 
 /** The element that scrolls: the area itself, or the viewport inside a Radix ScrollArea. */
 function findScroller(area: HTMLElement): HTMLElement | null {
@@ -71,12 +71,21 @@ export function useOrbPosition(
         }
       }
 
+      // The floating dock is a page-level obstacle rather than a page
+      // control: nothing points it out through `use-assistant-corner`, so it
+      // would be invisible to the geometry. Feed its box in as one more row
+      // whenever it is on screen — the dock sits centered at the bottom, so
+      // on narrow viewports it reaches under the orb while on wide ones it
+      // clears it entirely and the filter drops it.
+      const dock = document.querySelector<HTMLElement>('.dock')
+      if (dock) rows.push(dock.getBoundingClientRect())
+
       const root = document.documentElement
       const rem = parseFloat(getComputedStyle(root).fontSize) || 16
       const orbBox = orb.getBoundingClientRect()
       const geometry = resolveOrbGeometry({
         viewportHeight: root.clientHeight,
-        anchorBottom: ANCHOR_BOTTOM_REM[anchor] * rem,
+        anchorBottom: anchorBottomRem(anchor) * rem,
         orbLeft: orbBox.left,
         orbRight: orbBox.right,
         rows,

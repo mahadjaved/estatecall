@@ -35,6 +35,21 @@ export function getAssistantAnchor(options: { dock: boolean; navButton: boolean 
 }
 
 /**
+ * The distance from the bottom edge the orb rests at before any measured row
+ * is taken into account, in rem.
+ *
+ * In dock mode the dock is centred, so on a wide screen it stops short of the
+ * orb's corner. It is therefore measured as a row like any other (see
+ * `use-orb-position`): the orb tucks into the corner beside it, and lifts only
+ * when the dock actually reaches underneath. The corner is the base for that
+ * reason. `ANCHOR_BOTTOM_REM['above-dock']` keeps its value as the worst case
+ * the page padding reserves (`main-container.tsx`), where the orb may end up.
+ */
+export function anchorBottomRem(anchor: AssistantAnchor): number {
+  return anchor === 'above-dock' ? ANCHOR_BOTTOM_REM.corner : ANCHOR_BOTTOM_REM[anchor]
+}
+
+/**
  * Pages sized to the viewport. They do not scroll as a whole, so bottom
  * padding would only give them a scrollbar with nothing to scroll to.
  */

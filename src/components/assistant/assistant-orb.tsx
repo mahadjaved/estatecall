@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic'
 import { forwardRef, useCallback, useState, type ButtonHTMLAttributes } from 'react'
+import { motion } from 'framer-motion'
 import { useTheme } from 'next-themes'
 import { cn } from '@/lib/utils'
 
@@ -26,7 +27,24 @@ const ORB_MOTION: Record<AssistantOrbState, { energy: number; speed: number; lis
 const FALLBACK_BACKGROUND =
   'radial-gradient(circle at 32% 28%, #ffe0b3 0%, #ffa24c 20%, #d95b56 42%, #3569fa 72%, #193d9b 100%)'
 
-interface AssistantOrbProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
+// `motion.button` redefines the drag and animation events as framer-motion
+// handlers, so the native ones are dropped from the public props (nothing
+// uses them).
+interface AssistantOrbProps
+  extends Omit<
+    ButtonHTMLAttributes<HTMLButtonElement>,
+    | 'children'
+    | 'onDrag'
+    | 'onDragEnd'
+    | 'onDragEnter'
+    | 'onDragLeave'
+    | 'onDragOver'
+    | 'onDragStart'
+    | 'onDrop'
+    | 'onAnimationStart'
+    | 'onAnimationEnd'
+    | 'onTransitionEnd'
+  > {
   state: AssistantOrbState
 }
 
@@ -42,13 +60,24 @@ export const AssistantOrb = forwardRef<HTMLButtonElement, AssistantOrbProps>(fun
   const { resolvedTheme } = useTheme()
   const [unavailable, setUnavailable] = useState(false)
   const showFallback = useCallback(() => setUnavailable(true), [])
-  const motion = ORB_MOTION[state]
+  const orbMotion = ORB_MOTION[state]
+  // While a reply is on its way the globe swells in a steady pulse, so
+  // "working" is visible from across the screen without reading the thread.
+  // The widget's `MotionConfig reducedMotion="user"` stops it for people who
+  // ask their system for reduced motion; the fades stay.
+  const responding = state === 'thinking'
 
   return (
-    <button
+    <motion.button
       ref={ref}
       type="button"
       data-orb-state={state}
+      animate={responding ? { scale: [1, 1.1, 1] } : { scale: 1 }}
+      transition={
+        responding
+          ? { duration: 1.15, repeat: Infinity, ease: 'easeInOut' }
+          : { duration: 0.2, ease: 'easeOut' }
+      }
       className={cn(
         'pointer-events-auto relative size-14 shrink-0 rounded-full shadow-[var(--glass-shadow)] outline-none',
         'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
@@ -68,14 +97,14 @@ export const AssistantOrb = forwardRef<HTMLButtonElement, AssistantOrbProps>(fun
         // little larger than the button and the sphere lands on its edge.
         <span aria-hidden className="absolute -inset-1.5">
           <StrandsCanvas
-            energy={motion.energy}
-            speed={motion.speed}
-            listening={motion.listening}
+            energy={orbMotion.energy}
+            speed={orbMotion.speed}
+            listening={orbMotion.listening}
             lightMode={resolvedTheme !== 'dark'}
             onUnavailable={showFallback}
           />
         </span>
       )}
-    </button>
+    </motion.button>
   )
 })
