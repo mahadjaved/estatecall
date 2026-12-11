@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
-import { CornerDownLeft, ArrowUp, ArrowDown } from 'lucide-react'
+import { AnimatePresence, motion } from 'motion/react'
+import { CornerDownLeft, ArrowUp, ArrowDown, Search } from 'lucide-react'
 import { GooeyInput } from '@/components/ui/gooey-input'
 import { searchCommands, type CommandItem } from '@/lib/search/registry'
 import { cn } from '@/lib/utils'
@@ -16,6 +17,12 @@ import { permissionForHref } from '@/lib/permissions'
  *
  * Opens with ⌘K / Ctrl+K (or by clicking the header field) and can both
  * navigate and trigger in-page actions — see `src/lib/search/registry.ts`.
+ *
+ * The panel follows Watermelon's command-search pattern: a floating card that
+ * opens under the trigger, results grouped under small uppercase headings,
+ * one row per command with an icon chip and a keyboard hint, and a footer
+ * that spells out the navigation keys. The trigger stays the CRM's glass
+ * search field — it is the brand's own element and it owns the caret.
  */
 export function GlobalSearch() {
   const router = useRouter()
@@ -148,9 +155,36 @@ export function GlobalSearch() {
         listId={listId}
         activeId={open && results[highlighted] ? `${listId}-option-${highlighted}` : undefined}
       />
-      {open && (
-        <div className="popover-surface absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden animate-in fade-in duration-150">
-            <div ref={listRef} id={listId} role="listbox" aria-label="Search suggestions" className="max-h-[min(60vh,420px)] overflow-y-auto p-2">
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            key="command-palette"
+            initial={{ opacity: 0, y: -6, scale: 0.985 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.985 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 34, mass: 0.8 }}
+            className="popover-surface absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden rounded-2xl"
+          >
+            <div className="flex items-center gap-2 border-b px-4 py-2.5">
+              <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                {results.length > 0
+                  ? `${results.length} ${results.length === 1 ? 'result' : 'results'}`
+                  : 'No results'}
+              </p>
+              <kbd className="shrink-0 rounded border bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                Esc
+              </kbd>
+            </div>
+
+            <div
+              ref={listRef}
+              id={listId}
+              role="listbox"
+              aria-label="Search suggestions"
+              className="max-h-[min(60vh,420px)] overflow-y-auto p-1.5"
+            >
               {results.length === 0 ? (
                 <div role="status" className="px-4 py-10 text-center">
                   <p className="text-sm font-medium">No results for “{query}”</p>
@@ -160,8 +194,8 @@ export function GlobalSearch() {
                 </div>
               ) : (
                 grouped.map(([group, entries]) => (
-                  <div key={group} className="mb-2 last:mb-0">
-                    <p className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <div key={group} className="space-y-0.5">
+                    <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                       {group}
                     </p>
                     {entries.map(({ item, index }) => {
@@ -179,27 +213,38 @@ export function GlobalSearch() {
                           onMouseEnter={() => setHighlighted(index)}
                           onClick={() => run(item)}
                           className={cn(
-                            'w-full flex items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors',
-                            active ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60'
+                            'group flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left transition-colors',
+                            active
+                              ? 'bg-accent text-accent-foreground'
+                              : 'text-foreground hover:bg-accent/60'
                           )}
                         >
                           <span
                             className={cn(
-                              'w-8 h-8 rounded-md flex items-center justify-center shrink-0 border',
+                              'flex size-7 shrink-0 items-center justify-center rounded-md border',
                               item.kind === 'action'
-                                ? 'bg-primary/10 text-primary border-primary/20'
-                                : 'bg-muted text-muted-foreground'
+                                ? 'border-primary/20 bg-primary/10 text-primary'
+                                : 'border-transparent bg-muted text-muted-foreground'
                             )}
                           >
-                            <Icon className="w-4 h-4" />
+                            <Icon className="size-3.5" />
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block text-sm font-medium truncate">{item.label}</span>
+                            <span className="block truncate text-[14px] font-medium leading-none">
+                              {item.label}
+                            </span>
                             {item.description && (
-                              <span className="block text-xs text-muted-foreground truncate">{item.description}</span>
+                              <span className="mt-1 block truncate text-xs text-muted-foreground">
+                                {item.description}
+                              </span>
                             )}
                           </span>
-                          {active && <CornerDownLeft className="w-3.5 h-3.5 text-muted-foreground shrink-0" />}
+                          {active && (
+                            <CornerDownLeft
+                              className="size-3.5 shrink-0 text-muted-foreground"
+                              aria-hidden="true"
+                            />
+                          )}
                         </button>
                       )
                     })}
@@ -220,8 +265,9 @@ export function GlobalSearch() {
               </span>
               <span className="ml-auto">Esc to close</span>
             </div>
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

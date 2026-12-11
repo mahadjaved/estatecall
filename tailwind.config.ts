@@ -162,7 +162,12 @@ const config: Config = {
       spacing: { "62": "15.5rem", "72": "18rem" },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [
+    require("tailwindcss-animate"),
+    // Watermelon UI's Card uses container queries (`@container/card-header`).
+    // Tailwind v3 keeps them behind a plugin; v4 has them built in.
+    require("@tailwindcss/container-queries"),
+  ],
 };
 
 export default config;

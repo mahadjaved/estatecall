@@ -1,120 +1,403 @@
-import * as React from "react"
-import * as DialogPrimitive from "@radix-ui/react-dialog"
-import { X } from "lucide-react"
+'use client';
 
-import { cn } from "@/lib/utils"
+import * as React from 'react';
+import { Dialog as DialogPrime } from 'radix-ui';
+import { AnimatePresence, motion, type HTMLMotionProps } from 'motion/react';
+import { XIcon } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
-const Dialog = DialogPrimitive.Root
+type DialogProps = DialogPrimitiveProps;
 
-const DialogTrigger = DialogPrimitive.Trigger
+function Dialog(props: DialogProps) {
+  return <DialogPrimitive {...props} />;
+}
 
-const DialogPortal = DialogPrimitive.Portal
+type DialogTriggerProps = DialogTriggerPrimitiveProps;
 
-const DialogClose = DialogPrimitive.Close
+function DialogTrigger(props: DialogTriggerProps) {
+  return <DialogTriggerPrimitive {...props} />;
+}
 
-const DialogOverlay = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Overlay>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Overlay
-    ref={ref}
-    className={cn(
-      "fixed inset-0 z-50 bg-black/80 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
-      className
-    )}
-    {...props}
-  />
-))
-DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
+type DialogCloseProps = DialogClosePrimitiveProps;
 
-const DialogContent = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
-  <DialogPortal>
-    <DialogOverlay />
-    <DialogPrimitive.Content
-      ref={ref}
+function DialogClose(props: DialogCloseProps) {
+  return <DialogClosePrimitive {...props} />;
+}
+
+type DialogOverlayProps = DialogOverlayPrimitiveProps;
+
+const DialogOverlay = React.forwardRef<HTMLDivElement, DialogOverlayProps>(
+  ({ className, ...props }, ref) => {
+    return (
+      <DialogOverlayPrimitive
+        ref={ref}
+        className={cn('fixed inset-0 z-50 bg-black/50', className)}
+        {...props}
+      />
+    );
+  },
+);
+DialogOverlay.displayName = 'DialogOverlay';
+
+type DialogContentProps = DialogContentPrimitiveProps & {
+  showCloseButton?: boolean;
+};
+
+const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
+  ({
+    className,
+    children,
+    showCloseButton = true,
+    ...props
+  }, ref) => {
+  return (
+    <DialogPortalPrimitive>
+      <DialogOverlay />
+      <DialogContentPrimitive
+        ref={ref}
+        className={cn(
+          'bg-background fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg sm:max-w-lg',
+          className,
+        )}
+        {...props}
+      >
+        {children}
+        {showCloseButton && (
+          <DialogClosePrimitive className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-sm opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-none disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4">
+            <XIcon />
+            <span className="sr-only">Close</span>
+          </DialogClosePrimitive>
+        )}
+      </DialogContentPrimitive>
+    </DialogPortalPrimitive>
+  );
+});
+DialogContent.displayName = 'DialogContent';
+
+type DialogHeaderProps = DialogHeaderPrimitiveProps;
+
+function DialogHeader({ className, ...props }: DialogHeaderProps) {
+  return (
+    <DialogHeaderPrimitive
+      className={cn('flex flex-col gap-2 text-center sm:text-left', className)}
+      {...props}
+    />
+  );
+}
+
+type DialogFooterProps = DialogFooterPrimitiveProps;
+
+function DialogFooter({ className, ...props }: DialogFooterProps) {
+  return (
+    <DialogFooterPrimitive
       className={cn(
-        "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-lg",
-        className
+        'flex flex-col-reverse gap-2 sm:flex-row sm:justify-end',
+        className,
       )}
       {...props}
-    >
-      {children}
-      <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
-        <X className="h-4 w-4" />
-        <span className="sr-only">Close</span>
-      </DialogPrimitive.Close>
-    </DialogPrimitive.Content>
-  </DialogPortal>
-))
-DialogContent.displayName = DialogPrimitive.Content.displayName
+    />
+  );
+}
 
-const DialogHeader = ({
-  className,
-  ...props
-}: React.HTMLAttributes<HTMLDivElement>) => (
-  <div
-    className={cn(
-      "flex flex-col space-y-1.5 text-center sm:text-left",
-      className
-    )}
-    {...props}
-  />
-)
-DialogHeader.displayName = "DialogHeader"
+type DialogTitleProps = DialogTitlePrimitiveProps;
 
-const DialogFooter = ({
-  className,
-  ...props
-}: React.HTMLAttributes<HTMLDivElement>) => (
-  <div
-    className={cn(
-      "flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2",
-      className
-    )}
-    {...props}
-  />
-)
-DialogFooter.displayName = "DialogFooter"
+function DialogTitle({ className, ...props }: DialogTitleProps) {
+  return (
+    <DialogTitlePrimitive
+      className={cn('text-lg leading-none font-semibold', className)}
+      {...props}
+    />
+  );
+}
 
-const DialogTitle = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Title>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Title
-    ref={ref}
-    className={cn(
-      "text-lg font-semibold leading-none tracking-tight",
-      className
-    )}
-    {...props}
-  />
-))
-DialogTitle.displayName = DialogPrimitive.Title.displayName
+type DialogDescriptionProps = DialogDescriptionPrimitiveProps;
 
-const DialogDescription = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Description>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Description
-    ref={ref}
-    className={cn("text-sm text-muted-foreground", className)}
-    {...props}
-  />
-))
-DialogDescription.displayName = DialogPrimitive.Description.displayName
+function DialogDescription({ className, ...props }: DialogDescriptionProps) {
+  return (
+    <DialogDescriptionPrimitive
+      className={cn('text-muted-foreground text-sm', className)}
+      {...props}
+    />
+  );
+}
 
 export {
   Dialog,
-  DialogPortal,
-  DialogOverlay,
-  DialogClose,
   DialogTrigger,
+  DialogClose,
   DialogContent,
   DialogHeader,
   DialogFooter,
   DialogTitle,
   DialogDescription,
+  type DialogProps,
+  type DialogTriggerProps,
+  type DialogCloseProps,
+  type DialogContentProps,
+  type DialogHeaderProps,
+  type DialogFooterProps,
+  type DialogTitleProps,
+  type DialogDescriptionProps,
+};
+
+
+
+type DialogContextType = {
+  isOpen: boolean;
+  setIsOpen: DialogProps['onOpenChange'];
+};
+
+const [DialogProvider, useDialog] =
+  getStrictContext<DialogContextType>('DialogContext');
+
+type DialogPrimitiveProps = React.ComponentProps<typeof DialogPrime.Root>;
+
+function DialogPrimitive(props: DialogPrimitiveProps) {
+  const [isOpen, setIsOpen] = useControlledState({
+    value: props?.open,
+    defaultValue: props?.defaultOpen,
+    onChange: props?.onOpenChange,
+  });
+
+  return (
+    <DialogProvider value={{ isOpen, setIsOpen }}>
+      <DialogPrime.Root
+        data-slot="dialog"
+        {...props}
+        onOpenChange={setIsOpen}
+      />
+    </DialogProvider>
+  );
 }
+
+type DialogTriggerPrimitiveProps = React.ComponentProps<typeof DialogPrime.Trigger>;
+
+function DialogTriggerPrimitive(props: DialogTriggerPrimitiveProps) {
+  return <DialogPrime.Trigger data-slot="dialog-trigger" {...props} />;
+}
+
+type DialogPortalProps = Omit<
+  React.ComponentProps<typeof DialogPrime.Portal>,
+  'forceMount'
+>;
+
+function DialogPortalPrimitive(props: DialogPortalProps) {
+  const { isOpen } = useDialog();
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <DialogPrime.Portal
+          data-slot="dialog-portal"
+          forceMount
+          {...props}
+        />
+      )}
+    </AnimatePresence>
+  );
+}
+
+type DialogOverlayPrimitiveProps = Omit<
+  React.ComponentProps<typeof DialogPrime.Overlay>,
+  'forceMount' | 'asChild'
+> &
+  HTMLMotionProps<'div'>;
+
+const DialogOverlayPrimitive = React.forwardRef<
+  HTMLDivElement,
+  DialogOverlayProps
+>(
+  (
+    {
+      transition = { duration: 0.2, ease: 'easeInOut' },
+      ...props
+    },
+    ref,
+  ) => {
+  return (
+    <DialogPrime.Overlay data-slot="dialog-overlay" asChild forceMount>
+      <motion.div
+        ref={ref}
+        key="dialog-overlay"
+        initial={{ opacity: 0, filter: 'blur(4px)' }}
+        animate={{ opacity: 1, filter: 'blur(0px)' }}
+        exit={{ opacity: 0, filter: 'blur(4px)' }}
+        transition={transition}
+        {...props}
+      />
+    </DialogPrime.Overlay>
+  );
+});
+DialogOverlayPrimitive.displayName = 'DialogOverlayPrimitive';
+
+type DialogFlipDirection = 'top' | 'bottom' | 'left' | 'right';
+
+type DialogContentPrimitiveProps = Omit<
+  React.ComponentProps<typeof DialogPrime.Content>,
+  'forceMount' | 'asChild'
+> &
+  HTMLMotionProps<'div'> & {
+    from?: DialogFlipDirection;
+  };
+
+const DialogContentPrimitive = React.forwardRef<
+  HTMLDivElement,
+  DialogContentPrimitiveProps
+>(
+  (
+    {
+      from = 'top',
+      onOpenAutoFocus,
+      onCloseAutoFocus,
+      onEscapeKeyDown,
+      onPointerDownOutside,
+      onInteractOutside,
+      transition = { type: 'spring', stiffness: 150, damping: 25 },
+      ...props
+    },
+    ref,
+  ) => {
+  const initialRotation =
+    from === 'bottom' || from === 'left' ? '20deg' : '-20deg';
+  const isVertical = from === 'top' || from === 'bottom';
+  const rotateAxis = isVertical ? 'rotateX' : 'rotateY';
+
+  return (
+    <DialogPrime.Content
+      asChild
+      forceMount
+      onOpenAutoFocus={onOpenAutoFocus}
+      onCloseAutoFocus={onCloseAutoFocus}
+      onEscapeKeyDown={onEscapeKeyDown}
+      onPointerDownOutside={onPointerDownOutside}
+      onInteractOutside={onInteractOutside}
+    >
+      <motion.div
+        ref={ref}
+        key="dialog-content"
+        data-slot="dialog-content"
+        initial={{
+          opacity: 0,
+          filter: 'blur(4px)',
+          transform: `perspective(500px) ${rotateAxis}(${initialRotation}) scale(0.8)`,
+        }}
+        animate={{
+          opacity: 1,
+          filter: 'blur(0px)',
+          transform: `perspective(500px) ${rotateAxis}(0deg) scale(1)`,
+        }}
+        exit={{
+          opacity: 0,
+          filter: 'blur(4px)',
+          transform: `perspective(500px) ${rotateAxis}(${initialRotation}) scale(0.8)`,
+        }}
+        transition={transition}
+        {...props}
+      />
+    </DialogPrime.Content>
+  );
+});
+DialogContentPrimitive.displayName = 'DialogContentPrimitive';
+
+type DialogClosePrimitiveProps = React.ComponentProps<typeof DialogPrime.Close>;
+
+function DialogClosePrimitive(props: DialogClosePrimitiveProps) {
+  return <DialogPrime.Close data-slot="dialog-close" {...props} />;
+}
+
+type DialogHeaderPrimitiveProps = React.ComponentProps<'div'>;
+
+function DialogHeaderPrimitive(props: DialogHeaderPrimitiveProps) {
+  return <div data-slot="dialog-header" {...props} />;
+}
+
+type DialogFooterPrimitiveProps = React.ComponentProps<'div'>;
+
+function DialogFooterPrimitive(props: DialogFooterPrimitiveProps) {
+  return <div data-slot="dialog-footer" {...props} />;
+}
+
+type DialogTitlePrimitiveProps = React.ComponentProps<typeof DialogPrime.Title>;
+
+function DialogTitlePrimitive(props: DialogTitlePrimitiveProps) {
+  return <DialogPrime.Title data-slot="dialog-title" {...props} />;
+}
+
+type DialogDescriptionPrimitiveProps = React.ComponentProps<
+  typeof DialogPrime.Description
+>;
+
+function DialogDescriptionPrimitive(props: DialogDescriptionPrimitiveProps) {
+  return (
+    <DialogPrime.Description data-slot="dialog-description" {...props} />
+  );
+}
+
+
+
+interface CommonControlledStateProps<T> {
+  value?: T;
+  defaultValue?: T;
+}
+
+export function useControlledState<T, Rest extends any[] = []>(
+  props: CommonControlledStateProps<T> & {
+    onChange?: (value: T, ...args: Rest) => void;
+  },
+): readonly [T, (next: T, ...args: Rest) => void] {
+  const { value, defaultValue, onChange } = props;
+
+  const [state, setInternalState] = React.useState<T>(
+    value !== undefined ? value : (defaultValue as T),
+  );
+
+  React.useEffect(() => {
+    if (value !== undefined) setInternalState(value);
+  }, [value]);
+
+  const setState = React.useCallback(
+    (next: T, ...args: Rest) => {
+      setInternalState(next);
+      onChange?.(next, ...args);
+    },
+    [onChange],
+  );
+
+  return [state, setState] as const;
+}
+
+
+function getStrictContext<T>(
+  name?: string,
+): readonly [
+  ({
+    value,
+    children,
+  }: {
+    value: T;
+    children?: React.ReactNode;
+  }) => React.JSX.Element,
+  () => T,
+] {
+  const Context = React.createContext<T | undefined>(undefined);
+
+  const Provider = ({
+    value,
+    children,
+  }: {
+    value: T;
+    children?: React.ReactNode;
+  }) => <Context.Provider value={value}>{children}</Context.Provider>;
+
+  const useSafeContext = () => {
+    const ctx = React.useContext(Context);
+    if (ctx === undefined) {
+      throw new Error(`useContext must be used within ${name ?? 'a Provider'}`);
+    }
+    return ctx;
+  };
+
+  return [Provider, useSafeContext] as const;
+}
+
+export { getStrictContext };
