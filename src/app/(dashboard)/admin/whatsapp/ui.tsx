@@ -10,8 +10,8 @@
  * are WhatsApp's actual brand values rather than `--primary` etc.
  */
 
-import { useState } from 'react'
-import { Bot, Check, CheckCheck, Clock, AlertCircle, FileText, Download, MapPin, Mic, Play } from 'lucide-react'
+import { MessageActions } from './message-actions'
+import { Bot, Check, CheckCheck, Clock, AlertCircle, FileText, Download, MapPin, Mic, Play, Maximize2 } from 'lucide-react'
 import { format, isToday, isYesterday } from 'date-fns'
 import type { Message, MessageStatus } from './types'
 import { cn } from '@/lib/utils'
@@ -165,25 +165,30 @@ export function Avatar({ name, phone, size = 49 }: { name?: string | null; phone
 }
 
 /** Inline renderer for the attachment types WhatsApp supports. */
-function MediaBody({ message }: { message: Message }) {
+function MediaBody({ message, onPreview }: { message: Message; onPreview?: () => void }) {
   const { message_type: type, media_url: url } = message
   if (!url) return null
 
   if (type === 'image' || type === 'sticker') {
-    return (
-      <a href={url} target="_blank" rel="noopener noreferrer" className="block">
-        <img
+    const thumbnail = <img
           src={url}
           alt={message.content || 'Image attachment'}
           className={cn('rounded-lg max-w-full object-cover', type === 'sticker' ? 'w-32' : 'max-h-80')}
           loading="lazy"
         />
-      </a>
-    )
+    return onPreview ? (
+      <button type="button" className="block" onClick={onPreview} aria-label="View image">{thumbnail}</button>
+    ) : <a href={url} target="_blank" rel="noopener noreferrer">{thumbnail}</a>
   }
 
   if (type === 'video') {
-    return <video src={url} controls className="rounded-lg max-w-full max-h-80" preload="metadata" />
+    return (
+      <div className="relative">
+        <video src={url} controls className="rounded-lg max-w-full max-h-80" preload="none" />
+        {onPreview && <button type="button" onClick={onPreview} aria-label="View video"
+          className="absolute right-1 top-1 rounded-full bg-black/60 p-2 text-white"><Maximize2 className="size-4" /></button>}
+      </div>
+    )
   }
 
   if (type === 'audio' || type === 'voice') {
@@ -246,12 +251,15 @@ export function Bubble({ message, dark, quoted, onReply, onReact, onPreview }: {
   const theme = dark ? WA.dark : WA.light
   const hasMedia = Boolean(message.media_url) && message.message_type !== 'text'
   // Documents carry their filename in `content`; showing it twice is noise.
+  const reactionCounts = new Map<string, number>()
+  for (const { emoji } of message.reactions ?? []) reactionCounts.set(emoji, (reactionCounts.get(emoji) ?? 0) + 1)
+  const own = message.reactions?.find(reaction => reaction.actor === 'business')?.emoji
   const showCaption = Boolean(message.content) && message.message_type !== 'document'
 
   return (
     <div className={cn('flex px-2', out ? 'justify-end' : 'justify-start')}>
       <div
-        className="relative max-w-[85%] md:max-w-[65%] rounded-lg px-2 py-1.5 text-[14.2px] leading-[19px] shadow-sm"
+        className="group/bubble relative min-w-0 max-w-[78%] md:max-w-[70%] rounded-lg px-2 py-1.5 text-[14.2px] leading-[19px] shadow-sm"
         style={{
           background: out ? theme.bubbleOut : theme.bubbleIn,
           color: theme.text,
@@ -259,6 +267,7 @@ export function Bubble({ message, dark, quoted, onReply, onReact, onPreview }: {
           borderTopLeftRadius: out ? undefined : 0,
         }}
       >
+        <MessageActions outgoing={out} text={message.content} reaction={own} onReply={onReply} onReact={onReact} />
         {message.sender === 'bot' && (
           <div className="flex items-center gap-1 mb-0.5" style={{ color: WA.green }}>
             <Bot className="w-3 h-3" />
@@ -273,27 +282,23 @@ export function Bubble({ message, dark, quoted, onReply, onReact, onPreview }: {
         )}
         {hasMedia && (
           <div className={cn(showCaption && 'mb-1.5')}>
-            <MediaBody message={message} />
-            {onPreview && ['image', 'video', 'sticker'].includes(message.message_type) && (
-              <button type="button" onClick={onPreview} className="my-1 text-xs underline">Open in gallery</button>
-            )}
+            <MediaBody message={message} onPreview={onPreview} />
           </div>
         )}
 
         {showCaption && (
-          <p className="whitespace-pre-wrap break-words pr-[58px]">{message.content}</p>
+          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{message.content?.split(/(https?:\/\/[^\s<>"']+)/g).map((part, index) =>
+            index % 2 ? <a key={index} href={part} target="_blank" rel="noreferrer" className="underline">{part}</a> : part
+          )}</p>
         )}
 
         {message.interactive_data?.options.map((option) => (
           <div className="mt-1 rounded border px-2 py-1 text-sm" key={option.id}>{option.title}</div>
         ))}
-        {(onReply || onReact || message.reactions?.length) ? (
-          <BubbleActions message={message} onReply={onReply} onReact={onReact} />
-        ) : null}
 
         {/* Timestamp + ticks sit inline at the bottom-right, WhatsApp style. */}
         <span
-          className="float-right flex items-center gap-1 ml-2 -mt-1 translate-y-1 text-[11px] leading-none"
+          className="flex justify-end items-center gap-1 mt-1 text-[11px] leading-none"
           style={{ color: theme.textSecondary }}
         >
           {format(new Date(message.timestamp), 'h:mm a')}
@@ -305,35 +310,12 @@ export function Bubble({ message, dark, quoted, onReply, onReact, onPreview }: {
             {message.error_message}
           </p>
         )}
+        {reactionCounts.size > 0 && <div className="relative top-2 -mt-1 flex w-fit gap-1 rounded-full border bg-popover px-1.5 py-0.5 text-xs text-popover-foreground shadow-sm" aria-label="Message reactions">
+          {Array.from(reactionCounts, ([emoji, count]) => (
+            <span key={emoji} title={emoji === own ? 'Your reaction' : undefined}>{emoji}{count > 1 ? count : ''}</span>
+          ))}
+        </div>}
       </div>
-    </div>
-  )
-}
-
-function BubbleActions({ message, onReply, onReact }: {
-  message: Message
-  onReply?: () => void
-  onReact?: (emoji: string) => Promise<void>
-}) {
-  const [open, setOpen] = useState(false)
-  const [reacting, setReacting] = useState(false)
-  const own = message.reactions?.find((reaction) => reaction.actor === 'business')?.emoji
-  return (
-    <div className="flex flex-wrap items-center gap-2 py-1 text-xs">
-      {message.reactions?.map((reaction) => <span key={reaction.actor}>{reaction.emoji}</span>)}
-      {onReply && <button type="button" onClick={onReply} className="underline">Reply</button>}
-      {onReact && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="underline">React</button>}
-      {open && onReact && ['??', '??', '??', '??', '??', '??'].map((emoji) => (
-        <button type="button" key={emoji} disabled={reacting} aria-pressed={own === emoji}
-          aria-label={own === emoji ? `Remove ${emoji} reaction` : `React with ${emoji}`}
-          onClick={async () => {
-            setReacting(true)
-            try { await onReact(own === emoji ? '' : emoji) }
-            finally { setReacting(false); setOpen(false) }
-          }}>
-          {emoji}
-        </button>
-      ))}
     </div>
   )
 }

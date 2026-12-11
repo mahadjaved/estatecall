@@ -1,45 +1,39 @@
 'use client'
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import dynamic from 'next/dynamic'
 import { useTheme } from 'next-themes'
 import {
   AlertTriangle,
-  ArrowLeft,
   BotOff,
   FileText,
   Image as ImageIcon,
   Loader2,
   MessageSquarePlus,
   Paperclip,
+  Mic,
+  Trash2,
+  SlidersHorizontal,
   Search,
   Send,
   Settings,
-  PanelRight,
   Video,
-  Zap,
   X,
-  Check,
-  ChevronDown,
-  UserRound,
   Clock3,
-  Trash2,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import SettingsPanel from './settings-panel'
-import ContactSidebar from './contact-sidebar'
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { InboxHeader } from './inbox-header'
 import QuickReplyPicker from './quick-replies'
-import VoiceRecorder from './voice-recorder'
-import MediaGallery from './media-gallery'
-import InteractiveComposer from './interactive-composer'
 import type { InteractiveMessage } from '@/lib/whatsapp/interactive'
-import TemplateComposer, { type TemplateSelection } from './template-composer'
+import type { TemplateSelection } from './template-composer'
 import { customerWindowEnds } from '@/lib/whatsapp/templates'
 import {
   Avatar,
   Bubble,
   CHAT_BACKGROUND,
   MessageTicks,
-  Switch,
   WA,
   conversationTime,
   contactAddress,
@@ -113,6 +107,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 
+const ContactSidebar = dynamic(() => import('./contact-sidebar'))
+const VoiceRecorder = dynamic(() => import('./voice-recorder'))
+const MediaGallery = dynamic(() => import('./media-gallery'))
+const InteractiveComposer = dynamic(() => import('./interactive-composer'))
+const TemplateComposer = dynamic(() => import('./template-composer'))
+
 export default function WhatsAppPage() {
   const { canEdit, isOwner } = useModuleAccess('whatsapp')
   const [config, setConfig] = useState<PublicConfig | null>(null)
@@ -126,6 +126,7 @@ export default function WhatsAppPage() {
   const [loadingList, setLoadingList] = useState(false)
   const listRequest = useRef<AbortController | null>(null)
   const listDepth = useRef(1)
+  const listCursorRef = useRef<string | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [loadingThread, setLoadingThread] = useState(false)
@@ -133,6 +134,7 @@ export default function WhatsAppPage() {
   const [mediaGalleryId, setMediaGalleryId] = useState<string | null>(null)
   const [historyCursor, setHistoryCursor] = useState<string | null>(null)
   const [loadingOlder, setLoadingOlder] = useState(false)
+  const [unseenArrival, setUnseenArrival] = useState(false)
   const [historyError, setHistoryError] = useState<string | null>(null)
   const threadSession = useRef<AbortController | null>(null)
   const followLatest = useRef(true)
@@ -157,19 +159,28 @@ export default function WhatsAppPage() {
   const [composeError, setComposeError] = useState<string | null>(null)
 
   const [filter, setFilter] = useState<InboxFilter>('all')
-  const [tagFilter, setTagFilter] = useState<string | null>(null)
+  const [tagFilters, setTagFilters] = useState<string[]>([])
+  const [companyFilter, setCompanyFilter] = useState('')
+  const [companyOpen, setCompanyOpen] = useState(false)
   const [allTags, setAllTags] = useState<Tag[]>([])
   const [assignmentFilter, setAssignmentFilter] = useState<string | null>(null)
   const [salesAgents, setSalesAgents] = useState<Array<{ user_id: string; full_name: string }>>([])
-  const [transferOpen, setTransferOpen] = useState(false)
   const [transferring, setTransferring] = useState(false)
-  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const detailsRef = useRef<HTMLButtonElement>(null)
+  const [wide, setWide] = useState(false)
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 1024px)')
+    const update = () => setWide(query.matches)
+    update()
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
   const [quickOpen, setQuickOpen] = useState(false)
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
   const [clearing, setClearing] = useState(false)
 
   // Attachments
-  const [attachMenuOpen, setAttachMenuOpen] = useState(false)
   const [attachment, setAttachment] = useState<PendingAttachment | null>(null)
   const [pendingKind, setPendingKind] = useState<AttachKind | null>(null)
   const [uploading, setUploading] = useState(false)
@@ -207,14 +218,16 @@ export default function WhatsAppPage() {
     } catch {}
   }, [])
 
-  const listFilters = useMemo(() => new URLSearchParams({
-    search, status: filter, tag: tagFilter ?? '', assignment: assignmentFilter ?? '',
-  }).toString(), [search, filter, tagFilter, assignmentFilter])
+  const listFilters = useMemo(() => {
+    const params = new URLSearchParams({ search, status: filter, company: companyFilter, assignment: assignmentFilter ?? '' })
+    for (const tag of tagFilters) params.append('tag', tag)
+    return params.toString()
+  }, [search, filter, companyFilter, tagFilters, assignmentFilter])
   const currentListFilters = useRef(listFilters)
   currentListFilters.current = listFilters
 
   const loadConversations = useCallback(async (more = false, filters = currentListFilters.current) => {
-    if (listRequest.current) return
+    if (listRequest.current || (more && !listCursorRef.current)) return
     const controller = new AbortController()
     listRequest.current = controller
     setLoadingList(true)
@@ -222,8 +235,8 @@ export default function WhatsAppPage() {
     try {
       const params = new URLSearchParams(filters)
       const rows: Conversation[] = []
-      let cursor: string | null = null
-      const pages = listDepth.current + (more ? 1 : 0)
+      let cursor = more ? listCursorRef.current : null
+      const pages = more ? 1 : listDepth.current
       for (let page = 0; page < pages; page += 1) {
         if (cursor) params.set('before', cursor)
         const res = await fetch(`/api/whatsapp/conversations?${params}`, { signal: controller.signal })
@@ -234,8 +247,9 @@ export default function WhatsAppPage() {
         if (!cursor) break
       }
       if (controller.signal.aborted || currentListFilters.current !== filters) return
-      listDepth.current = pages
-      setConversations([...new Map(rows.map((row) => [row.id, row])).values()])
+      if (more) listDepth.current += 1
+      listCursorRef.current = cursor
+      setConversations(previous => [...new Map([...(more ? previous : []), ...rows].map(row => [row.id, row])).values()])
       setListCursor(cursor)
       const selected = rows.find((row) => row.id === activeIdRef.current)
       if (selected) setSelectedConversation(selected)
@@ -251,6 +265,7 @@ export default function WhatsAppPage() {
 
   useEffect(() => {
     listDepth.current = 1
+    listCursorRef.current = null
     setListCursor(null)
     setConversations([])
     const timer = setTimeout(() => { void loadConversations(false, listFilters) }, 200)
@@ -269,7 +284,7 @@ export default function WhatsAppPage() {
     try {
       const res = await fetch(`/api/whatsapp/conversations/${contactId}`, { signal })
       if (signal.aborted || activeIdRef.current !== contactId) return
-      if (res.status === 404) {
+      if ([401, 403, 404].includes(res.status)) {
         setSelectedConversation(null)
         setActiveId(null)
         return
@@ -356,6 +371,7 @@ export default function WhatsAppPage() {
     setLoadingOlder(false)
     scrollAnchor.current = null
     followLatest.current = true
+    setUnseenArrival(false)
     if (activeId) void loadThread(activeId, controller.signal)
     return () => {
       threadSession.current?.abort()
@@ -373,6 +389,19 @@ export default function WhatsAppPage() {
   useEffect(() => {
     if (typeof window === 'undefined') return
     const params = new URLSearchParams(window.location.search)
+    const queue = params.get('status')
+    if (queue && ['all', 'unread', 'waiting', 'expiring', 'unassigned', 'open', 'pending', 'closed'].includes(queue)) {
+      setFilter(queue as InboxFilter)
+    }
+    const assignment = params.get('assignment')
+    if (assignment) setAssignmentFilter(assignment)
+    const company = params.get('company')
+    if (company) {
+      setCompanyFilter(company)
+      setCompanyOpen(true)
+    }
+    setTagFilters(params.getAll('tag').slice(0, 50))
+    if (params.has('search')) setSearch(params.get('search') ?? '')
     const contactId = params.get('contact')
     if (contactId) {
       setActiveId(contactId)
@@ -387,10 +416,66 @@ export default function WhatsAppPage() {
     const businessId = config?.business_id
     if (!businessId) return
     const supabase = createClient()
-    if (!supabase) return
+    const controller = new AbortController()
+    const changed = new Set<string>()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let inFlight = false
+    let connected = false
+    let lastRecovery = 0
 
-    const channel = supabase
-      .channel(`whatsapp-inbox-${businessId}`)
+    const refreshThread = () => {
+      const id = activeIdRef.current
+      const signal = threadSession.current?.signal
+      if (id && signal) void loadThread(id, signal, true)
+    }
+    const recover = () => {
+      if (document.hidden) return
+      lastRecovery = Date.now()
+      changed.clear()
+      void loadConversations()
+      refreshThread()
+    }
+    const queue = (id?: string) => {
+      if (id) changed.add(id)
+      if (timer || inFlight || !changed.size || controller.signal.aborted) return
+      timer = setTimeout(async () => {
+        timer = undefined
+        if (document.hidden || controller.signal.aborted) return
+        if (listRequest.current) {
+          queue()
+          return
+        }
+        const ids = [...changed]
+        changed.clear()
+        if (ids.length > 8) {
+          recover()
+          return
+        }
+        const filters = currentListFilters.current
+        const params = new URLSearchParams(filters)
+        for (const id of ids) params.append('contact', id)
+        inFlight = true
+        try {
+          const response = await fetch(`/api/whatsapp/conversations?${params}`, { signal: controller.signal })
+          if (!response.ok) throw new Error('Could not refresh chats')
+          const { conversations: rows } = await response.json() as { conversations: Conversation[] }
+          if (controller.signal.aborted || filters !== currentListFilters.current) return
+          setConversations(previous => [...previous.filter(row => !ids.includes(row.id)), ...rows]
+            .sort((a, b) => (b.last_message_at ?? '').localeCompare(a.last_message_at ?? '') || b.id.localeCompare(a.id)))
+          const active = activeIdRef.current
+          const selected = rows.find(row => row.id === active)
+          if (selected) setSelectedConversation(selected)
+          if (active && ids.includes(active) && !selected) refreshThread()
+        } catch {
+          if (!controller.signal.aborted) recover()
+        } finally {
+          inFlight = false
+          queue()
+        }
+      }, 250)
+    }
+
+    const channel = supabase?.channel(`whatsapp-inbox-${businessId}`)
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'messages', filter: `business_id=eq.${businessId}` },
@@ -399,7 +484,7 @@ export default function WhatsAppPage() {
           if (message.contact_id === activeIdRef.current) {
             setMessages((prev) => mergeMessages(prev, [message]))
           }
-          loadConversations()
+          queue(message.contact_id)
         }
       )
       .on(
@@ -408,34 +493,38 @@ export default function WhatsAppPage() {
         (payload: { new: Record<string, unknown> }) => {
           const message = payload.new as unknown as Message
           setMessages((prev) => prev.map((m) => (m.id === message.id ? { ...m, ...message } : m)))
+          queue(message.contact_id)
         }
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'contacts', filter: `business_id=eq.${businessId}` },
-        () => loadConversations()
+        (payload: { eventType: string; new: Record<string, unknown>; old: Record<string, unknown> }) => {
+          const row = payload.eventType === 'DELETE' ? payload.old : payload.new
+          if (typeof row.id === 'string') queue(row.id)
+        }
       )
-      .subscribe()
+      .subscribe((status: string) => {
+        connected = status === 'SUBSCRIBED'
+        if (connected) recover()
+      })
 
+    const poll = setInterval(() => {
+      if (!connected || Date.now() - lastRecovery >= 60_000) recover()
+    }, 15_000)
+    window.addEventListener('focus', recover)
+    window.addEventListener('online', recover)
+    document.addEventListener('visibilitychange', recover)
     return () => {
-      supabase.removeChannel(channel)
+      controller.abort()
+      clearTimeout(timer)
+      clearInterval(poll)
+      window.removeEventListener('focus', recover)
+      window.removeEventListener('online', recover)
+      document.removeEventListener('visibilitychange', recover)
+      if (channel) void supabase.removeChannel(channel)
     }
-  }, [config?.business_id, loadConversations])
-
-  useEffect(() => {
-    const refresh = () => {
-      if (document.hidden) return
-      void loadConversations()
-      const signal = threadSession.current?.signal
-      if (activeIdRef.current && signal) void loadThread(activeIdRef.current, signal, true)
-    }
-    const timer = setInterval(refresh, 15000)
-    window.addEventListener('focus', refresh)
-    return () => {
-      clearInterval(timer)
-      window.removeEventListener('focus', refresh)
-    }
-  }, [loadConversations, loadThread])
+  }, [config?.business_id, loadConversations, loadThread])
 
   useLayoutEffect(() => {
     const viewport = threadViewport.current
@@ -474,8 +563,12 @@ export default function WhatsAppPage() {
     const now = Date.now()
     setClock(now)
     if (windowEnds <= now) return
-    const timer = setTimeout(() => setClock(Date.now()), windowEnds - now)
-    return () => clearTimeout(timer)
+    const expiry = setTimeout(() => setClock(Date.now()), windowEnds - now)
+    const warning = setTimeout(() => setClock(Date.now()), Math.max(0, windowEnds - now - 30 * 60 * 1000))
+    return () => {
+      clearTimeout(expiry)
+      clearTimeout(warning)
+    }
   }, [windowEnds])
 
   useEffect(() => {
@@ -496,7 +589,7 @@ export default function WhatsAppPage() {
   /** Open the OS picker filtered to the chosen attachment kind. */
   const pickFile = (kind: AttachKind) => {
     setPendingKind(kind)
-    setAttachMenuOpen(false)
+
     // Let React commit the new `accept` before the picker opens, otherwise
     // the dialog filters on the previous kind.
     setTimeout(() => fileInputRef.current?.click(), 0)
@@ -617,12 +710,13 @@ export default function WhatsAppPage() {
       : conversation.assigned_to
         ? { key: `agent:${conversation.assigned_to}`, label: conversation.assignee?.full_name || 'Sales Agent', color: '#7c3aed' }
         : { key: 'open', label: 'Open', color: '#16a34a' }
-    patchConversation(conversation.id, { status, system_tag })
-    await fetch(`/api/crm/contacts/${conversation.id}`, {
+    const response = await fetch(`/api/crm/contacts/${conversation.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status }),
-    })
+    }).catch(() => null)
+    if (response?.ok) patchConversation(conversation.id, { status, system_tag })
+    else addToast({ title: 'Could not update conversation status', type: 'error', variant: 'compact' })
   }
 
   const toggleBot = async (conversation: Conversation) => {
@@ -631,8 +725,11 @@ export default function WhatsAppPage() {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ bot_status: next }),
-    })
-    if (!response.ok) return
+    }).catch(() => null)
+    if (!response?.ok) {
+      addToast({ title: 'Could not update automation', type: 'error', variant: 'compact' })
+      return
+    }
     if (next === 'active') {
       // Handing back to AI releases the human transfer. A Sales Agent should
       // no longer retain the thread once it is AI-owned again.
@@ -668,7 +765,6 @@ export default function WhatsAppPage() {
         bot_status: 'paused',
         system_tag: { key: `agent:${userId}`, label: agent?.full_name || 'Sales Agent', color: '#7c3aed' },
       })
-      setTransferOpen(false)
       addToast({ title: `Chat transferred to ${agent?.full_name || 'Sales Agent'}`, type: 'success', variant: 'compact' })
     } catch (error) {
       addToast({ title: error instanceof Error ? error.message : 'Could not transfer chat', type: 'error', variant: 'compact' })
@@ -808,6 +904,11 @@ export default function WhatsAppPage() {
     }
   }
 
+  const threadMessages = useMemo(() => messages.filter(message => message.contact_id === activeId), [messages, activeId])
+  const groups = useMemo(() => groupByDay(threadMessages), [threadMessages])
+  const messagesByProviderId = useMemo(() => new Map(threadMessages.filter(message => message.wa_message_id)
+    .map(message => [message.wa_message_id, message])), [threadMessages])
+
   if (loading) {
     return (
       <div className="h-[calc(100vh-8rem)] flex items-center justify-center">
@@ -825,9 +926,6 @@ export default function WhatsAppPage() {
   }
 
   const notConnected = !config || config.connection_status !== 'connected' || !config.is_active
-  const threadMessages = messages.filter((message) => message.contact_id === activeId)
-  const groups = groupByDay(threadMessages)
-  const messagesByProviderId = new Map(threadMessages.filter((m) => m.wa_message_id).map((m) => [m.wa_message_id, m]))
   const theme = dark ? WA.dark : WA.light
 
   return (
@@ -928,41 +1026,62 @@ export default function WhatsAppPage() {
               )}
             </div>
 
-            <div className="flex gap-2 mt-2 overflow-x-auto no-scrollbar">
-              {(['all', 'unread', 'waiting', 'expiring', 'unassigned', 'open', 'pending', 'closed'] as InboxFilter[]).map((f) => {
-                const on = filter === f
-                return (
-                  <button
-                    key={f}
-                    onClick={() => setFilter(f)}
-                    className="shrink-0 rounded-full px-3 py-1 text-[13px] capitalize transition-colors"
-                    style={{
-                      background: on ? (dark ? 'rgba(0,168,132,0.2)' : '#d9fdd3') : dark ? '#202c33' : '#f0f2f5',
-                      color: on ? (dark ? '#7ae3c3' : '#027d69') : theme.textSecondary,
-                    }}
-                  >
-                    {f === 'waiting' ? 'Awaiting reply' : f === 'expiring' ? 'Window expiring' : f}
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {([['all', 'All'], ['unread', 'Unread'], ['waiting', 'Awaiting reply']] as const).map(([value, label]) => (
+                <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}
+                  className="rounded-full px-2.5 py-1 text-xs aria-pressed:bg-primary aria-pressed:text-primary-foreground hover:bg-black/5">
+                  {label}
+                </button>
+              ))}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button type="button" aria-label="Filter conversations" className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs hover:bg-black/5">
+                    <SlidersHorizontal className="size-3.5" /> Filters
                   </button>
-                )
-              })}
-              {salesAgents.map((agent) => ({
-                key: `agent:${agent.user_id}`, label: agent.full_name, color: '#7c3aed',
-              })).map((tag) => {
-                const on = assignmentFilter === tag.key
-                return (
-                  <button
-                    key={tag.key}
-                    onClick={() => setAssignmentFilter(on ? null : tag.key)}
-                    className="shrink-0 rounded-full px-3 py-1 text-[13px] transition-colors"
-                    style={{
-                      background: on ? `${tag.color}26` : dark ? '#202c33' : '#f0f2f5',
-                      color: on ? tag.color : theme.textSecondary,
-                    }}
-                  >
-                    {tag.label}
-                  </button>
-                )
-              })}
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="max-h-[65dvh] overflow-y-auto">
+                  {([['expiring', 'Window expiring'], ['unassigned', 'Unassigned'], ['open', 'Open'], ['pending', 'In progress'], ['closed', 'Closed']] as const).map(([value, label]) => (
+                    <DropdownMenuCheckboxItem key={value} checked={filter === value}
+                      onCheckedChange={checked => setFilter(checked ? value : 'all')}>{label}</DropdownMenuCheckboxItem>
+                  ))}
+                  {salesAgents.map(agent => (
+                    <DropdownMenuCheckboxItem key={agent.user_id} checked={assignmentFilter === `agent:${agent.user_id}`}
+                      onCheckedChange={checked => setAssignmentFilter(checked ? `agent:${agent.user_id}` : null)}>
+                      Assigned to {agent.full_name}
+                    </DropdownMenuCheckboxItem>
+                  ))}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => setCompanyOpen(true)}>Filter by company</DropdownMenuItem>
+                  {allTags.map(tag => <DropdownMenuCheckboxItem key={tag.id} checked={tagFilters.includes(tag.id)}
+                    onSelect={event => event.preventDefault()}
+                    onCheckedChange={checked => setTagFilters(current => checked ? [...current, tag.id].slice(0, 50) : current.filter(id => id !== tag.id))}>
+                    {tag.name}
+                  </DropdownMenuCheckboxItem>)}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              {(companyOpen || tagFilters.length > 0 || assignmentFilter || !['all', 'unread', 'waiting'].includes(filter)) &&
+                <button type="button" className="rounded-full px-2 py-1 text-xs underline" onClick={() => {
+                  setCompanyOpen(false)
+                  setCompanyFilter('')
+                  setTagFilters([])
+                  setAssignmentFilter(null)
+                  setFilter('all')
+                }}>Clear filters</button>}
+            </div>
+            {companyOpen && <input aria-label="Exact company name" value={companyFilter}
+              placeholder="Exact company name" onChange={event => setCompanyFilter(event.target.value)}
+              className="mt-2 w-full rounded-md border bg-transparent px-2 py-1 text-xs" />}
+            <div className="flex flex-wrap gap-1 text-xs">
+              {!['all', 'unread', 'waiting'].includes(filter) && <span className="mt-1 rounded-full bg-muted px-2 py-1">
+                {filter === 'pending' ? 'In progress' : filter === 'expiring' ? 'Window expiring' : filter}
+              </span>}
+              {assignmentFilter && <span className="mt-1 rounded-full bg-muted px-2 py-1">
+                {salesAgents.find(agent => `agent:${agent.user_id}` === assignmentFilter)?.full_name || 'Assigned'}
+              </span>}
+              {allTags.filter(tag => tagFilters.includes(tag.id)).map(tag => (
+                <button type="button" key={tag.id} aria-label={`Remove ${tag.name} filter`} className="mt-1 rounded-full bg-muted px-2 py-1"
+                  onClick={() => setTagFilters(current => current.filter(id => id !== tag.id))}>{tag.name} ×</button>
+              ))}
             </div>
           </div>
 
@@ -1085,115 +1204,17 @@ export default function WhatsAppPage() {
             </div>
           ) : (
             <>
-              {/* Conversation header */}
-              <header
-                className="h-[59px] shrink-0 flex items-center justify-between gap-3 px-4"
-                style={{ background: theme.headerBg, borderLeft: `1px solid ${theme.border}` }}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <button
-                    onClick={() => setActiveId(null)}
-                    className="sm:hidden p-1 -ml-1 rounded-full"
-                    style={{ color: theme.textSecondary }}
-                  >
-                    <ArrowLeft className="w-5 h-5" />
-                  </button>
-                  <Avatar name={active.name} phone={active.phone_number} size={40} />
-                  <div className="min-w-0">
-                    <p className="text-[16px] truncate" style={{ color: theme.text }}>
-                      {active.name || contactAddress(active)}
-                    </p>
-                    <p className="text-[13px] truncate" style={{ color: theme.textSecondary }}>
-                      {active.name ? contactAddress(active) : 'WhatsApp contact'}
-                      {active.assignee?.full_name && ` ? ${active.assignee.full_name}`}
-                      {active.assignee?.available === true && ' ? Active in inbox'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  {canEdit ? (
-                    <select
-                      value={active.status}
-                      onChange={(event) => void setStatus(active, event.target.value as 'open' | 'pending' | 'closed')}
-                      className="hidden h-8 rounded-full border-0 px-2 text-[11px] font-medium outline-none sm:block"
-                      style={{ background: dark ? '#111b21' : '#ffffff', color: theme.textSecondary }}
-                      aria-label="Conversation status"
-                    >
-                      {!active.assigned_to ? <option value="open">Open</option> : null}
-                      {active.assigned_to ? <option value="pending">In progress</option> : null}
-                      <option value="closed">Closed</option>
-                    </select>
-                  ) : null}
-                  {active.system_tag ? (
-                    <span
-                      className="hidden rounded-full px-2.5 py-1 text-[11px] font-semibold md:inline-flex"
-                      style={{ background: `${active.system_tag.color}1f`, color: active.system_tag.color }}
-                    >
-                      {active.system_tag.label}
-                    </span>
-                  ) : null}
-                  {isOwner && canEdit ? (
-                    <div className="relative">
-                      <button
-                        type="button"
-                        onClick={() => setTransferOpen((open) => !open)}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium"
-                        style={{ background: dark ? '#111b21' : '#ffffff', color: theme.textSecondary }}
-                      >
-                        {transferring ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserRound className="h-3.5 w-3.5" />}
-                        Transfer chat <ChevronDown className="h-3 w-3" />
-                      </button>
-                      {transferOpen ? (
-                        <>
-                          <button className="fixed inset-0 z-40" onClick={() => setTransferOpen(false)} aria-label="Close transfer menu" />
-                          <div className="absolute right-0 top-10 z-50 min-w-[220px] rounded-lg border py-1 shadow-xl" style={{ background: dark ? '#233138' : '#ffffff', borderColor: theme.border }}>
-                            {salesAgents.length === 0 ? (
-                              <p className="px-3 py-2 text-xs" style={{ color: theme.textSecondary }}>No agent has WhatsApp Full Access.</p>
-                            ) : salesAgents.map((agent) => (
-                              <button
-                                key={agent.user_id}
-                                onClick={() => void transferChat(active, agent.user_id)}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px]"
-                                style={{ color: theme.text }}
-                              >
-                                <UserRound className="h-3.5 w-3.5" />
-                                <span className="flex-1">{agent.full_name}</span>
-                                {active.assigned_to === agent.user_id ? <Check className="h-3.5 w-3.5" style={{ color: WA.green }} /> : null}
-                              </button>
-                            ))}
-                          </div>
-                        </>
-                      ) : null}
-                    </div>
-                  ) : null}
-                  {canEdit ? <div
-                    className="hidden md:flex items-center gap-2 rounded-full px-3 py-1.5"
-                    style={{ background: dark ? '#111b21' : '#ffffff' }}
-                  >
-                    <span className="text-[12px]" style={{ color: theme.textSecondary }}>
-                      AI
-                    </span>
-                    <Switch size="sm" checked={active.bot_status === 'active'} onChange={() => toggleBot(active)} />
-                  </div> : null}
-                  {canEdit ? (
-                    <IconButton
-                      title="Clear chat"
-                      onClick={() => setClearConfirmOpen(true)}
-                      theme={theme}
-                    >
-                      <Trash2 className="w-5 h-5" />
-                    </IconButton>
-                  ) : null}
-                  <IconButton
-                    title={sidebarOpen ? 'Hide contact info' : 'Contact info'}
-                    onClick={() => setSidebarOpen(!sidebarOpen)}
-                    theme={theme}
-                  >
-                    <PanelRight className="w-5 h-5" />
-                  </IconButton>
-                </div>
-              </header>
+              <InboxHeader conversation={active} theme={theme} canEdit={canEdit}
+                agents={isOwner && canEdit ? salesAgents : undefined} transferring={transferring}
+                detailsOpen={sidebarOpen} detailsRef={detailsRef}
+                onDetails={() => setSidebarOpen(open => !open)} onBack={() => setActiveId(null)}
+                onStatus={status => void setStatus(active, status)}
+                onTransfer={agentId => void transferChat(active, agentId)}
+                onBot={() => void toggleBot(active)} onClear={() => setClearConfirmOpen(true)}
+                onRefresh={() => {
+                  const signal = threadSession.current?.signal
+                  if (signal) void loadThread(active.id, signal, true)
+                }} />
 
               {active.ai_handoff_summary ? (
                 <div className="flex shrink-0 items-center gap-2 border-b px-4 py-2 text-[12px]" style={{ background: dark ? '#182229' : '#fff7e6', borderColor: theme.border, color: theme.textSecondary }}>
@@ -1208,6 +1229,7 @@ export default function WhatsAppPage() {
                 onScroll={(event) => {
                   const { scrollHeight, scrollTop, clientHeight } = event.currentTarget
                   followLatest.current = scrollHeight - scrollTop - clientHeight < 48
+                  if (followLatest.current) setUnseenArrival(false)
                 }}
                 className="flex-1 overflow-y-auto py-4 space-y-2"
                 style={{
@@ -1270,7 +1292,6 @@ export default function WhatsAppPage() {
                             ? (emoji) => reactToMessage(message, emoji) : undefined}
                           onReply={canEdit && message.wa_message_id
                             && windowOpen ? () => {
-                              setAttachment(null)
                               setReplyTo(message)
                               composerRef.current?.focus()
                             } : undefined} />
@@ -1285,6 +1306,14 @@ export default function WhatsAppPage() {
                   style={!loadingThread && groups.length > 0 ? { height: ORB_CLEARANCE } : undefined}
                 />
               </div>
+
+              {unseenArrival && <button type="button" className="mx-auto my-1 rounded-full bg-primary px-3 py-1 text-xs text-primary-foreground"
+                onClick={() => {
+                  const viewport = threadViewport.current
+                  if (viewport) viewport.scrollTop = viewport.scrollHeight
+                  followLatest.current = true
+                  setUnseenArrival(false)
+                }}>Jump to new messages</button>}
 
               {/* Errors */}
               {sendError && (
@@ -1332,107 +1361,73 @@ export default function WhatsAppPage() {
                 </div>
               )}
 
-              {canEdit && (
+              {canEdit && (!windowOpen || windowEnds - clock < 30 * 60 * 1000) && (
                 <div className="flex items-center justify-between gap-3 px-4 py-2 text-sm"
                   style={{ background: theme.panelBg, color: theme.textSecondary }}>
-                  <span>{windowOpen
-                    ? `Reply window closes ${new Date(windowEnds).toLocaleString()}`
-                    : 'Send an approved template to resume this chat'}</span>
-                  <button type="button" className="underline" onClick={() => {
-                    setComposeError(null)
-                    setTemplateContact(active.id)
-                  }}>Send template</button>
+                  <span>{windowOpen ? 'Reply window is closing soon' : 'Reply window closed'}</span>
+                  {!windowOpen && <button type="button" className="rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground"
+                    onClick={() => {
+                      setComposeError(null)
+                      setTemplateContact(active.id)
+                    }}>Send approved template</button>}
                 </div>
               )}
               {replyTo?.contact_id === activeId && (
                 <div className="flex items-center gap-2 px-4 py-2 text-sm" style={{ background: theme.composerBg }}>
-                  <div className="min-w-0 flex-1 truncate">Replying to {replyTo.content || replyTo.message_type}</div>
+                  <div className="min-w-0 flex-1 border-l-2 border-primary pl-2">
+                    <p className="text-xs font-semibold">{isOutgoing(replyTo.sender) ? 'You' : active.name || contactAddress(active)}</p>
+                    <p className="truncate">{replyTo.content || replyTo.message_type}</p>
+                  </div>
                   <button type="button" onClick={() => setReplyTo(null)} aria-label="Cancel reply"><X size={16} /></button>
-                </div>
-              )}
-              {canEdit && windowOpen && (
-                <div className="px-4 py-1 text-sm" style={{ background: theme.composerBg }}>
-                  <button type="button" className="underline"
-                    onClick={() => setInteractiveDraft({ contactId: active.id, initial: null })}>
-                    Add buttons or a list
-                  </button>
-                  <button type="button" className="ml-3 underline" disabled={uploading}
-                    onClick={() => setVoiceContact(active.id)}>Record voice note</button>
-                  <button type="button" className="ml-3 underline disabled:opacity-50" disabled={drafting || Boolean(draft.trim())}
-                    onClick={() => void generateDraft(active.id)}>{drafting ? 'Drafting' : 'Draft reply with AI'}</button>
-                  <label className="ml-3 inline-flex gap-1">
-                    <input type="checkbox" checked={enterSends} onChange={(event) => {
-                      setEnterSends(event.target.checked)
-                      window.localStorage.setItem('whatsapp.enterSends', String(event.target.checked))
-                    }} /> Enter sends
-                  </label>
                 </div>
               )}
               {/* Composer */}
               {canEdit && windowOpen && <div
                 ref={composerRowRef}
-                className="shrink-0 flex items-end gap-2 px-4 py-2"
+                className="shrink-0 flex items-end gap-1.5 px-2 py-2 sm:px-4"
                 style={{ background: theme.composerBg }}
               >
                 <div className="relative shrink-0">
-                  <IconButton
-                    title="Quick replies"
-                    onClick={() => setQuickOpen(!quickOpen)}
-                    theme={theme}
-                    active={quickOpen}
-                  >
-                    <Zap className="w-5 h-5" />
-                  </IconButton>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <button type="button" aria-label="Attachments and reply tools" disabled={uploading}
+                        className="grid size-10 place-items-center rounded-full hover:bg-black/5 dark:hover:bg-white/10"
+                        style={{ color: theme.textSecondary }}>
+                        {uploading ? <Loader2 className="size-5 animate-spin" /> : <Paperclip className="size-5" />}
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" side="top">
+                      {ATTACH_OPTIONS.map(option => <DropdownMenuItem key={option.kind} onSelect={() => pickFile(option.kind)}>
+                        <option.icon className="mr-2 size-4" /> {option.label}
+                      </DropdownMenuItem>)}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onSelect={() => setQuickOpen(true)}>Quick replies</DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => setInteractiveDraft({ contactId: active.id, initial: null })}>Add buttons or a list</DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => {
+                        setComposeError(null)
+                        setTemplateContact(active.id)
+                      }}>Send template</DropdownMenuItem>
+                      <DropdownMenuItem disabled={drafting || Boolean(draft.trim())} onSelect={() => void generateDraft(active.id)}>
+                        {drafting ? 'Drafting…' : 'Draft with AI'}
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuCheckboxItem checked={enterSends} onCheckedChange={checked => {
+                        setEnterSends(checked)
+                        window.localStorage.setItem('whatsapp.enterSends', String(checked))
+                      }}>Enter sends on desktop</DropdownMenuCheckboxItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                   <QuickReplyPicker
                     open={quickOpen}
                     filter={draft.startsWith('/') ? draft : ''}
-                    onSelect={(reply) => {
+                    onSelect={reply => {
                       if (reply.interactive_data) setInteractiveDraft({ contactId: active.id, initial: reply.interactive_data })
-                      else setDraft(reply.body)
+                      else setDraft(draft.startsWith('/') || !draft.trim() ? reply.body : `${draft}\n${reply.body}`)
                       setQuickOpen(false)
+                      composerRef.current?.focus()
                     }}
                     onClose={() => setQuickOpen(false)}
                   />
-                </div>
-
-                <div className="relative shrink-0">
-                  <IconButton
-                    title="Attach"
-                    onClick={() => setAttachMenuOpen(!attachMenuOpen)}
-                    theme={theme}
-                    active={attachMenuOpen}
-                  >
-                    {uploading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Paperclip className="w-5 h-5" />}
-                  </IconButton>
-
-                  {attachMenuOpen && (
-                    <>
-                      <div className="fixed inset-0 z-40" onClick={() => setAttachMenuOpen(false)} />
-                      <div
-                        className="absolute bottom-12 left-0 z-50 rounded-lg py-2 min-w-[180px] shadow-xl"
-                        style={{ background: dark ? '#233138' : '#ffffff', border: `1px solid ${theme.border}` }}
-                      >
-                        {ATTACH_OPTIONS.map((option) => (
-                          <button
-                            key={option.kind}
-                            onClick={() => pickFile(option.kind)}
-                            className="w-full flex items-center gap-3 px-4 py-2.5 text-[14px] transition-colors"
-                            style={{ color: theme.text }}
-                            onMouseEnter={(e) => (e.currentTarget.style.background = theme.hover)}
-                            onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-                          >
-                            <span
-                              className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-white"
-                              style={{ background: option.color }}
-                            >
-                              <option.icon className="w-4 h-4" />
-                            </span>
-                            {option.label}
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  )}
                 </div>
 
                 {/* Single-line-tall input that grows only as the user types. */}
@@ -1453,7 +1448,7 @@ export default function WhatsAppPage() {
                       autoGrow(e.target)
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey && enterSends && !quickOpen && !e.nativeEvent.isComposing) {
+                      if (e.key === 'Enter' && !e.shiftKey && enterSends && window.matchMedia('(hover: hover) and (pointer: fine)').matches && !quickOpen && !e.nativeEvent.isComposing) {
                         e.preventDefault()
                         sendMessage()
                       }
@@ -1461,14 +1456,14 @@ export default function WhatsAppPage() {
                   />
                 </div>
 
-                <button
-                  onClick={sendMessage}
-                  disabled={(!draft.trim() && !attachment) || sending || uploading}
-                  title="Send"
-                  className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center transition-opacity disabled:opacity-40"
-                  style={{ color: theme.textSecondary }}
-                >
-                  {sending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
+                <button type="button"
+                  onClick={draft.trim() || attachment ? sendMessage : () => setVoiceContact(active.id)}
+                  disabled={sending || uploading}
+                  aria-label={draft.trim() || attachment ? 'Send message' : 'Record voice note'}
+                  title={draft.trim() || attachment ? 'Send message' : 'Record voice note'}
+                  className="grid size-10 shrink-0 place-items-center rounded-full transition-opacity hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/10"
+                  style={{ color: theme.textSecondary }}>
+                  {sending ? <Loader2 className="size-5 animate-spin" /> : draft.trim() || attachment ? <Send className="size-5" /> : <Mic className="size-5" />}
                 </button>
               </div>}
               {!canEdit && (
@@ -1481,20 +1476,36 @@ export default function WhatsAppPage() {
         </section>
 
         {/* ------------------------------------------------ Contact panel */}
-        {active && sidebarOpen && (
-          <aside
+        {active && sidebarOpen && wide && (
+          <aside aria-label="Contact details"
             className="hidden lg:flex w-[320px] shrink-0 flex-col overflow-hidden"
             style={{ background: theme.panelBg, borderLeft: `1px solid ${theme.border}` }}
           >
             <ContactSidebar
+              key={active.id}
               conversation={active}
               readOnly={!canEdit}
-              onClose={() => setSidebarOpen(false)}
+              onClose={() => {
+                setSidebarOpen(false)
+                detailsRef.current?.focus()
+              }}
               onUpdated={(patch) => patchConversation(active.id, patch)}
             />
           </aside>
         )}
       </div>
+
+      {active && !wide && <Dialog open={sidebarOpen} onOpenChange={setSidebarOpen}>
+        <DialogContent className="h-[85dvh] w-[calc(100%-1rem)] max-w-md overflow-hidden p-0 [&>button]:hidden"
+          onCloseAutoFocus={event => {
+            event.preventDefault()
+            detailsRef.current?.focus()
+          }}>
+          <DialogTitle className="sr-only">Contact details</DialogTitle>
+          <ContactSidebar key={active.id} conversation={active} readOnly={!canEdit}
+            onClose={() => setSidebarOpen(false)} onUpdated={patch => patchConversation(active.id, patch)} />
+        </DialogContent>
+      </Dialog>}
 
       <Dialog open={Boolean(voiceContact && voiceContact === activeId)} onOpenChange={(open) => {
         if (!open) setVoiceContact(null)
@@ -1507,7 +1518,7 @@ export default function WhatsAppPage() {
           }} />}
         </DialogContent>
       </Dialog>
-      <MediaGallery messages={threadMessages} selectedId={mediaGalleryId} onSelect={setMediaGalleryId} />
+      {mediaGalleryId && <MediaGallery messages={threadMessages} selectedId={mediaGalleryId} onSelect={setMediaGalleryId} />}
 
       {/* Hidden picker — one input reused for every attachment kind. */}
       <input

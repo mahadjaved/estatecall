@@ -38,11 +38,18 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid conversation page' }, { status: 400 })
   }
   const status = (request.nextUrl.searchParams.get('status') || '').trim()
-  const tagId = (request.nextUrl.searchParams.get('tag') || '').trim()
+  const tagIds = [...new Set(params.getAll('tag'))].filter(Boolean)
+  const contactIds = [...new Set(params.getAll('contact'))].filter(Boolean)
+  const company = (params.get('company') || '').trim()
+  const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+  if (tagIds.length > 50 || contactIds.length > 8 || [...tagIds, ...contactIds].some(id => !idPattern.test(id))) {
+    return NextResponse.json({ error: 'Invalid conversation filters' }, { status: 400 })
+  }
+  const preview = '*, preview:messages!messages_contact_id_fkey(content, sender, status, message_type, timestamp)'
 
   let query = supabase
     .from('contacts')
-    .select('*, preview:messages!messages_contact_id_fkey(content, sender, status, message_type, timestamp)')
+    .select(tagIds.length ? `${preview}, matching_tags:contact_tags!inner(tag_id)` : preview)
     .eq('business_id', auth.businessId)
     .eq('preview.business_id', auth.businessId)
     .order('last_message_at', { ascending: false, nullsFirst: false })
@@ -62,8 +69,9 @@ export async function GET(request: NextRequest) {
   // Sales Agents can never enumerate another agent's transfers. The service
   // client bypasses RLS, so this explicit predicate is mandatory.
   if (!auth.isOwner) query = query.eq('assigned_to', auth.userId)
-  const contactId = params.get('contact')
-  if (contactId) query = query.eq('id', contactId)
+  if (contactIds.length) query = query.in('id', contactIds)
+  if (company) query = query.eq('company', company)
+  if (tagIds.length) query = query.in('matching_tags.tag_id', tagIds)
 
   const assignment = params.get('assignment')
   if (assignment === 'closed') query = query.eq('status', 'closed')
@@ -98,14 +106,6 @@ export async function GET(request: NextRequest) {
     query = query.eq('status', status)
   }
 
-  // Tag filter: resolve the contact ids first, then constrain the main query.
-  if (tagId) {
-    const { data: tagged } = await supabase.from('contact_tags').select('contact_id').eq('tag_id', tagId)
-    const ids = (tagged || []).map((r) => (r as { contact_id: string }).contact_id)
-    if (ids.length === 0) return NextResponse.json({ conversations: [], businessId: auth.businessId })
-    query = query.in('id', ids)
-  }
-
   const { data: contacts, error } = await query
 
   if (error) {
@@ -114,7 +114,7 @@ export async function GET(request: NextRequest) {
   }
 
   type Preview = Pick<StoredMessage, 'content' | 'sender' | 'status' | 'message_type' | 'timestamp'>
-  const rows = (contacts || []).slice(0, pageSize) as Array<StoredContact & { preview: Preview[] }>
+  const rows = (contacts || []).slice(0, pageSize) as unknown as Array<StoredContact & { preview: Preview[]; matching_tags?: { tag_id: string }[] }>
   const last = rows.at(-1)
   const nextCursor = (contacts?.length ?? 0) > pageSize && last
     ? `${last.last_message_at ?? 'null'}|${last.id}`
@@ -160,7 +160,7 @@ export async function GET(request: NextRequest) {
   }))
 
   const conversations = rows
-    .map(({ preview, ...contact }) => {
+    .map(({ preview, matching_tags: _matchingTags, ...contact }) => {
       const assigneeName = contact.assigned_to ? assigneeNames.get(contact.assigned_to) || 'Sales Agent' : null
       const systemTag = contact.status === 'closed'
         ? { key: 'closed', label: 'Closed', color: '#64748b' }
