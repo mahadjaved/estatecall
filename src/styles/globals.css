@@ -142,6 +142,8 @@
      base: on a #121212 page a 3-point jump reads as elevation, but against
      true black the same jump disappears, so the ramp is stretched. */
   .dark {
+    --estatecall-mode-primary: var(--estatecall-dark-primary);
+    --estatecall-mode-primary-foreground: var(--estatecall-dark-primary-foreground);
     --background: 0 0% 3.9%;
     --foreground: 0 0% 96%;
     --card: 0 0% 6.7%;

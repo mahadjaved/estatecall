@@ -7,6 +7,7 @@ import FloatingNotifications from './floating-notifications'
 import DashboardMain from './main-container'
 import { DashboardNavigationProgress } from '@/components/dashboard-navigation-progress'
 import { AssistantWidget } from '@/components/assistant/assistant-widget'
+import { DashboardAccessGate } from '@/components/dashboard-access-gate'
 import { DashboardPreferencesSync } from '@/components/dashboard-preferences-sync'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ConfirmProvider } from '@/components/ui/confirm-dialog'
@@ -51,6 +52,8 @@ export default async function DashboardLayout({
             <AssistantWidget />
           </div>
         </DashboardNavigationProgress>
+          <FloatingNotifications />
+        </div>
       </ConfirmProvider>
     </TooltipProvider>
   )

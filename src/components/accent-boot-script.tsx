@@ -1,12 +1,12 @@
 /**
  * No-flash accent-color boot script — applies --primary / --ring on <html>
- * before first paint from whatever the admin last picked (Teal preset, a
- * custom hex, or monochrome). Mirrors what next-themes does for light/dark mode.
+ * before first paint from whatever the admin last picked (preset,
+ * monochrome, or a legacy custom color). Mirrors what next-themes does for light/dark mode.
  * When the saved accent is monochrome it adds the grayscale class instead of
  * applying a colored accent.
  */
 
-import { ACCENT_STORAGE_KEY, DEFAULT_ACCENT_HEX } from '@/lib/themes'
+import { ACCENT_PRESETS, ACCENT_STORAGE_KEY, DEFAULT_ACCENT_HEX } from '@/lib/themes'
 
 // The script is intentionally self-contained (no imports at runtime) so it
 // can run as an inline <script> before React hydrates. Colour math is
@@ -30,7 +30,8 @@ const BOOT_SCRIPT = `
     } catch (e) {}
 
     var raw = localStorage.getItem(KEY) || '';
-    var legacy = { teal: DEFAULT_HEX, violet: '#7c3aed', emerald: '#059669', amber: '#d97706', rose: '#e11d48' };
+    var presets = ${JSON.stringify(ACCENT_PRESETS.map(({ id, hex }) => ({ id, hex })))};
+    var legacy = { violet: '#7c3aed', emerald: '#059669', amber: '#d97706', rose: '#e11d48' };
 
     // Monochrome is an accent choice (not a theme). If the stored accent is
     // monochrome, add the grayscale class and skip any colored accent so the
@@ -53,14 +54,10 @@ const BOOT_SCRIPT = `
       return h.toLowerCase();
     }
 
-    var hex = DEFAULT_HEX;
-    if (raw.indexOf('custom:') === 0) {
-      hex = norm(raw.slice(7)) || DEFAULT_HEX;
-    } else if (legacy[raw]) {
-      hex = legacy[raw];
-    } else {
-      hex = norm(raw) || DEFAULT_HEX;
-    }
+    var named = presets.find(function(preset) { return preset.id === raw; });
+    var storedHex = raw.indexOf('custom:') === 0 ? raw.slice(7) : legacy[raw] || raw;
+    var hex = named ? named.hex : norm(storedHex) || DEFAULT_HEX;
+    var preset = named || presets.find(function(option) { return option.hex === hex; });
 
     function hexToRgb(h) {
       return {
@@ -114,7 +111,7 @@ const BOOT_SCRIPT = `
 
     function foreground(h) {
       var value = lum(h);
-      return (value + 0.05) / 0.05 >= 1.05 / (value + 0.05)
+      return (value + 0.05) / (lum('#1a1a1a') + 0.05) >= 1.05 / (value + 0.05)
         ? '0 0% 10%'
         : '0 0% 100%';
     }
@@ -123,6 +120,12 @@ const BOOT_SCRIPT = `
     var lightL = Math.min(44, Math.max(26, hsl.l - 8));
     var darkS = Math.min(82, Math.max(36, hsl.s - 10));
     var darkL = Math.min(68, Math.max(52, hsl.l + 14));
+    function contrast(a,b) {
+      var first = lum(a), second = lum(b);
+      return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+    }
+    while (contrast(hslToHex(hsl.h, lightS, lightL), '#f2f3f4') < 6) lightL--;
+    while (contrast(hslToHex(hsl.h, darkS, darkL), '#242424') < 6) darkL++;
     var lightPrimary = hsl.h + ' ' + lightS + '% ' + lightL + '%';
     var darkPrimary = hsl.h + ' ' + darkS + '% ' + darkL + '%';
     var lightApprox = hslToHex(hsl.h, lightS, lightL);
@@ -130,19 +133,13 @@ const BOOT_SCRIPT = `
     var lightFg = foreground(lightApprox);
     var darkFg = foreground(darkApprox);
 
-    root.style.setProperty('--primary', lightPrimary);
-    root.style.setProperty('--primary-foreground', lightFg);
-    root.style.setProperty('--ring', lightPrimary);
-    root.setAttribute('data-accent', raw === 'teal' || hex === DEFAULT_HEX ? 'teal' : 'custom');
+    root.style.setProperty('--primary', 'var(--estatecall-mode-primary, ' + lightPrimary + ')');
+    root.style.setProperty('--primary-foreground', 'var(--estatecall-mode-primary-foreground, ' + lightFg + ')');
+    root.style.setProperty('--ring', 'var(--primary)');
+    root.style.setProperty('--estatecall-dark-primary', darkPrimary);
+    root.style.setProperty('--estatecall-dark-primary-foreground', darkFg);
+    root.setAttribute('data-accent', preset ? preset.id : 'custom');
     root.setAttribute('data-accent-hex', hex);
-
-    var tag = document.getElementById('estatecall-accent-style');
-    if (!tag) {
-      tag = document.createElement('style');
-      tag.id = 'estatecall-accent-style';
-      document.head.appendChild(tag);
-    }
-    tag.textContent = '.dark{--primary:' + darkPrimary + ';--primary-foreground:' + darkFg + ';--ring:' + darkPrimary + ';}';
   } catch (e) {}
 })();
 `
