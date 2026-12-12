@@ -47,7 +47,7 @@ import { usePendingActions } from '@/hooks/use-pending-actions'
 export default function ListingsPage() {
   const confirm = useConfirm()
   const { actions, run } = usePendingActions()
-  const { canEdit } = useModuleAccess('listings')
+  const { canEdit, businessId } = useModuleAccess('listings')
   const { navigate } = useDashboardNavigation()
   const { currency } = useBusinessCurrency()
   const { websiteEnabled, loading: websiteStateLoading } = useWebsiteEnabled()
@@ -142,47 +142,45 @@ export default function ListingsPage() {
     void refreshAfterSave()
   }
 
-  const mutateListing = async (id: string, changes?: Partial<Pick<Listing, 'is_featured' | 'is_active'>>) => {
-    if (!canEdit || !businessId || pendingListings.current.has(id)) return
-    pendingListings.current.add(id)
+  const mutateListing = async (id: string, action: 'delete' | 'active', changes?: Pick<Listing, 'is_active'>) => {
+    if (!canEdit || !businessId) return
 
-    try {
-      if (!changes) {
-        const ok = await confirm({
-          title: 'Delete this listing?',
-          description: 'The listing and its photos will be permanently removed.',
-          confirmLabel: 'Delete listing',
-          destructive: true,
+    await run(id, action, async () => {
+      try {
+        if (!changes) {
+          const ok = await confirm({
+            title: 'Delete this listing?',
+            description: 'The listing and its photos will be permanently removed.',
+            confirmLabel: 'Delete listing',
+            destructive: true,
+          })
+          if (!ok) return
+
+          requireWrittenRow(await createClient().from('listings').delete()
+            .eq('id', id).eq('business_id', businessId).select('id').maybeSingle(),
+          'Could not confirm listing deletion. Refresh before retrying.')
+          setListings((current) => current.filter((listing) => listing.id !== id))
+          addToast({ title: 'Listing deleted', type: 'success', variant: 'compact' })
+        } else {
+          const saved = requireWrittenRow<Listing>(await createClient().from('listings').update(changes)
+            .eq('id', id).eq('business_id', businessId).select('*').maybeSingle(),
+          'Could not confirm the listing update. Refresh before retrying.')
+          setListings((current) => current.map((listing) => listing.id === id ? saved : listing))
+        }
+
+        await refreshAfterSave()
+      } catch (error) {
+        addToast({
+          title: error instanceof Error ? error.message : 'Could not confirm the listing change. Refresh before retrying.',
+          type: 'error',
+          variant: 'compact',
         })
-        if (!ok) return
-
-        requireWrittenRow(await createClient().from('listings').delete()
-          .eq('id', id).eq('business_id', businessId).select('id').maybeSingle(),
-        'Could not confirm listing deletion. Refresh before retrying.')
-        setListings((current) => current.filter((listing) => listing.id !== id))
-        addToast({ title: 'Listing deleted', type: 'success', variant: 'compact' })
-      } else {
-        const saved = requireWrittenRow<Listing>(await createClient().from('listings').update(changes)
-          .eq('id', id).eq('business_id', businessId).select('*').maybeSingle(),
-        'Could not confirm the listing update. Refresh before retrying.')
-        setListings((current) => current.map((listing) => listing.id === id ? saved : listing))
       }
-
-      await refreshAfterSave()
-    } catch (error) {
-      addToast({
-        title: error instanceof Error ? error.message : 'Could not confirm the listing change. Refresh before retrying.',
-        type: 'error',
-        variant: 'compact',
-      })
-    } finally {
-      pendingListings.current.delete(id)
-    }
+    })
   }
 
-  const deleteListing = (id: string) => mutateListing(id)
-  const toggleFeatured = (listing: Listing) => mutateListing(listing.id, { is_featured: !listing.is_featured })
-  const toggleActive = (listing: Listing) => mutateListing(listing.id, { is_active: !listing.is_active })
+  const deleteListing = (id: string) => mutateListing(id, 'delete')
+  const toggleActive = (listing: Listing) => mutateListing(listing.id, 'active', { is_active: !listing.is_active })
 
   const clearFilters = () => {
     setSearchQuery('')
