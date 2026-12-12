@@ -795,3 +795,221 @@ test('Phase 4 service dispatches only after a saved command and preserves a save
   assert.equal((await service.mutateAppointment(db, context, body)).appointment.id, 'saved-viewing')
   assert.deepEqual(events.slice(1), [['commit', body.requestId], ['dispatch', 'saved-viewing']])
 })
+
+const bookingTaskMigration = 'migrations/link_crm_booking_tasks.sql'
+const workTaskSql = 'SELECT crm_work_command($1,$2,$3,$4,$5,$6) AS result'
+const work = async (db, lead, command, values) => (await db.query(workTaskSql,
+  [agencyA, ownerA, lead, require('node:crypto').randomUUID(), command, JSON.stringify(values)])).rows[0].result
+const bookingActor = { actor: ownerA, source: 'viewings' }
+const nextAction = (kind, title) => ({ kind, title, dueAt: nextSlot(), timezone: 'UTC' })
+
+async function seedBookingWork(db) {
+  await db.query('INSERT INTO auth.users (id) VALUES ($1)', [ownerA])
+  await db.query("INSERT INTO businesses (id,user_id,name,slug) VALUES ($1,$2,'Agency','agency')", [agencyA, ownerA])
+  const clientId = (await db.query(
+    "INSERT INTO leads (business_id,name,created_by) VALUES ($1,'Viewing client',$2) RETURNING id",
+    [agencyA, ownerA],
+  )).rows[0].id
+  const { opportunityId, taskId } = await work(db, clientId, 'create', {
+    intent: 'buyer', title: 'Buy a townhome', stage: 'active_search', nextAction: nextAction('arrange_viewing', 'Arrange a showing'),
+  })
+  return { clientId, opportunityId, taskId }
+}
+
+const tasksFor = async (db, opportunityId) => (await db.query(
+  'SELECT * FROM crm_tasks WHERE opportunity_id=$1 ORDER BY title,id', [opportunityId],
+)).rows
+
+test('Phase 5 booking tasks install additively and move atomically through booking, retry, reschedule and completion', async (t) => {
+  const db = await createFixture()
+  t.after(() => db.close())
+  await replay(db, manifest.slice(0, manifest.indexOf(bookingTaskMigration)))
+  const { clientId, opportunityId, taskId } = await seedBookingWork(db)
+  const create = { command: 'create', clientId, name: 'Viewing client', scheduledAt: nextSlot(120) }
+  const oldBooking = await book(db, 'prior-booking', { ...create, scheduledAt: nextSlot() }, bookingActor)
+  const before = await tasksFor(db, opportunityId)
+  await replay(db, [bookingTaskMigration, bookingTaskMigration])
+  assert.deepEqual((await tasksFor(db, opportunityId)).map(({ id,version,state }) => ({ id,version,state })),
+    before.map(({ id,version,state }) => ({ id,version,state })))
+  assert.equal((await book(db, 'prior-booking', { ...create, scheduledAt: nextSlot() }, bookingActor)).appointment.id, oldBooking.appointment.id)
+  assert.equal((await tasksFor(db, opportunityId)).length, 1)
+
+  const booked = await book(db, 'phase5-book', create, bookingActor)
+  const appointmentId = booked.appointment.id
+  const first = await tasksFor(db, opportunityId)
+  const arranged = first.find((task) => task.id === taskId)
+  const prepare = first.find((task) => task.booking_step === 'prepare')
+  const outcome = first.find((task) => task.booking_step === 'outcome')
+  assert.equal(arranged.state, 'completed')
+  assert.equal(arranged.booking_appointment_id, appointmentId)
+  assert.equal(prepare.is_primary, true)
+  assert.equal(prepare.assigned_to, ownerA)
+  assert.equal(new Date(prepare.due_at).toISOString(), nextSlot(90))
+  assert.equal(new Date(outcome.due_at).toISOString(), nextSlot(165))
+  assert.equal((await book(db, 'phase5-book', create, bookingActor)).appointment.id, appointmentId)
+  assert.deepEqual(await tasksFor(db, opportunityId), first)
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM crm_activities WHERE kind='booking_tasks_create'")).rows[0].n, 1)
+
+  const failed = { command: 'reschedule', id: appointmentId, version: 1, scheduledAt: nextSlot() }
+  await assert.rejects(book(db, 'phase5-reschedule', failed, bookingActor), { code: '23P01' })
+  assert.deepEqual(await tasksFor(db, opportunityId), first)
+  const moved = await book(db, 'phase5-reschedule', { ...failed, scheduledAt: nextSlot(180) }, bookingActor)
+  assert.equal(moved.appointment.id, appointmentId)
+  const scheduled = await tasksFor(db, opportunityId)
+  assert.equal(scheduled.length, 3)
+  assert.equal(new Date(scheduled.find((task) => task.id === prepare.id).due_at).toISOString(), nextSlot(150))
+  assert.equal(new Date(scheduled.find((task) => task.id === outcome.id).due_at).toISOString(), nextSlot(225))
+
+  const completion = { command: 'complete', id: appointmentId, version: 2, outcome: 'Client asked for the floor plan' }
+  await book(db, 'phase5-complete', completion, bookingActor)
+  const completed = await tasksFor(db, opportunityId)
+  assert.equal(completed.find((task) => task.id === outcome.id).notes, completion.outcome)
+  assert.equal(completed.find((task) => task.id === outcome.id).state, 'completed')
+  assert.equal(completed.find((task) => task.id === prepare.id).state, 'cancelled')
+  const followUp = completed.find((task) => task.booking_step === 'follow_up')
+  assert.equal(followUp.is_primary, true)
+  assert.equal(followUp.booking_appointment_id, appointmentId)
+  await book(db, 'phase5-complete', completion, bookingActor)
+  assert.deepEqual(await tasksFor(db, opportunityId), completed)
+})
+
+test('Phase 5 booking tasks leave ambiguous opportunities alone and preserve unrelated primary work on cancellation', async (t) => {
+  const db = await createFixture()
+  t.after(() => db.close())
+  await replay(db, manifest)
+  const { clientId, opportunityId, taskId } = await seedBookingWork(db)
+  const seller = await work(db, clientId, 'create', {
+    intent: 'seller', title: 'Sell an apartment', nextAction: nextAction('arrange_viewing', 'Arrange a seller showing'),
+  })
+  const create = { command: 'create', clientId, name: 'Viewing client', scheduledAt: nextSlot() }
+  await book(db, 'ambiguous-showing', create, bookingActor)
+  assert.equal((await tasksFor(db, opportunityId)).length, 1)
+  assert.equal((await tasksFor(db, seller.opportunityId)).length, 1)
+  await work(db, clientId, 'task_complete', { taskId, version: 1, nextAction: nextAction('message','Confirm finance details') })
+  await work(db, clientId, 'task_add', { opportunityId, version: 1, task: nextAction('arrange_viewing', 'Arrange a second showing') })
+
+  const linked = await book(db, 'explicit-showing', { ...create, opportunityId, scheduledAt: nextSlot(60) }, bookingActor)
+  const bookingId = linked.appointment.id
+  const beforeCancel = await tasksFor(db, opportunityId)
+  const primary = beforeCancel.find((task) => task.is_primary && task.state === 'open')
+  assert.equal(primary.title, 'Confirm finance details')
+  assert.equal(beforeCancel.find((task) => task.title === 'Arrange a second showing').state, 'completed')
+  await db.query("INSERT INTO crm_booking_portal_tokens VALUES ('task-cancel-token',$1,now()+interval '1 day',NULL)",[bookingId])
+  const cancel = { command: 'cancel', id: bookingId, tokenHash: 'task-cancel-token', version: 1 }
+  await book(db, 'linked-customer-cancel', cancel, { source: 'portal' })
+  const afterCancel = await tasksFor(db, opportunityId)
+  assert.deepEqual(afterCancel.find((task) => task.id === primary.id), primary)
+  assert.equal(afterCancel.find((task) => task.booking_step === 'recovery').state, 'open')
+  assert.equal(afterCancel.find((task) => task.booking_step === 'recovery').is_primary, false)
+  assert.ok(afterCancel.filter((task) => ['prepare','outcome'].includes(task.booking_step)).every((task) => task.state==='cancelled'))
+  await book(db, 'linked-customer-cancel', cancel, { source: 'portal' })
+  assert.deepEqual(await tasksFor(db, opportunityId), afterCancel)
+  assert.equal((await tasksFor(db, seller.opportunityId)).length, 1)
+
+  const rebooked = await book(db, 'rebook-explicit', { ...create, opportunityId, scheduledAt: nextSlot(120) }, bookingActor)
+  await book(db, 'mark-no-show', { command: 'no_show', id: rebooked.appointment.id, version: 1, outcome: 'Waited 15 minutes' }, bookingActor)
+  const missed = (await tasksFor(db, opportunityId)).filter((task) => task.booking_appointment_id===rebooked.appointment.id)
+  assert.equal(missed.find((task) => task.booking_step==='outcome').outcome, 'no_show')
+  assert.equal(missed.find((task) => task.booking_step==='outcome').notes, 'Waited 15 minutes')
+  assert.equal(missed.find((task) => task.booking_step==='recovery').state, 'open')
+})
+
+test('Phase 5 booking tasks roll back the reservation and receipt if a task write fails', async (t) => {
+  const db = await createFixture()
+  t.after(() => db.close())
+  await replay(db, manifest)
+  const { clientId, opportunityId, taskId } = await seedBookingWork(db)
+  await db.exec(`
+    CREATE FUNCTION reject_prepare_fixture() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF NEW.booking_step='prepare' THEN RAISE EXCEPTION 'fixture_reject_prepare'; END IF;
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER reject_prepare_fixture BEFORE INSERT ON crm_tasks FOR EACH ROW EXECUTE FUNCTION reject_prepare_fixture();
+  `)
+  await assert.rejects(book(db, 'booking-rejects-task', {
+    command: 'create', clientId, name: 'Viewing client', scheduledAt: nextSlot(),
+  }, bookingActor), /fixture_reject_prepare/)
+  const tasks = await tasksFor(db, opportunityId)
+  assert.equal(tasks.length, 1)
+  assert.equal(tasks[0].id, taskId)
+  assert.equal(tasks[0].state, 'open')
+  const { rows: [persisted] } = await db.query(`SELECT
+    (SELECT count(*)::int FROM appointments) AS appointments,
+    (SELECT count(*)::int FROM crm_booking_commands) AS receipts,
+    (SELECT count(*)::int FROM crm_booking_outbox) AS outbox`)
+  assert.deepEqual(persisted, { appointments: 0, receipts: 0, outbox: 0 })
+})
+
+test('Phase 5 PostgreSQL concurrent booking and manual completion keep one primary next action', {
+  skip: !process.env.BOOKING_TEST_PG_MODULE || !process.env.BOOKING_TEST_PG_PORT,
+}, async (t) => {
+  const { Client } = require(process.env.BOOKING_TEST_PG_MODULE)
+  const config = { host: '127.0.0.1', port: Number(process.env.BOOKING_TEST_PG_PORT),
+    user: require('node:os').userInfo().username, database: 'postgres', connectionTimeoutMillis: 5000,
+    statement_timeout: 15000 }
+  const bookingDb = new Client(config)
+  const manualDb = new Client(config)
+  await bookingDb.connect()
+  t.after(() => bookingDb.end())
+  await manualDb.connect()
+  t.after(() => manualDb.end())
+  await bookingDb.query(fixtureSql)
+  await replay({ exec: (sql) => bookingDb.query(sql) }, manifest)
+  const { clientId, opportunityId, taskId } = await seedBookingWork(bookingDb)
+  const { rows: [{ pid }] } = await manualDb.query('SELECT pg_backend_pid() AS pid')
+  await bookingDb.query('BEGIN')
+  await book(bookingDb, 'book-task-wins', {
+    command: 'create', clientId, name: 'Viewing client', scheduledAt: nextSlot(),
+  }, bookingActor)
+  const contender = assert.rejects(work(manualDb, clientId, 'task_complete', {
+    taskId, version: 1, nextAction: nextAction('message','Manual replacement'),
+  }), /stale_work/)
+  try {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      await bookingDb.query('SELECT pg_stat_clear_snapshot()')
+      const { rows } = await bookingDb.query('SELECT wait_event_type FROM pg_stat_activity WHERE pid=$1', [pid])
+      if (rows[0]?.wait_event_type === 'Lock') break
+      if (attempt === 49) assert.fail('The manual update did not wait for the booking transaction.')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+  } finally {
+    await bookingDb.query('COMMIT')
+  }
+  await contender
+  const tasks = await tasksFor(bookingDb, opportunityId)
+  assert.equal(tasks.length, 3)
+  assert.equal(tasks.find((task) => task.id === taskId).state, 'completed')
+  assert.deepEqual(tasks.filter((task) => task.is_primary && task.state === 'open').map((task) => task.booking_step), ['prepare'])
+})
+
+test('Phase 5 booking tasks wait for voice approval and use the canonical WhatsApp client for recovery', async (t) => {
+  const db = await createFixture()
+  t.after(() => db.close())
+  await replay(db, manifest)
+  const { clientId, opportunityId, taskId } = await seedBookingWork(db)
+  const pending = await book(db, 'voice-pending-booking', {
+    command: 'create', clientId, name: 'Viewing client', scheduledAt: nextSlot(),
+  }, { source: 'website_voice' })
+  assert.equal(pending.appointment.status, 'pending')
+  const beforeApproval = await tasksFor(db, opportunityId)
+  assert.equal(beforeApproval.length, 1)
+  assert.equal(beforeApproval[0].state, 'open')
+  await book(db, 'approve-voice-work', { command: 'approve', id: pending.appointment.id, version: 1 }, bookingActor)
+  assert.equal((await tasksFor(db, opportunityId)).find((task) => task.id===taskId).state, 'completed')
+  await book(db, 'cancel-voice-work', { command: 'cancel', id: pending.appointment.id, version: 2 }, bookingActor)
+
+  const contact = (await db.query(
+    "INSERT INTO contacts (business_id,lead_id,phone_number,name) VALUES ($1,$2,'15550000187','Viewing client') RETURNING id",
+    [agencyA, clientId],
+  )).rows[0]
+  await db.query('INSERT INTO whatsapp_appointment_drafts (business_id,contact_id,data) VALUES ($1,$2,$3)',
+    [agencyA, contact.id, JSON.stringify({ bookingToken: 'wa-recovery-token' })])
+  const rebooked = await book(db, 'wa-recovery-token', {
+    command: 'create', contactId: contact.id, name: 'Viewing client', scheduledAt: nextSlot(60),
+  }, { source: 'whatsapp' })
+  const tasks = await tasksFor(db, opportunityId)
+  assert.equal(rebooked.appointment.lead_id, clientId)
+  assert.equal(tasks.find((task) => task.booking_step==='recovery').state, 'completed')
+  assert.equal(tasks.find((task) => task.booking_appointment_id===rebooked.appointment.id && task.booking_step==='prepare').is_primary, true)
+})

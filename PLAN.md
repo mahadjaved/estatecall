@@ -11,8 +11,8 @@
 | Phase 1 | Implemented, [PR #83](https://github.com/mahadjaved/estatecall/pull/83) merged as `65f40c6d`. Mahad confirmed it is working. |
 | Phase 2 | [PR #85](https://github.com/mahadjaved/estatecall/pull/85) merged. See [Agency deployment and handover](docs/agency-deployment.md). |
 | Phase 3 | [PR #87](https://github.com/mahadjaved/estatecall/pull/87) merged. See [CRM client identity and linked history](docs/crm-identity.md). |
-| Phase 4 | Shared booking implemented for review from `c058fd4`. See [booking rollout and rollback](docs/crm-booking.md). Requires a rehearsal on a restored staging project and live-channel verification before upgrade. |
-| Phase 5 | Independent work merged in [PR #88](https://github.com/mahadjaved/estatecall/pull/88) at `c058fd4`. See [CRM opportunities, next actions, and consent](docs/crm-opportunities.md). Automatic task transitions from bookings depend on Phase 4. |
+| Phase 4 | Shared booking implemented in [PR #89](https://github.com/mahadjaved/estatecall/pull/89). See [booking rollout and rollback](docs/crm-booking.md). Requires a rehearsal on a restored staging project and live-channel verification before upgrade. |
+| Phase 5 | Independent work merged in [PR #88](https://github.com/mahadjaved/estatecall/pull/88) at `c058fd4`. See [CRM opportunities, next actions, and consent](docs/crm-opportunities.md). The booking-to-task follow-up is ready for review on the Phase 4 branch. |
 
 This is the working project plan. Update this status table after each approved phase with the merged revision, verification results, and remaining work. The baseline findings below describe the revision originally reviewed. Check the current branch and the latest applicable changes before executing a phase. Keep each approved phase independently reviewable and report what changed, what was verified, and what is pending.
 
@@ -521,4 +521,4 @@ Inventory and back up before applying changes. Add nullable columns and tables, 
 | Opportunity scope | Thin buyer/seller pipelines with dated next actions. |
 | External inventory | Built-in listings for the pilot. Decide the external reference strategy before onboarding agencies that rely on other inventory. |
 
-**Phase 4 checkpoint:** Schedule, Viewings, website/widget, WhatsApp, and optional native voice use the shared booking command. Booking and reschedule commits, command receipts, legacy reservations, customer-access scope, and confirmation outbox behavior were checked locally. Hosted state and providers require the [restored-staging rehearsal](docs/crm-booking.md). This phase made no hosted migration or deployment changes. Automatic booking-to-task transitions remain a separate Phase 5 follow-up.
+**Phase 5 checkpoint:** The booking transaction completes matched arrange-viewing actions, creates preparation and outcome work, updates dates on reschedule, and creates a follow-up or recovery action on completion, cancellation, or no-show. The [additive migration and rollback](docs/crm-opportunities.md#bookings-and-next-actions) build on Phase 4. Verify the combined workflow on a restored staging project before applying the new migration to the live project.

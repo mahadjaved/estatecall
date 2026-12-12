@@ -1529,7 +1529,7 @@ export default function WhatsAppPage() {
         <AppointmentDialog
           businessId={businessId}
           origin="whatsapp"
-          contact={{ id: bookingContact.id, name: bookingContact.name || contactAddress(bookingContact), email: bookingContact.email, phone: bookingContact.phone_number }}
+          contact={{ id: bookingContact.id, clientId: bookingContact.lead_id, name: bookingContact.name || contactAddress(bookingContact), email: bookingContact.email, phone: bookingContact.phone_number }}
           canEdit={canEdit}
           restoreFocus={() => bookViewingRef.current?.focus()}
           onClose={() => setBookingContact(null)}

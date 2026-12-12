@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, type FormEvent } from 'react'
+import { DashboardLink } from '@/components/dashboard-navigation-progress'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { stages } from '@/lib/crm/work-contract'
@@ -19,6 +20,7 @@ interface Task {
   outcome: string | null
   notes: string | null
   finished_at: string | null
+  booking_appointment_id?: string | null
 }
 type Mode = { action: 'add' } | { action: 'defer' | 'start' | 'complete' | 'cancel'; task: Task }
 
@@ -105,6 +107,11 @@ export function NextActions({ clientId, opportunity, canEdit, now, onChanged }: 
           {label(task.kind)} · {status} · {new Date(task.finished_at || task.due_at).toLocaleString(undefined, { timeZone: task.timezone, timeZoneName: 'short' })}
         </p>
         {task.outcome && <p>{label(task.outcome)}</p>}
+        {task.booking_appointment_id && (
+          <DashboardLink className="text-primary hover:underline" href={'/admin/appointments?id=' + encodeURIComponent(task.booking_appointment_id)}>
+            Open appointment
+          </DashboardLink>
+        )}
         {task.notes && <p className="whitespace-pre-wrap break-words">{task.notes}</p>}
         {writable && !history && !mode && <div className="mt-2 flex flex-wrap gap-2">
           {task.state !== 'in_progress' && <Button size="sm" variant="outline" onClick={() => openMode({ action: 'start', task })}>Start</Button>}

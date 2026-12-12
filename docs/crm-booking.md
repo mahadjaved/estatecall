@@ -42,4 +42,4 @@ GRANT UPDATE ON public.reschedule_requests TO authenticated;
 
 The local database checks are in `tests/agency-deployment.test.cjs`. To run the two-connection test, use a fresh disposable PostgreSQL cluster on loopback, set `BOOKING_TEST_PG_PORT` and `BOOKING_TEST_PG_MODULE` to the port and absolute path of an installed `pg` package, then run `node --test --test-name-pattern='PostgreSQL concurrent' tests/agency-deployment.test.cjs`. The integration test initializes the empty `postgres` database with the Supabase-style fixture.
 
-Automatic booking-to-task transitions remain a follow-up.
+See [booking-to-task rollout](crm-opportunities.md#bookings-and-next-actions) for the separate Phase 5 migration and rollback.
