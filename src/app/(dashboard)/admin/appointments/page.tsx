@@ -71,6 +71,7 @@ export default function AppointmentsPage() {
   const [filter, setFilter] = useState('all')
   const [dialogOpen, setDialogOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const submitPending = useRef(false)
   const { actions: rescheduling, run } = usePendingActions()
   const [expandedId, setExpandedId] = useState<string | null>(null)
 
