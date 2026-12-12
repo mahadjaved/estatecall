@@ -1,7 +1,7 @@
 'use client'
 
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import { ArrowUpRight, Building2, CalendarDays, CalendarClock, MessageCircle, Users } from 'lucide-react'
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
+import { ArrowUpRight, Building2, CalendarDays, CalendarClock, KeyRound, MessageCircle, Users } from 'lucide-react'
 import { DashboardLink } from '@/components/dashboard-navigation-progress'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -25,7 +25,7 @@ const time = (value: string) => new Intl.DateTimeFormat(undefined, { hour: 'nume
 const number = (value: number) => value.toLocaleString()
 const plural = (value: number, singular: string, multiple = singular + 's') => value === 1 ? singular : multiple
 
-const linkClass = 'inline-flex min-h-11 items-center gap-1.5 rounded-sm text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+const linkClass = 'inline-flex min-h-11 items-center gap-1.5 rounded-sm text-sm font-medium text-foreground/80 underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 const buttonLink = cn(linkClass, 'text-left')
 
 function url(path: string, params: Record<string, string>) {
@@ -46,12 +46,29 @@ function duration(start: string, end: string) {
   return minutes === 0 ? '<1 min' : minutes + ' min'
 }
 
-function Headline({ children, note }: { children: ReactNode; note: string }) {
+function Headline({ children }: { children: ReactNode }) {
+  return <p className="text-xl font-semibold leading-tight tracking-tight tabular-nums sm:text-2xl">{children}</p>
+}
+
+function SpotlightCard({ children }: { children: ReactNode }) {
+  function trackPointer(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType === 'touch') return
+    const card = event.currentTarget
+    const bounds = card.getBoundingClientRect()
+    card.style.setProperty('--spot-x', (event.clientX - bounds.left) + 'px')
+    card.style.setProperty('--spot-y', (event.clientY - bounds.top) + 'px')
+    card.dataset.spotlight = 'on'
+  }
+
   return (
-    <div className="space-y-1">
-      <p className="text-2xl font-semibold leading-tight tracking-tight tabular-nums">{children}</p>
-      <p className="text-sm text-muted-foreground">{note}</p>
-    </div>
+    <Card
+      className={styles.card}
+      onPointerEnter={trackPointer}
+      onPointerMove={trackPointer}
+      onPointerLeave={(event) => { delete event.currentTarget.dataset.spotlight }}
+    >
+      <div className="relative flex h-full min-w-0 flex-col gap-3 p-4 sm:p-5">{children}</div>
+    </Card>
   )
 }
 
@@ -136,15 +153,14 @@ function Handoffs({ data, asOf, scope }: { data: WidgetData['handoffs']; asOf: s
 
   if (!total) return (
     <>
-      <Headline note="First human reply after handoff">No assigned chats waiting</Headline>
-      <p className="text-sm text-muted-foreground">A chat appears here when it’s handed to an agent and they haven’t replied yet.</p>
+      <div className={styles.empty}><Headline>No chats waiting</Headline></div>
       <WidgetLink href="/admin/whatsapp">Open WhatsApp</WidgetLink>
     </>
   )
 
   return (
     <>
-      <Headline note="Elapsed time since handoff, including overnight">
+      <Headline>
         {number(total)} waiting{data.rows[0] && ' · longest ' + duration(data.rows[0].assignedAt, asOf)}
       </Headline>
       <div>
@@ -178,7 +194,7 @@ function Handoffs({ data, asOf, scope }: { data: WidgetData['handoffs']; asOf: s
 function ViewingRow({ viewing }: { viewing: Viewing }) {
   return (
     <li className="relative border-l pl-4">
-      <span aria-hidden="true" className={cn('absolute -left-1 top-5 size-2 rounded-full border border-primary bg-card', viewing.status === 'confirmed' && 'bg-primary', viewing.hasChange && styles.changeDot)} />
+      <span aria-hidden="true" className={cn('absolute -left-1 top-5 size-2 rounded-full border border-muted-foreground bg-background', viewing.status === 'confirmed' && 'bg-muted-foreground', viewing.hasChange && styles.changeDot)} />
       <DashboardLink href={url('/admin/appointments', { id: viewing.id })} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 rounded-sm py-1.5 text-sm hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <time dateTime={viewing.scheduledAt} className="min-w-[4.5rem] font-semibold tabular-nums">{time(viewing.scheduledAt)}</time>
         <span className="min-w-0 flex-1 break-words">
@@ -199,16 +215,17 @@ function Viewings({ data, asOf }: { data: WidgetData['viewings']; asOf: string }
   const params = { from: asOf, to: data.end }
   if (!first) return (
     <>
-      <Headline note="Remaining scheduled and confirmed visits">No more viewings today</Headline>
-      {data.next ? <WidgetLink href={url('/admin/appointments', { id: data.next.id })}>Next viewing {dateTime(data.next.scheduledAt)}</WidgetLink>
-        : <p className="text-sm text-muted-foreground">No other viewings scheduled in the next seven days.</p>}
+      <div className={styles.empty}>
+        <Headline>No more viewings today</Headline>
+        {data.next && <WidgetLink href={url('/admin/appointments', { id: data.next.id })}>Next viewing {dateTime(data.next.scheduledAt)}</WidgetLink>}
+      </div>
       <WidgetLink href="/admin/appointments">Open viewings</WidgetLink>
     </>
   )
 
   return (
     <>
-      <Headline note={number(data.count) + ' remaining today'}>{time(first.scheduledAt)} · in {duration(asOf, first.scheduledAt)}</Headline>
+      <Headline>{time(first.scheduledAt)} · in {duration(asOf, first.scheduledAt)}</Headline>
       {data.changes > 0 && <WidgetLink href={url('/admin/appointments', { ...params, changes: '1' }) + '#pending-reschedules'}>
         {number(data.changes)} {plural(data.changes, 'viewing')} with a change request
       </WidgetLink>}
@@ -226,27 +243,26 @@ function Pipeline({ data, isOwner }: { data: WidgetData['pipeline']; isOwner: bo
   const unassigned = rows.reduce((sum, row) => sum + row.unassigned, 0)
   const qualified = rows[0]
   const max = Math.max(1, ...rows.map((row) => row.assigned + row.unassigned))
-  const note = isOwner ? 'Open leads by current stage' : 'Leads currently assigned to you'
   const headline = !total ? 'No open leads'
-    : !isOwner ? number(total) + ' open ' + plural(total, 'lead')
+    : !isOwner ? number(total) + ' open ' + plural(total, 'lead') + ' assigned to you'
       : qualified.unassigned ? number(qualified.unassigned) + ' of ' + number(qualified.assigned + qualified.unassigned) + ' qualified unassigned'
         : unassigned ? number(unassigned) + ' open ' + plural(unassigned, 'lead') + ' unassigned'
           : 'All ' + number(total) + ' open leads assigned'
   const pipelineUrl = (status: string, assignment = isOwner ? '' : 'mine') => url('/admin/leads', { status, assignment })
   return (
     <>
-      <Headline note={note}>
+      <Headline>
         {unassigned > 0
-          ? <DashboardLink className={cn(linkClass, 'text-2xl')} href={pipelineUrl(qualified.unassigned ? 'qualified' : 'open', 'unassigned')}>{headline}</DashboardLink>
+          ? <DashboardLink className={cn(linkClass, 'text-xl font-semibold leading-tight text-foreground sm:text-2xl')} href={pipelineUrl(qualified.unassigned ? 'qualified' : 'open', 'unassigned')}>{headline}</DashboardLink>
           : headline}
       </Headline>
-      {total > 0 ? <ul className="space-y-1">
-        {rows.map(({ stage, assigned, unassigned }) => {
+      {total > 0 ? <ul className="divide-y divide-border/60">
+        {rows.filter((row) => row.assigned + row.unassigned > 0).map(({ stage, assigned, unassigned }) => {
           const total = assigned + unassigned
           return (
-            <li key={stage} className="grid grid-cols-[minmax(4.75rem,1fr)_minmax(2.5rem,2fr)_auto] items-center gap-x-2 text-sm">
+            <li key={stage} className="grid grid-cols-[4.75rem_minmax(1.5rem,1fr)_auto] items-center gap-x-3 text-sm">
               <DashboardLink className={cn(linkClass, 'capitalize')} href={pipelineUrl(stage)}>{stage}<span className="sr-only"> leads</span></DashboardLink>
-              <div className="flex h-3 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+              <div className="flex h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
                 <span className={styles.assigned} style={{ width: 100 * assigned / max + '%' }} />
                 <span className={styles.unassigned} style={{ width: 100 * unassigned / max + '%' }} />
               </div>
@@ -254,12 +270,13 @@ function Pipeline({ data, isOwner }: { data: WidgetData['pipeline']; isOwner: bo
                 <span>{number(total)}<span className="sr-only"> total</span></span>
                 {isOwner && (unassigned > 0
                   ? <DashboardLink className={cn(linkClass, styles.changeLabel, 'text-xs')} href={pipelineUrl(stage, 'unassigned')}>{number(unassigned)} unassigned<span className="sr-only"> {stage}</span></DashboardLink>
-                  : <span className="text-xs text-muted-foreground">0 unassigned</span>)}
+                  : null)}
               </div>
             </li>
           )
         })}
-      </ul> : <WidgetLink href="/admin/leads">Open clients</WidgetLink>}
+      </ul> : null}
+      <WidgetLink href={total ? pipelineUrl('open') : '/admin/leads'}>{total ? 'View open leads' : 'Open clients'}</WidgetLink>
     </>
   )
 }
@@ -267,47 +284,52 @@ function Pipeline({ data, isOwner }: { data: WidgetData['pipeline']; isOwner: bo
 const INVENTORY_LABELS = { for_sale: 'For sale', for_rent: 'For rent', other: 'Other type' }
 
 function Inventory({ data, isOwner }: { data: WidgetData['inventory']; isOwner: boolean }) {
-  const rows = data.rows.slice().sort((a, b) => Object.keys(INVENTORY_LABELS).indexOf(a.type) - Object.keys(INVENTORY_LABELS).indexOf(b.type))
+  const rows = (['for_sale', 'for_rent', 'other'] as const).flatMap((type) => data.rows.filter((row) => row.type === type))
   const rowTotal = (row: WidgetData['inventory']['rows'][number]) => row.published + row.unpublished + row.unknown
   const total = rows.reduce((sum, row) => sum + rowTotal(row), 0)
   const unpublished = rows.reduce((sum, row) => sum + row.unpublished, 0)
   const unknown = rows.reduce((sum, row) => sum + row.unknown, 0)
-  const max = Math.max(1, ...rows.map(rowTotal))
   const listingsUrl = (type = '', published = '') => url('/admin/listings', { status: 'available', type, published, assignment: isOwner ? '' : 'mine' })
-  const tiles = total <= 60
+
+  if (!total) return (
+    <>
+      <div className={styles.empty}><Headline>No available listings</Headline></div>
+      <WidgetLink href="/admin/listings">Open listings</WidgetLink>
+    </>
+  )
 
   return (
     <>
-      <Headline note={isOwner ? 'Current listings marked available' : 'Available listings assigned to you'}>
-        {!total ? 'No available listings' : unpublished > 0
-          ? <DashboardLink href={listingsUrl('', 'false')} className={cn(linkClass, 'text-2xl')}>
-            {number(unpublished)} of {number(total)} available unpublished
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <Headline>{number(total)} {isOwner ? 'available' : 'assigned to you'}</Headline>
+        {!unpublished && !unknown && <span className={styles.status}>All published</span>}
+        {unpublished > 0 && (
+          <DashboardLink href={listingsUrl('', 'false')} className={cn(linkClass, styles.attention)}>
+            {number(unpublished)} unpublished <ArrowUpRight className="size-3.5" aria-hidden="true" />
           </DashboardLink>
-          : unknown ? number(unknown) + ' with unknown publication'
-            : 'All ' + number(total) + ' available listings published'}
-      </Headline>
+        )}
+        {unknown > 0 && <span className="text-sm text-muted-foreground">{number(unknown)} with unknown status</span>}
+      </div>
       <ul className={styles.inventory}>
-        {rows.map((row) => (
-          <li key={row.type} className="space-y-1">
-            <div className="flex flex-wrap items-center justify-between gap-x-2 text-sm">
-              <DashboardLink href={listingsUrl(row.type)} className={linkClass}>{INVENTORY_LABELS[row.type]} · {number(rowTotal(row))}</DashboardLink>
+        {rows.map((row) => {
+          const Icon = row.type === 'for_rent' ? KeyRound : Building2
+          return (
+            <li key={row.type} className="flex flex-wrap items-center justify-between gap-x-3 px-3">
+              <DashboardLink href={listingsUrl(row.type)} className={cn(linkClass, 'min-w-0')}>
+                <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                {INVENTORY_LABELS[row.type]}
+                <span className="pl-1 font-semibold tabular-nums text-foreground">{number(rowTotal(row))}</span>
+              </DashboardLink>
               {row.unpublished > 0
-                ? <DashboardLink href={listingsUrl(row.type, 'false')} className={cn(linkClass, styles.changeLabel)}>{number(row.unpublished)} unpublished<span className="sr-only"> {INVENTORY_LABELS[row.type].toLowerCase()}</span></DashboardLink>
-                : <span className="text-muted-foreground">0 unpublished</span>}
-            </div>
-            <div className={cn("flex h-3 overflow-hidden rounded-sm bg-muted", tiles && styles.barFallback)} aria-hidden="true">
-              <span className={styles.published} style={{ width: 100 * row.published / max + '%' }} />
-              <span className={styles.unassigned} style={{ width: 100 * row.unpublished / max + '%' }} />
-              <span className={styles.unknown} style={{ width: 100 * row.unknown / max + '%' }} />
-            </div>
-            {tiles && <div className={styles.tiles} aria-hidden="true">
-              {Array.from({ length: rowTotal(row) }, (_, index) => <i key={index} className={index < row.published ? styles.published : index < row.published + row.unpublished ? styles.unassigned : styles.unknown} />)}
-            </div>}
-            <p className="text-xs text-muted-foreground">{number(row.published)} published{row.unknown ? ' · ' + number(row.unknown) + ' unknown' : ''}</p>
-          </li>
-        ))}
+                ? <DashboardLink href={listingsUrl(row.type, 'false')} className={cn(linkClass, styles.attention, 'text-xs')}>
+                  {number(row.unpublished)} unpublished<span className="sr-only"> {INVENTORY_LABELS[row.type].toLowerCase()}</span>
+                </DashboardLink>
+                : row.unknown > 0 && <span className="text-xs tabular-nums text-muted-foreground">{number(row.unknown)} unknown</span>}
+            </li>
+          )
+        })}
       </ul>
-      <WidgetLink href={total ? listingsUrl() : '/admin/listings'}>{total ? 'Review available listings' : 'Open listings'}</WidgetLink>
+      <WidgetLink href={listingsUrl()}>Review listings</WidgetLink>
     </>
   )
 }
@@ -320,12 +342,13 @@ function WidgetGrid({ keys, render }: { keys: readonly WidgetKey[]; render: (key
         {keys.map((key) => {
           const Icon = ICONS[key]
           return (
-            <Card key={key} className={'min-w-0 space-y-3 p-4 sm:p-5'}>
-              <h2 className="flex items-center gap-2 text-base font-semibold">
-                <Icon className="size-4 text-primary" aria-hidden="true" />{TITLES[key]}
+            <SpotlightCard key={key}>
+              <h2 className="flex items-center gap-2.5 text-sm font-medium text-muted-foreground">
+                <span className={styles.icon}><Icon className="size-4" aria-hidden="true" /></span>
+                {TITLES[key]}
               </h2>
               {render(key)}
-            </Card>
+            </SpotlightCard>
           )
         })}
       </div>
