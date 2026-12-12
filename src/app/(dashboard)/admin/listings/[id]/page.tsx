@@ -206,6 +206,14 @@ function ListingDetailPage({ listingId }: { listingId: string }) {
               <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Star className="size-3.5" />Featured</span>
             )}
           </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
+            <p className="text-xl sm:text-2xl"><ListingPrice listing={listing} currency={currency} /></p>
+            {listing.virtual_tour_url && (
+              <Button asChild variant="ghost" size="sm" className="-ml-2">
+                <a href={listing.virtual_tour_url} target="_blank" rel="noopener noreferrer">Open virtual tour<ArrowUpRight /></a>
+              </Button>
+            )}
+          </div>
         </div>
         {canEdit && (
           <div className="flex shrink-0 items-center gap-2">
@@ -293,17 +301,7 @@ function ListingDetailPage({ listingId }: { listingId: string }) {
         </div>
 
         <aside className="min-w-0 space-y-5 border-t pt-5 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
-          <div>
-            <p className="text-sm text-muted-foreground">{listing.listing_type === 'for_rent' ? 'Rent' : 'Asking price'}</p>
-            <p className="mt-1 text-2xl"><ListingPrice listing={listing} currency={currency} /></p>
-            {listing.virtual_tour_url && (
-              <Button asChild variant="outline" size="sm" className="mt-3">
-                <a href={listing.virtual_tour_url} target="_blank" rel="noopener noreferrer">Open virtual tour<ArrowUpRight /></a>
-              </Button>
-            )}
-          </div>
-
-          <section className="space-y-4 border-t pt-5">
+          <section className="space-y-4">
             <h2 className="text-base font-semibold">Listing settings</h2>
             {canEdit && (
               <div className="space-y-2">
