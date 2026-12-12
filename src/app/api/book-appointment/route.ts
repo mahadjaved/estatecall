@@ -1,3 +1,4 @@
+import { sessionKeyPattern } from '@/lib/crm/identity'
 import { resolveDeploymentBusiness } from '@/lib/business/deployment-context'
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
@@ -143,6 +144,8 @@ export async function POST(request: Request) {
       .from('appointments')
       .insert({
         business_id: business.id,
+        ...(typeof body.chat_session_id === 'string' && sessionKeyPattern.test(body.chat_session_id)
+          ? { crm_website_session_id: body.chat_session_id } : {}),
         lead_name,
         lead_email,
         lead_phone,
@@ -151,7 +154,7 @@ export async function POST(request: Request) {
         notes: notes || null,
         status: 'scheduled',
       })
-      .select()
+      .select('id, business_id, lead_name, lead_email, lead_phone, scheduled_at, timezone, notes, status, created_at')
       .single()
 
     if (error) {

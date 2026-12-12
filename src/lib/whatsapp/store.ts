@@ -66,13 +66,15 @@ export async function upsertContactDetailed({
 
   if (existing) {
     const contact = existing as StoredContact
-    if (name && name !== contact.name) {
+    if (!contact.lead_id && name && name !== contact.name) {
       const { data: updated } = await supabase
         .from('contacts')
         .update({ name })
         .eq('id', contact.id)
+        .eq('business_id', businessId)
+        .is('lead_id', null)
         .select('*')
-        .single()
+        .maybeSingle()
       return { contact: (updated as StoredContact) || contact, created: false }
     }
     return { contact, created: false }
@@ -277,46 +279,6 @@ export async function markConversationRead(contactId: string): Promise<void> {
 }
 
 /** Ensure a WhatsApp sender exists in the CRM leads table. */
-export async function ensureLead(businessId: string, phoneNumber: string, name?: string | null): Promise<void> {
-  const supabase = createServiceClient()
-  if (!supabase) return
-
-  const phone = normalizePhone(phoneNumber)
-  const { data: existing } = await supabase
-    .from('leads')
-    .select('id, name')
-    .eq('business_id', businessId)
-    .eq('phone', phone)
-    .limit(1)
-    .maybeSingle()
-
-  if (existing) {
-    if (name && (existing as { name: string }).name === 'WhatsApp Lead') {
-      await supabase.from('leads').update({ name }).eq('id', (existing as { id: string }).id)
-    }
-    await supabase
-      .from('contacts')
-      .update({ lead_id: (existing as { id: string }).id })
-      .eq('business_id', businessId)
-      .eq('phone_number', phone)
-    return
-  }
-
-  const { data: created } = await supabase.from('leads').insert({
-    business_id: businessId,
-    name: name || 'WhatsApp Lead',
-    phone,
-    source: 'whatsapp',
-  }).select('id').single()
-  if (created?.id) {
-    await supabase
-      .from('contacts')
-      .update({ lead_id: created.id })
-      .eq('business_id', businessId)
-      .eq('phone_number', phone)
-  }
-}
-
 /**
  * A new inbound after closure starts a fresh query: release the old agent,
  * reset the AI budget, and close the old assignment history row.

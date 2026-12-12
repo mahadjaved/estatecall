@@ -111,6 +111,7 @@ export interface QuickReply {
 }
 
 export interface LeadRef {
+  version?: number
   id: string
   name: string
   email: string | null

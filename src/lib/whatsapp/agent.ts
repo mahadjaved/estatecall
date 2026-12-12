@@ -1,3 +1,4 @@
+import { resolveClient } from '@/lib/crm/identity'
 /**
  * WhatsApp AI agent.
  *
@@ -25,7 +26,6 @@ import { resolveAgentForTurn } from '@/lib/ai/agent-resolver'
 import { knowledgeQueryForTurn } from '@/lib/ai/query'
 import { createServiceClient } from './supabase'
 import { getConversationHistory } from './store'
-import { normalizePhone } from './graph'
 import type { MessageSender } from './types'
 
 export interface BookingDraft {
@@ -230,74 +230,6 @@ async function searchListings(businessId: string, args: Record<string, unknown>)
 
   const { data } = await q.limit(8)
   return (data || []) as ListingRow[]
-}
-
-async function saveLead(businessId: string, fallbackPhone: string, args: Record<string, string | undefined>) {
-  const supabase = createServiceClient()
-  if (!supabase) return
-
-  const phone = normalizePhone(args.phone || fallbackPhone)
-  type LeadRow = { id: string; notes: string | null }
-  let existing: LeadRow | null = null
-
-  if (args.email) {
-    const { data } = await supabase
-      .from('leads')
-      .select('id, notes')
-      .eq('business_id', businessId)
-      .eq('email', args.email)
-      .limit(1)
-      .maybeSingle()
-    existing = (data as LeadRow | null) ?? null
-  }
-
-  if (!existing && phone) {
-    const { data } = await supabase
-      .from('leads')
-      .select('id, notes')
-      .eq('business_id', businessId)
-      .eq('phone', phone)
-      .limit(1)
-      .maybeSingle()
-    existing = (data as LeadRow | null) ?? null
-  }
-
-  if (existing) {
-    const prior = existing.notes || ''
-    const incoming = args.notes || ''
-    const notes = incoming && !prior.includes(incoming) ? [prior, incoming].filter(Boolean).join('\n') : prior || incoming
-
-    const update: Record<string, unknown> = { phone }
-    if (args.name) update.name = args.name
-    if (args.email) update.email = args.email
-    if (notes) update.notes = notes
-    await supabase.from('leads').update(update).eq('id', existing.id)
-    return
-  }
-
-  await supabase.from('leads').insert({
-    business_id: businessId,
-    name: args.name || 'WhatsApp Lead',
-    email: args.email || null,
-    phone,
-    source: 'whatsapp',
-    notes: args.notes || null,
-  })
-}
-
-async function createAppointment(businessId: string, fallbackPhone: string, agentId: string | null, args: Record<string, string | undefined>) {
-  const supabase = createServiceClient()
-  if (!supabase) return
-  const payload: Record<string, unknown> = {
-    business_id: businessId,
-    lead_name: args.lead_name || 'WhatsApp Lead',
-    lead_email: args.lead_email || null,
-    lead_phone: normalizePhone(args.lead_phone || fallbackPhone),
-    scheduled_at: args.preferred_time || new Date().toISOString(),
-    notes: args.notes || null,
-  }
-  if (agentId) payload.agent_id = agentId
-  await supabase.from('appointments').insert(payload)
 }
 
 /**
@@ -583,9 +515,24 @@ export async function generateWhatsAppReply(params: {
             })
           }
         } else if (call.name === 'collect_lead_info') {
-          await saveLead(params.businessId, params.customerPhone, args)
+          const db = createServiceClient()
+          let saved = false
+          if (db) {
+            try {
+              await resolveClient(db, {
+                businessId: params.businessId, source: 'whatsapp',
+                contactId: params.contactId, eventId: 'details:' + params.contactId,
+                profile: args, listingId: reply.listingId || undefined,
+              })
+              saved = true
+            } catch {
+              console.warn('[whatsapp] Could not record intake details')
+            }
+          }
           responses.push({
-            functionResponse: { name: call.name, response: { success: true, message: 'Lead saved.' } },
+            functionResponse: { name: call.name, response: {
+              success: saved, message: saved ? 'Inquiry details saved for the team.' : 'Could not save inquiry details.',
+            } },
           })
         } else if (call.name === 'schedule_appointment') {
           // For new flow, don't book immediately - treat as draft for YES/NO confirmation

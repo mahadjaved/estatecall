@@ -16,7 +16,8 @@ import { customerWindowEnds, renderTemplate, templateComponents } from '@/lib/wh
 import { sendAndRecordText, sendAndRecordTemplate, sendAndRecordMedia, sendAndRecordInteractive } from '@/lib/whatsapp/outbound'
 import { privateWhatsappMediaBucket } from '@/lib/whatsapp/media'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
-import { ensureLead, markConversationRead, upsertContactDetailed } from '@/lib/whatsapp/store'
+import { resolveClient } from '@/lib/crm/identity'
+import { markConversationRead, upsertContactDetailed } from '@/lib/whatsapp/store'
 import { dispatchNewContactToFlows } from '@/lib/flows/engine'
 import type { StoredContact } from '@/lib/whatsapp/types'
 import type { OutboundMediaType } from '@/lib/whatsapp/graph'
@@ -122,7 +123,12 @@ export async function POST(request: NextRequest) {
     const upserted = await upsertContactDetailed({ businessId: auth.businessId, phoneNumber: phone })
     contact = upserted.contact
     if (contact) {
-      await ensureLead(auth.businessId, phone)
+      if (!contact.lead_id) {
+        await resolveClient(supabase, {
+          businessId: auth.businessId, source: 'whatsapp', contactId: contact.id,
+          eventId: 'outbound:' + contact.id, actorId: auth.userId,
+        }).catch(() => console.warn('[whatsapp] Could not link the outbound contact to CRM'))
+      }
       // An agent starting a thread with a new number creates a contact
       // just as an inbound message does, so `new_contact` flows fire on
       // this path too. Fire-and-forget — it must not delay the send.

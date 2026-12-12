@@ -14,6 +14,7 @@ export interface BookingData {
   preferred_time: string
   timezone?: string
   notes?: string
+  chat_session_id?: string
 }
 
 interface PersistedChat {
@@ -194,6 +195,7 @@ export function useChat(businessName?: string, businessSlug?: string, visitorEma
     }))
 
     try {
+      const sessionId = getSessionId(businessSlug)
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -201,6 +203,7 @@ export function useChat(businessName?: string, businessSlug?: string, visitorEma
           messages: messagesRef.current,
           businessName,
           businessSlug,
+          sessionId,
           visitorEmail,
           timezone: getTimezone(),
           channel: options?.channel || 'website',
@@ -217,7 +220,7 @@ export function useChat(businessName?: string, businessSlug?: string, visitorEma
       const data = await res.json()
       const rawReply = data.text || 'I could not process that request.'
       const { cleanText, bookingData: rawBookingData } = parseBookingData(rawReply)
-      const bookingData = rawBookingData ? { ...rawBookingData, timezone: getTimezone() } : null
+      const bookingData = rawBookingData ? { ...rawBookingData, timezone: getTimezone(), chat_session_id: sessionId } : null
       const modelMsg: ChatMessage = { role: 'model', parts: cleanText }
 
       messagesRef.current = [...messagesRef.current, modelMsg]
@@ -250,6 +253,7 @@ export function useChat(businessName?: string, businessSlug?: string, visitorEma
     messagesRef.current = []
     if (businessSlug && typeof window !== 'undefined') {
       localStorage.removeItem(getStorageKey(businessSlug))
+      sessionStorage.removeItem(`estatecall_session_v2_${businessSlug}`)
     }
     setState({ messages: [], isLoading: false, error: null, bookingData: null })
   }, [businessSlug])

@@ -40,6 +40,7 @@ export default function ContactSidebar({ conversation, readOnly = false, onClose
   const [company, setCompany] = useState('')
   const [savingProfile, setSavingProfile] = useState(false)
   const [savedProfile, setSavedProfile] = useState(false)
+  const [profileError, setProfileError] = useState('')
 
   const [noteDraft, setNoteDraft] = useState('')
   const [addingNote, setAddingNote] = useState(false)
@@ -74,17 +75,26 @@ export default function ContactSidebar({ conversation, readOnly = false, onClose
 
   const saveProfile = async () => {
     setSavingProfile(true)
-    const res = await fetch(`/api/crm/contacts/${conversation.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, email, company }),
-    })
-    if (res.ok) {
-      onUpdated({ name: name || null, email: email || null, company: company || null })
+    setProfileError('')
+    try {
+      const res = await fetch(`/api/crm/contacts/${conversation.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...(name.trim() || lead ? { name } : {}), email, company, version: lead?.version,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Could not save contact profile.')
+      setLead(data.lead ?? lead)
+      onUpdated({ name: data.contact.name, email: data.contact.email, company: data.contact.company })
       setSavedProfile(true)
       setTimeout(() => setSavedProfile(false), 2000)
+    } catch (reason) {
+      setProfileError(reason instanceof Error ? reason.message : 'Could not save contact profile.')
+    } finally {
+      setSavingProfile(false)
     }
-    setSavingProfile(false)
   }
 
   const attachTag = async (tag: Tag) => {
@@ -238,6 +248,7 @@ export default function ContactSidebar({ conversation, readOnly = false, onClose
                 {savingProfile ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : savedProfile ? <Check className="w-3.5 h-3.5" /> : null}
                 {savedProfile ? 'Saved' : 'Save details'}
               </button>
+              {profileError && <p role="alert" className="text-sm text-destructive">{profileError}</p>}
               {lead && (
                 <div className="text-[11px]" style={{ color: WA.textSecondary, marginTop: '2px', lineHeight: 1.5 }}>
                   Linked to CRM lead{lead.source ? ` (source: ${lead.source})` : ''}. Changes sync both ways.
