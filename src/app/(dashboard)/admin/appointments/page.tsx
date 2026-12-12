@@ -1,9 +1,7 @@
 'use client'
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
-import { useForm } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
-import { z } from 'zod'
+import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import {
   Plus,
   Loader2,
@@ -18,30 +16,19 @@ import { addToast } from '@/lib/toast-store'
 import { usePendingActions } from '@/hooks/use-pending-actions'
 import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
-import { requireWrittenRow } from '@/lib/crm/write-result'
+import { AppointmentDialog } from '../calendar/appointment-dialog'
+import { saveViewing } from '@/lib/crm/booking/client'
+import { statusCommand } from '@/lib/crm/booking/contract'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { DataTable, type BulkAction } from '@/components/ui/data-table'
 import { useConfirm } from '@/components/ui/confirm-dialog'
 import { createColumns, APPOINTMENT_STATUSES, type Appointment } from './columns'
-
-const appointmentSchema = z.object({
-  lead_name: z.string().min(1, 'Lead name is required'),
-  lead_email: z.string().email('Invalid email').optional().or(z.literal('')),
-  lead_phone: z.string().optional(),
-  scheduled_at: z.string().min(1, 'Date and time is required'),
-  notes: z.string().optional(),
-})
-
-type AppointmentForm = z.infer<typeof appointmentSchema>
 
 interface RescheduleRequest {
   id: string
@@ -51,6 +38,7 @@ interface RescheduleRequest {
   client_name: string | null
   new_scheduled_at: string
   status: string
+  appointment_version?: number | null
   created_at: string
 }
 
@@ -58,11 +46,49 @@ const STATUS_OPTIONS = [
   { value: 'all', label: 'All statuses' },
   ...APPOINTMENT_STATUSES.map((status) => ({
     value: status,
-    label: status.charAt(0).toUpperCase() + status.slice(1),
+    label: status === 'no_show' ? 'No-show' : status.charAt(0).toUpperCase() + status.slice(1),
   })),
 ]
 
 export default function AppointmentsPage() {
+  return <Suspense fallback={null}><Appointments /></Suspense>
+}
+
+function Appointments() {
+  const searchParams = useSearchParams()
+  const linkedId = searchParams.get('id')
+  const pathname = usePathname()
+  const router = useRouter()
+  const [linkedResult, setLinkedResult] = useState<{ id: string; appointment?: Appointment; error?: string } | null>(null)
+  const [dialogAppointment, setDialogAppointment] = useState<Appointment | null>(null)
+  const { businessId } = useModuleAccess('viewings')
+  const requestKeys = useRef(new Map<string, string>())
+  useEffect(() => {
+    const id = linkedId
+    if (!id) return
+    const controller = new AbortController()
+    async function loadViewing(id: string) {
+      try {
+        const response = await fetch('/api/crm/appointments/' + encodeURIComponent(id), { signal: controller.signal })
+        const body = await response.json()
+        if (!response.ok) throw new Error(body.error)
+        setLinkedResult({ id, appointment: body.appointment })
+      } catch (error) {
+        if (!controller.signal.aborted) setLinkedResult({ id, error: error instanceof Error ? error.message : 'Viewing unavailable.' })
+      }
+    }
+    void loadViewing(id)
+    return () => controller.abort()
+  }, [linkedId])
+  const linked = linkedResult?.id === linkedId ? linkedResult : null
+  function dismissLinkedViewing() {
+    if (!linkedId) return
+    const params = new URLSearchParams(searchParams)
+    params.delete('id')
+    const query = params.toString()
+    router.replace(query ? pathname + '?' + query : pathname, { scroll: false })
+  }
+
   const confirm = useConfirm()
   const { canEdit } = useModuleAccess('viewings')
   const [appointments, setAppointments] = useState<Appointment[]>([])
@@ -70,19 +96,8 @@ export default function AppointmentsPage() {
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState('all')
   const [dialogOpen, setDialogOpen] = useState(false)
-  const [submitting, setSubmitting] = useState(false)
-  const submitPending = useRef(false)
   const { actions: rescheduling, run } = usePendingActions()
   const [expandedId, setExpandedId] = useState<string | null>(null)
-
-  const {
-    register,
-    handleSubmit,
-    reset,
-    formState: { errors },
-  } = useForm<AppointmentForm>({
-    resolver: zodResolver(appointmentSchema),
-  })
 
   const fetchData = useCallback(async () => {
     try {
@@ -131,160 +146,54 @@ export default function AppointmentsPage() {
     fetchData()
   }, [fetchData])
 
-  const onSubmit = async (data: AppointmentForm) => {
-    if (!canEdit || submitPending.current) return
-    submitPending.current = true
-    setSubmitting(true)
-
-    try {
-      const supabase = createClient()
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) throw new Error('Sign in again to continue.')
-
-      const business = await getAccessibleBusiness(supabase, user, 'id')
-      if (!business) throw new Error('No accessible agency was found.')
-
-      const name = data.lead_name.trim()
-      if (!name) throw new Error('Enter a client name.')
-
-      const time = new Date(data.scheduled_at)
-      if (!Number.isFinite(time.getTime())) throw new Error('Enter a valid date and time.')
-
-      const saved = requireWrittenRow(await supabase.from('appointments').insert({
-        business_id: business.id,
-        lead_name: name,
-        lead_email: data.lead_email?.trim() || null,
-        lead_phone: data.lead_phone?.trim() || null,
-        scheduled_at: time.toISOString(),
-        notes: data.notes?.trim() || null,
-      }).select('id').maybeSingle(), 'Could not confirm the save. Check the list before retrying.')
-
-      setDialogOpen(false)
-      reset()
-      addToast({ title: 'Viewing saved', type: 'success', variant: 'compact' })
-
-      try {
-        const { error } = await supabase.from('notifications').insert({
-          business_id: business.id,
-          type: 'appointment',
-          ref_id: saved.id,
-          title: 'New Appointment',
-          description: `Appointment with ${name} scheduled`,
-        })
-        if (error) throw error
-      } catch {
-        addToast({ title: 'Viewing saved. The notification could not be sent.', type: 'info', variant: 'compact' })
-      }
-
-      if (!await fetchData()) {
-        addToast({ title: 'Viewing saved. Refresh the page to see the latest records.', type: 'info', variant: 'compact' })
-      }
-    } catch (error) {
-      addToast({
-        title: error instanceof Error ? error.message : 'Could not confirm the save. Check the list before retrying.',
-        type: 'error',
-        variant: 'compact',
-      })
-    } finally {
-      submitPending.current = false
-      setSubmitting(false)
-    }
-  }
+  const saveStatus = useCallback(async (appointment: Appointment, status: string) => {
+    const command = statusCommand(appointment.status, status)
+    if (!command || command === 'edit') throw new Error('This viewing cannot move to that status.')
+    const saved = await saveViewing<Appointment>(requestKeys.current, {
+      command, origin: 'viewings', id: appointment.id, version: appointment.booking_version,
+    })
+    setAppointments((current) => current.map((item) => item.id === saved.id ? saved : item))
+  }, [])
 
   const updateStatus = useCallback(async (appointment: Appointment, status: string) => {
     if (!canEdit) return
-    const supabase = createClient()
-    const { error } = await supabase
-      .from('appointments')
-      .update({ status })
-      .eq('id', appointment.id)
-    if (error) {
-      addToast({ title: error.message, type: 'error', variant: 'compact' })
-      return
+    try {
+      await saveStatus(appointment, status)
+      addToast({ title: 'Viewing status updated', type: 'success', variant: 'compact' })
+    } catch (error) {
+      addToast({ title: error instanceof Error ? error.message : 'Could not update the viewing.', type: 'error', variant: 'compact' })
     }
+  }, [canEdit, saveStatus])
 
-    setAppointments((current) =>
-      current.map((item) => (item.id === appointment.id ? { ...item, status } : item))
-    )
-
-    const { data: { user } } = await supabase.auth.getUser()
-    if (user) {
-      const business = await getAccessibleBusiness(supabase, user, 'id')
-      if (business) {
-        await supabase.from('notifications').insert({
-          business_id: business.id,
-          type: 'appointment',
-          title: `Appointment ${status.charAt(0).toUpperCase() + status.slice(1)}`,
-          description: `Appointment with ${appointment.lead_name} has been ${status}`,
-        })
-      }
-    }
-
-    addToast({ title: 'Status updated', type: 'success', variant: 'compact' })
-  }, [canEdit])
-
-  const deleteAppointment = useCallback(async (appointment: Appointment) => {
-    if (!canEdit) return
-    const ok = await confirm({
-      title: `Delete the appointment with ${appointment.lead_name}?`,
-      description: 'This cannot be undone.',
-      confirmLabel: 'Delete appointment',
+  const cancelAppointment = useCallback(async (appointment: Appointment) => {
+    if (!canEdit || !await confirm({
+      title: `Cancel the viewing with ${appointment.lead_name}?`,
+      description: 'This releases the reserved time and keeps the viewing history.',
+      confirmLabel: 'Cancel viewing',
       destructive: true,
-    })
-    if (!ok) return
-    const supabase = createClient()
-    const { error } = await supabase.from('appointments').delete().eq('id', appointment.id)
-    if (error) {
-      addToast({ title: error.message, type: 'error', variant: 'compact' })
-      return
-    }
-    setAppointments((current) => current.filter((item) => item.id !== appointment.id))
-    setExpandedId((current) => (current === appointment.id ? null : current))
-    addToast({ title: 'Appointment deleted', type: 'success', variant: 'compact' })
-  }, [canEdit, confirm])
+    })) return
+    await updateStatus(appointment, 'cancelled')
+  }, [canEdit, confirm, updateStatus])
 
-  /** One request for the whole selection rather than a loop. */
   const bulkUpdateStatus = useCallback(async (rows: Appointment[], status: string) => {
-    if (!canEdit || rows.length === 0) return
-    const ids = rows.map((row) => row.id)
-    const supabase = createClient()
-    const { error } = await supabase.from('appointments').update({ status }).in('id', ids)
-    if (error) {
-      addToast({ title: error.message, type: 'error', variant: 'compact' })
-      return
-    }
-    setAppointments((current) =>
-      current.map((item) => (ids.includes(item.id) ? { ...item, status } : item))
-    )
+    if (!canEdit || !rows.length) return
+    const results = await Promise.allSettled(rows.map((row) => saveStatus(row, status)))
+    const saved = results.filter((result) => result.status === 'fulfilled').length
     addToast({
-      title: `${ids.length} ${ids.length === 1 ? 'appointment' : 'appointments'} set to ${status}`,
-      type: 'success',
-      variant: 'compact',
+      title: saved === rows.length ? `${saved} viewings updated` : `${saved} of ${rows.length} viewings updated. Review the remaining statuses.`,
+      type: saved === rows.length ? 'success' : 'info', variant: 'compact',
     })
-  }, [canEdit])
+  }, [canEdit, saveStatus])
 
-  const bulkDelete = useCallback(async (rows: Appointment[]) => {
-    if (!canEdit || rows.length === 0) return
-    const label =
-      rows.length === 1 ? `the appointment with ${rows[0].lead_name}` : `${rows.length} appointments`
-    const ok = await confirm({
-      title: `Delete ${label}?`,
-      description: 'This cannot be undone.',
-      confirmLabel: 'Delete',
+  const bulkCancel = useCallback(async (rows: Appointment[]) => {
+    if (!canEdit || !rows.length || !await confirm({
+      title: 'Cancel selected viewings?',
+      description: 'This releases their reserved times and keeps the viewing history.',
+      confirmLabel: 'Cancel viewings',
       destructive: true,
-    })
-    if (!ok) return
-    const ids = rows.map((row) => row.id)
-    const supabase = createClient()
-    const { error } = await supabase.from('appointments').delete().in('id', ids)
-    if (error) {
-      addToast({ title: error.message, type: 'error', variant: 'compact' })
-      return
-    }
-    setAppointments((current) => current.filter((item) => !ids.includes(item.id)))
-    setExpandedId((current) => (current && ids.includes(current) ? null : current))
-    addToast({ title: `Deleted ${label}`, type: 'success', variant: 'compact' })
-  }, [canEdit, confirm])
+    })) return
+    await bulkUpdateStatus(rows, 'cancelled')
+  }, [bulkUpdateStatus, canEdit, confirm])
 
   const bulkActions = useMemo<BulkAction<Appointment>[]>(() => {
     if (!canEdit) return []
@@ -293,21 +202,21 @@ export default function AppointmentsPage() {
         id: 'status',
         label: 'Change status',
         icon: Tag,
-        submenu: APPOINTMENT_STATUSES.map((status) => ({
+        submenu: APPOINTMENT_STATUSES.filter((status) => status !== 'pending').map((status) => ({
           id: status,
-          label: status.charAt(0).toUpperCase() + status.slice(1),
+          label: status === 'no_show' ? 'No-show' : status.charAt(0).toUpperCase() + status.slice(1),
           onSelect: (rows: Appointment[]) => bulkUpdateStatus(rows, status),
         })),
       },
       {
         id: 'delete',
-        label: 'Delete selected',
+        label: 'Cancel selected',
         icon: Trash2,
         destructive: true,
-        onSelect: bulkDelete,
+        onSelect: bulkCancel,
       },
     ]
-  }, [canEdit, bulkUpdateStatus, bulkDelete])
+  }, [canEdit, bulkUpdateStatus, bulkCancel])
 
   const toggleExpand = useCallback((appointment: Appointment) => {
     setExpandedId((current) => (current === appointment.id ? null : appointment.id))
@@ -318,16 +227,17 @@ export default function AppointmentsPage() {
       createColumns({
         canEdit,
         onStatusChange: updateStatus,
-        onDelete: deleteAppointment,
+        onDelete: cancelAppointment,
         onViewDetails: toggleExpand,
       }),
-    [canEdit, updateStatus, deleteAppointment, toggleExpand]
+    [canEdit, updateStatus, cancelAppointment, toggleExpand]
   )
 
   const renderSubRow = useCallback(
     (appointment: Appointment) => (
       <div className="grid grid-cols-1 gap-6 p-6 md:grid-cols-2">
         <div className="space-y-2">
+          <Button variant="outline" size="sm" onClick={() => { setDialogAppointment(appointment); setDialogOpen(true) }}>Open viewing</Button>
           <h4 className="text-sm font-medium">Notes</h4>
           <p className="text-sm text-muted-foreground">
             {appointment.notes || 'No notes for this appointment.'}
@@ -341,55 +251,34 @@ export default function AppointmentsPage() {
             alternatePermission="schedule"
             recordId={appointment.id}
             value={appointment.assigned_to}
-            onAssigned={(assigned_to) =>
-              setAppointments((current) =>
-                current.map((item) =>
-                  item.id === appointment.id ? { ...item, assigned_to } : item
-                )
-              )
-            }
+            onAssigned={() => void fetchData()}
           />
         </div>
       </div>
     ),
-    []
+    [fetchData]
   )
 
   const handleReschedule = async (request: RescheduleRequest, approve: boolean) => {
     if (!canEdit) return
     await run(request.id, approve ? 'approve' : 'deny', async () => {
-      const supabase = createClient()
-      await supabase
-        .from('reschedule_requests')
-        .update({ status: approve ? 'approved' : 'denied' })
-        .eq('id', request.id)
-
-      if (approve) {
-        await supabase
-          .from('appointments')
-          .update({ scheduled_at: request.new_scheduled_at, status: 'scheduled' })
-          .eq('id', request.appointment_id)
-      }
-
-      const { data: { user } } = await supabase.auth.getUser()
-      if (user) {
-        const business = await getAccessibleBusiness(supabase, user, 'id')
-        if (business) {
-          await supabase.from('notifications').insert({
-            business_id: business.id,
-            type: 'reschedule',
-            title: approve ? 'Reschedule Approved' : 'Reschedule Denied',
-            description: `Reschedule request from ${request.client_name || request.client_email} was ${approve ? 'approved' : 'denied'}`,
-          })
+      try {
+        let version = appointments.find((row) => row.id === request.appointment_id)?.booking_version
+        if (!version) {
+          const response = await fetch('/api/crm/appointments/' + request.appointment_id)
+          const body = await response.json()
+          if (!response.ok) throw new Error(body.error)
+          version = body.appointment.booking_version
         }
+        await saveViewing<Appointment>(requestKeys.current, {
+          origin: 'viewings', id: request.appointment_id, version, rescheduleId: request.id,
+          command: approve ? 'approve_reschedule' : 'deny_reschedule',
+        })
+        await fetchData()
+        addToast({ title: approve ? 'Reschedule approved' : 'Reschedule denied', type: 'success', variant: 'compact' })
+      } catch (error) {
+        addToast({ title: error instanceof Error ? error.message : 'Could not resolve the reschedule request.', type: 'error', variant: 'compact' })
       }
-
-      await fetchData()
-      addToast({
-        title: approve ? 'Reschedule approved' : 'Reschedule denied',
-        type: approve ? 'success' : 'info',
-        variant: 'full',
-      })
     })
   }
 
@@ -403,7 +292,7 @@ export default function AppointmentsPage() {
         {canEdit ? (
           <Button
             onClick={() => {
-              reset({ lead_name: '', lead_email: '', lead_phone: '', scheduled_at: '', notes: '' })
+              setDialogAppointment(null)
               setDialogOpen(true)
             }}
             className="gap-2"
@@ -501,62 +390,29 @@ export default function AppointmentsPage() {
         emptyMessage="No appointments found."
       />
 
-      <Dialog
-        open={dialogOpen && canEdit}
-        onOpenChange={(open) => !submitting && setDialogOpen(open)}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>New Appointment</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-            <div className="space-y-2">
-              <Label>Lead name</Label>
-              <Input {...register('lead_name')} placeholder="John Smith" />
-              {errors.lead_name && (
-                <p className="text-sm text-destructive">{errors.lead_name.message}</p>
-              )}
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>Email</Label>
-                <Input {...register('lead_email')} type="email" placeholder="john@email.com" />
-                {errors.lead_email && (
-                  <p className="text-sm text-destructive">{errors.lead_email.message}</p>
-                )}
-              </div>
-              <div className="space-y-2">
-                <Label>Phone</Label>
-                <Input {...register('lead_phone')} placeholder="(555) 123-4567" />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label>Date &amp; time</Label>
-              <Input {...register('scheduled_at')} type="datetime-local" step="3600" />
-              {errors.scheduled_at && (
-                <p className="text-sm text-destructive">{errors.scheduled_at.message}</p>
-              )}
-            </div>
-            <div className="space-y-2">
-              <Label>Notes</Label>
-              <Textarea
-                {...register('notes')}
-                placeholder="Additional notes…"
-                className="min-h-[80px]"
-              />
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="secondary" onClick={() => setDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={submitting} className="min-w-[120px] gap-2">
-                {submitting ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
-                Create
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {linked?.error && <p role="alert" className="text-sm text-destructive">{linked.error}</p>}
+      {businessId && (dialogOpen || linked?.appointment) && (
+        <AppointmentDialog
+          key={dialogOpen ? dialogAppointment?.id ?? 'new-viewing' : linked?.id}
+          businessId={businessId}
+          defaultDate={dialogOpen && dialogAppointment
+            ? new Date(dialogAppointment.scheduled_at)
+            : linked?.appointment && !dialogOpen ? new Date(linked.appointment.scheduled_at)
+            : undefined}
+          origin="viewings"
+          appointment={dialogOpen ? dialogAppointment ?? undefined : linked?.appointment}
+          canEdit={canEdit}
+          onClose={() => {
+            if (dialogOpen) setDialogOpen(false)
+            else dismissLinkedViewing()
+          }}
+          onSaved={() => {
+            setDialogOpen(false)
+            dismissLinkedViewing()
+            void fetchData()
+          }}
+        />
+      )}
     </div>
   )
 }

@@ -21,7 +21,9 @@ import {
   Video,
   X,
   Clock3,
+  CalendarPlus,
 } from 'lucide-react'
+import { AppointmentDialog } from '../calendar/appointment-dialog'
 import { createClient } from '@/lib/supabase/client'
 import SettingsPanel from './settings-panel'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -117,7 +119,9 @@ const TemplateComposer = dynamic(() => import('./template-composer'))
 
 export default function WhatsAppPage() {
   const confirmTransfer = useConfirm()
-  const { canEdit, isOwner } = useModuleAccess('whatsapp')
+  const { businessId, canEdit, isOwner } = useModuleAccess('whatsapp')
+  const [bookingContact, setBookingContact] = useState<Conversation | null>(null)
+  const bookViewingRef = useRef<HTMLButtonElement>(null)
   const [config, setConfig] = useState<PublicConfig | null>(null)
   const [loading, setLoading] = useState(true)
   const [showSettings, setShowSettings] = useState(false)
@@ -1223,6 +1227,15 @@ export default function WhatsAppPage() {
                   if (signal) void loadThread(active.id, signal, true)
                 }} />
 
+              {canEdit && businessId && (
+                <div className="flex shrink-0 justify-end border-b px-3 py-1.5" style={{ borderColor: theme.border }}>
+                  <button ref={bookViewingRef} type="button"
+                    className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-xs font-medium hover:bg-primary/10"
+                    style={{ color: theme.text }} onClick={() => setBookingContact(active)}>
+                    <CalendarPlus className="size-4" /> Book viewing
+                  </button>
+                </div>
+              )}
               {active.ai_handoff_summary ? (
                 <div className="flex shrink-0 items-center gap-2 border-b px-4 py-2 text-[12px]" style={{ background: dark ? '#182229' : '#fff7e6', borderColor: theme.border, color: theme.textSecondary }}>
                   <BotOff className="h-3.5 w-3.5 shrink-0" />
@@ -1511,6 +1524,18 @@ export default function WhatsAppPage() {
             onClose={() => setSidebarOpen(false)} onUpdated={patch => patchConversation(active.id, patch)} />
         </DialogContent>
       </Dialog>}
+
+      {businessId && bookingContact && bookingContact.id === activeId && (
+        <AppointmentDialog
+          businessId={businessId}
+          origin="whatsapp"
+          contact={{ id: bookingContact.id, name: bookingContact.name || contactAddress(bookingContact), email: bookingContact.email, phone: bookingContact.phone_number }}
+          canEdit={canEdit}
+          restoreFocus={() => bookViewingRef.current?.focus()}
+          onClose={() => setBookingContact(null)}
+          onSaved={() => setBookingContact(null)}
+        />
+      )}
 
       <Dialog open={Boolean(voiceContact && voiceContact === activeId)} onOpenChange={(open) => {
         if (!open) setVoiceContact(null)

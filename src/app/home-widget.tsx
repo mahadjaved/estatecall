@@ -1,5 +1,7 @@
 'use client'
 
+import { bookingFeedback, bookingRequestId } from '@/lib/crm/booking/client'
+
 import { useState, useEffect, useRef } from 'react'
 import { useChat } from '@/hooks/useChat'
 import { Send, X, MessageCircle, Calendar, Loader2, CheckCircle2 } from 'lucide-react'
@@ -87,6 +89,10 @@ export default function HomeWidget() {
   const [open, setOpen] = useState(false)
   const [input, setInput] = useState('')
   const [bookingSuccess, setBookingSuccess] = useState(false)
+  const [confirmation, setConfirmation] = useState('')
+  const bookingKeys = useRef(new Map<string, string>())
+  const bookingPending = useRef(false)
+  const [bookingError, setBookingError] = useState('')
   const [bookingSubmitting, setBookingSubmitting] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
@@ -101,22 +107,27 @@ export default function HomeWidget() {
   }
 
   async function handleBookingConfirm() {
-    if (!bookingData) return
+    if (!bookingData || bookingPending.current) return
+    bookingPending.current = true
     setBookingSubmitting(true)
+    setBookingError('')
     try {
       const res = await fetch('/api/book-appointment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bookingData),
+        body: JSON.stringify({ ...bookingData, requestId: bookingRequestId(bookingKeys.current, bookingData) }),
       })
+      const body = await res.json()
       if (res.ok) {
+        setConfirmation(bookingFeedback(body.confirmation))
         setBookingSuccess(true)
         clearBookingData()
         setTimeout(() => setBookingSuccess(false), 3000)
-      }
+      } else setBookingError(body.error || 'Booking failed. Please try again.')
     } catch {
-      // ignore
+      setBookingError('Network error. Please try again.')
     }
+    bookingPending.current = false
     setBookingSubmitting(false)
   }
 
@@ -204,6 +215,7 @@ export default function HomeWidget() {
               </div>
             )}
 
+            {bookingError && <p role="alert" className="text-sm text-destructive">{bookingError}</p>}
             {bookingSuccess && (
               <div className="flex gap-2">
                 <div className="w-7 h-7 rounded-full flex-shrink-0 flex items-center justify-center" style={{ background: '#1a3a2a' }}>
@@ -211,7 +223,7 @@ export default function HomeWidget() {
                 </div>
                 <div className="rounded-xl rounded-tl-sm px-3 py-2 max-w-[80%]" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0' }}>
                   <p className="text-[12px] font-medium" style={{ color: '#166534' }}>
-                    Your appointment has been booked successfully! A confirmation email has been sent.
+                    Your viewing is booked. {confirmation}
                   </p>
                 </div>
               </div>

@@ -1,5 +1,7 @@
 'use client'
 
+import { bookingFeedback, bookingRequestId } from '@/lib/crm/booking/client'
+
 import VoiceWidget from '@/components/voice/voice-widget'
 
 /**
@@ -247,6 +249,9 @@ export default function ChatWidgetNeutral({
     })
   const [input, setInput] = useState('')
   const [bookingSuccess, setBookingSuccess] = useState(false)
+  const [confirmation, setConfirmation] = useState('')
+  const bookingKeys = useRef(new Map<string, string>())
+  const bookingPending = useRef(false)
   const [bookingSubmitting, setBookingSubmitting] = useState(false)
   const [bookingError, setBookingError] = useState('')
   const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -286,17 +291,19 @@ export default function ChatWidgetNeutral({
   }
 
   async function handleBookingConfirm() {
-    if (!bookingData) return
+    if (!bookingData || bookingPending.current) return
+    bookingPending.current = true
     setBookingSubmitting(true)
     setBookingError('')
     try {
       const res = await fetch('/api/book-appointment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...bookingData, business_slug: businessSlug, businessSlug }),
+        body: JSON.stringify({ ...bookingData, business_slug: businessSlug, businessSlug, requestId: bookingRequestId(bookingKeys.current, bookingData) }),
       })
       const body = await res.json()
       if (res.ok) {
+        setConfirmation(bookingFeedback(body.confirmation))
         setBookingSuccess(true)
         clearBookingData()
         setTimeout(() => setBookingSuccess(false), 3500)
@@ -306,6 +313,7 @@ export default function ChatWidgetNeutral({
     } catch {
       setBookingError('Network error. Please try again.')
     }
+    bookingPending.current = false
     setBookingSubmitting(false)
   }
 
@@ -422,7 +430,7 @@ export default function ChatWidgetNeutral({
               {bookingSuccess && (
                 <p className="flex items-center gap-2 text-sm text-muted-foreground">
                   <CheckCircle2 className="size-4 text-[hsl(var(--success))]" />
-                  Your viewing is confirmed. Check your email for details.
+                  Your viewing is booked. {confirmation}
                 </p>
               )}
 
@@ -431,7 +439,7 @@ export default function ChatWidgetNeutral({
               )}
 
               <div ref={messagesEndRef} />
-            </div>
+            {confirmation && <p className="text-xs">{confirmation}</p>}</div>
           </ScrollArea>
 
           {/* Composer */}

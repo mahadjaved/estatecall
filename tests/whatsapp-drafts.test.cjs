@@ -3,6 +3,7 @@ const assert = require('node:assert/strict')
 const { readFileSync } = require('node:fs')
 const { resolve } = require('node:path')
 const vm = require('node:vm')
+const { randomUUID } = require('node:crypto')
 const ts = require('typescript')
 const { PGlite } = require('@electric-sql/pglite')
 
@@ -120,6 +121,7 @@ for (const saveFails of [false, true]) {
       return query
     } }
     const mocks = {
+      randomUUID,
       createServiceClient: () => client,
       normalizePhone: value => value,
       isDuplicateInbound: async () => false,
@@ -135,7 +137,12 @@ for (const saveFails of [false, true]) {
         lead_name: 'Test', preferred_time: '2027-01-01T12:00:00Z',
       } }),
       sendAndRecordText: async (_config, payload) => { events.push(payload.content); return { ok: true } },
-      sendAndRecordButtons: async () => { events.push('buttons'); return { ok: true } },
+      sendAndRecordButtons: async (_config, { buttons }) => {
+        assert.match(buttons[0].id, /^appointment_confirm_yes:[\w-]{36}$/)
+        assert.equal(buttons[1].id, buttons[0].id.replace('_yes:', '_no:'))
+        events.push('buttons')
+        return { ok: true }
+      },
     }
     const source = readFileSync(resolve(root, 'src/lib/whatsapp/inbound.ts'), 'utf8')
     const compiled = ts.transpileModule(source + '\nexport { handleMessage };', {

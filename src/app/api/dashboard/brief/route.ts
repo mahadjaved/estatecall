@@ -21,7 +21,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 /** Statuses that still occupy a slot in the day. */
-const LIVE_APPOINTMENT_STATUSES = ['scheduled', 'confirmed', 'pending']
+const LIVE_APPOINTMENT_STATUSES = ['scheduled', 'confirmed']
 
 /** A lead is "waiting" once it has sat unworked for this long. */
 const FOLLOW_UP_AFTER_HOURS = 24

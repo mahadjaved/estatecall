@@ -33,8 +33,8 @@ export interface BookingDraft {
   lead_email?: string | null
   lead_phone?: string | null
   preferred_time: string
-  notes?: string | null
   timezone?: string
+  notes?: string | null
 }
 
 export interface AgentReply {
@@ -73,13 +73,7 @@ function parseBookingData(text: string): { cleanText: string; bookingData: Booki
       )) {
         lead_phone = null
       }
-      let preferred_time = typeof raw.preferred_time === 'string' ? raw.preferred_time : typeof raw.scheduled_at === 'string' ? raw.scheduled_at : typeof raw.time === 'string' ? raw.time : typeof raw.datetime === 'string' ? raw.datetime : ''
-
-      if (!preferred_time && typeof raw.date === 'string' && typeof raw.time === 'string') {
-        try {
-          preferred_time = new Date(`${raw.date} ${raw.time}`).toISOString()
-        } catch {}
-      }
+      const preferred_time = typeof raw.preferred_time === 'string' ? raw.preferred_time : typeof raw.scheduled_at === 'string' ? raw.scheduled_at : typeof raw.time === 'string' ? raw.time : typeof raw.datetime === 'string' ? raw.datetime : ''
 
       if (!preferred_time) {
         return { cleanText: text, bookingData: null }
@@ -90,6 +84,7 @@ function parseBookingData(text: string): { cleanText: string; bookingData: Booki
         lead_email,
         lead_phone,
         preferred_time,
+        timezone: typeof raw.timezone === 'string' ? raw.timezone : undefined,
         notes: typeof raw.notes === 'string' ? raw.notes : typeof raw.description === 'string' ? raw.description : null,
       }
       const cleanText = text.replace(bookingRegex, '').trim()
@@ -541,7 +536,7 @@ export async function generateWhatsAppReply(params: {
             lead_name: args.lead_name || args.name || 'WhatsApp Lead',
             lead_email: args.lead_email || args.email || null,
             lead_phone: args.lead_phone || args.phone || params.customerPhone,
-            preferred_time: args.preferred_time || args.scheduled_at || args.time || new Date().toISOString(),
+            preferred_time: args.preferred_time || args.scheduled_at || args.time || '',
             notes: args.notes || args.description || null,
           }
           if (draftData.lead_email && (

@@ -25,9 +25,9 @@ type GridProps = ViewsProps & {
 export function StatusBadge({ status }: { status: string }) {
   const variant = status === 'confirmed' ? 'default'
     : status === 'cancelled' ? 'destructive'
-    : status === 'completed' ? 'outline'
+    : ['completed', 'no_show'].includes(status) ? 'outline'
     : 'secondary'
-  return <Badge variant={variant} className="capitalize">{status}</Badge>
+  return <Badge variant={variant} className="capitalize">{status === 'no_show' ? 'No-show' : status}</Badge>
 }
 
 function dayKey(date: Date) {
@@ -50,12 +50,13 @@ function CalendarEvent({ appointment, onDetails }: {
   onDetails: ViewsProps['onDetails']
 }) {
   const when = new Date(appointment.scheduled_at)
-  const inactive = appointment.status === 'cancelled' || appointment.status === 'completed'
+  const inactive = ['cancelled', 'completed', 'no_show'].includes(appointment.status)
+  const time = format(when, 'p') + (appointment.ends_at ? ' – ' + format(new Date(appointment.ends_at), 'p') : '')
 
   return (
     <button
       type="button"
-      title={appointment.lead_name + ' · ' + format(when, 'p') + ' · ' + appointment.status}
+      title={appointment.lead_name + ' · ' + time + ' · ' + appointment.status}
       aria-label={appointment.lead_name + ', ' + format(when, 'PP p') + ', ' + appointment.status}
       className={cn(
         'flex w-full min-w-0 items-center gap-1.5 rounded border-l-2 px-1.5 py-1 text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
@@ -121,7 +122,7 @@ export function TimeGrid({ days, appointments, onDay, onDetails, onBook }: GridP
                 const events = groups.get(dayKey(day) + ':' + index) ?? []
                 const slot = new Date(day)
                 slot.setHours(hour, minute, 0, 0)
-                const canBook = onBook && slot.getHours() === hour && slot.getMinutes() === minute
+                const canBook = onBook && slot > today && slot.getHours() === hour && slot.getMinutes() === minute
                 return (
                   <div key={dayKey(day)} className={cn(
                     'relative min-w-0 space-y-0.5 border-b p-0.5',

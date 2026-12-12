@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { format } from 'date-fns'
 import { CalendarDays, Loader2, Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -10,36 +10,65 @@ import { Label } from '@/components/ui/label'
 import { SelectMenu } from '@/components/ui/select-menu'
 import { Textarea } from '@/components/ui/textarea'
 import { createClient } from '@/lib/supabase/client'
+import { bookingFeedback, saveViewing } from '@/lib/crm/booking/client'
+import { statusCommand, type BookingCommand } from '@/lib/crm/booking/contract'
 import { addToast } from '@/lib/toast-store'
 import { APPOINTMENT_STATUSES, type Appointment } from '../appointments/columns'
 import { StatusBadge } from './calendar-views'
 
 type Props = {
   businessId: string
-  defaultDate: Date
+  defaultDate?: Date
+  origin?: 'schedule' | 'viewings' | 'whatsapp'
+  contact?: { id: string; name: string; email?: string | null; phone?: string | null }
+  restoreFocus?: () => void
   appointment?: Appointment
   canEdit: boolean
   onClose: () => void
   onSaved: (appointment: Appointment) => void
 }
 
-export function AppointmentDialog({ businessId, defaultDate, appointment, canEdit, onClose, onSaved }: Props) {
-  const initialWhen = format(defaultDate, "yyyy-MM-dd'T'HH:mm")
+export function AppointmentDialog({ businessId, defaultDate, appointment, canEdit, onClose, onSaved, origin = 'schedule', contact, restoreFocus }: Props) {
+  const [initialWhen] = useState(() => format(defaultDate ?? new Date(Math.ceil((Date.now()+60_000)/900_000)*900_000), "yyyy-MM-dd'T'HH:mm"))
+  const requestKeys = useRef(new Map<string, string>())
+  const inFlight = useRef(false)
+  const [clientId, setClientId] = useState('')
+  const [listingId, setListingId] = useState('')
+  const [kind, setKind] = useState<NonNullable<BookingCommand['kind']>>('showing')
+  const [duration, setDuration] = useState<NonNullable<BookingCommand['durationMinutes']>>(45)
+  const [clients, setClients] = useState<{ id: string; name: string; email: string | null; phone: string | null }[]>([])
+  const [listings, setListings] = useState<{ id: string; title: string }[]>([])
+  const [outcome, setOutcome] = useState('')
   const [editing, setEditing] = useState(!appointment)
-  const [name, setName] = useState(appointment?.lead_name ?? '')
-  const [email, setEmail] = useState(appointment?.lead_email ?? '')
-  const [phone, setPhone] = useState(appointment?.lead_phone ?? '')
+  const [name, setName] = useState(appointment?.lead_name ?? contact?.name ?? '')
+  const [email, setEmail] = useState(appointment?.lead_email ?? contact?.email ?? '')
+  const [phone, setPhone] = useState(appointment?.lead_phone ?? contact?.phone ?? '')
   const [when, setWhen] = useState(initialWhen)
   const [status, setStatus] = useState(appointment?.status ?? 'scheduled')
   const [notes, setNotes] = useState(appointment?.notes ?? '')
   const [saving, setSaving] = useState(false)
+  const [customerLink, setCustomerLink] = useState('')
   const [error, setError] = useState<string | null>(null)
   const showForm = canEdit && editing
-  const statuses = Array.from(new Set<string>([...APPOINTMENT_STATUSES, status]))
+  const statuses = appointment ? APPOINTMENT_STATUSES.filter((value) => statusCommand(appointment.status, value)) : []
+  const hasContact = Boolean(contact)
+  useEffect(() => {
+    if (appointment || !canEdit) return
+    const controller = new AbortController()
+    const db = createClient()
+    if (!hasContact) {
+      void db.from('leads').select('id, name, email, phone').eq('business_id', businessId)
+        .order('name').limit(100).abortSignal(controller.signal).then(({ data }: { data: typeof clients | null }) => { if (data) setClients(data) })
+    }
+    void db.from('listings').select('id, title').eq('business_id', businessId).eq('is_active', true)
+      .order('title').limit(100).abortSignal(controller.signal).then(({ data }: { data: typeof listings | null }) => { if (data) setListings(data) })
+    return () => controller.abort()
+  }, [appointment, businessId, canEdit, hasContact])
+
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!canEdit || saving) return
+    if (!canEdit || inFlight.current) return
     setError(null)
     const leadName = name.trim()
     const time = new Date(when)
@@ -52,57 +81,65 @@ export function AppointmentDialog({ businessId, defaultDate, appointment, canEdi
       return
     }
 
-    setSaving(true)
-    const updates = {
-      lead_name: leadName,
-      lead_email: email.trim() || null,
-      lead_phone: phone.trim() || null,
-      scheduled_at: appointment && when === initialWhen ? appointment.scheduled_at : time.toISOString(),
-      notes: notes.trim() || null,
-      status,
+    const moved = appointment && when !== initialWhen
+    const command = appointment
+      ? moved && status === appointment.status ? 'reschedule' : statusCommand(appointment.status, status)
+      : 'create'
+    if (!command || (moved && !['reschedule', 'approve'].includes(command))) {
+      setError('Save the new time before changing the viewing status.')
+      return
     }
-
+    inFlight.current = true
+    setSaving(true)
     try {
-      const supabase = createClient()
-      const request = appointment
-        ? supabase.from('appointments').update(updates)
-          .eq('id', appointment.id)
-          .eq('business_id', businessId)
-          .eq('scheduled_at', appointment.scheduled_at)
-          .eq('status', appointment.status)
-        : supabase.from('appointments').insert({ ...updates, business_id: businessId })
-      const { data, error: saveError } = await request.select('id').maybeSingle()
-      if (saveError) throw saveError
-      if (!data) {
-        setError('This viewing changed or is no longer accessible. Close this dialog and reopen the viewing.')
-        return
-      }
-
-      const title = !appointment ? 'Viewing booked'
-        : appointment.scheduled_at !== updates.scheduled_at ? 'Viewing rescheduled'
-        : appointment.status !== status ? 'Viewing ' + status
-        : 'Viewing updated'
-      if (!appointment || updates.scheduled_at !== appointment.scheduled_at || status !== appointment.status) {
-        void Promise.resolve(supabase.from('notifications').insert({
-          business_id: businessId,
-          type: 'appointment',
-          title,
-          description: leadName + ' · ' + format(time, 'PP p'),
-        })).catch(() => undefined)
-      }
-
-      addToast({ title, type: 'success', variant: 'compact' })
-      onSaved({ ...updates, id: data.id })
-    } catch {
-      setError(appointment ? 'Could not save this viewing. Try again.' : 'Could not book this viewing. Try again.')
+      let confirmation = ''
+      const saved = await saveViewing<Appointment>(requestKeys.current, {
+        command, origin, id: appointment?.id, version: appointment?.booking_version,
+        name: leadName, email: email.trim() || null, phone: phone.trim() || null,
+        scheduledAt: !appointment || moved ? time.toISOString() : undefined,
+        timezone: !appointment || moved ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined,
+        notes: notes.trim() || null, clientId: clientId || undefined, contactId: contact?.id,
+        listingId: listingId || undefined, outcome: outcome.trim() || undefined,
+        kind: appointment ? undefined : kind, durationMinutes: appointment ? undefined : duration,
+      }, (state) => {
+        if (!appointment || ['reschedule', 'approve'].includes(command)) {
+          confirmation = bookingFeedback(state, origin === 'whatsapp' ? 'WhatsApp' : 'Customer')
+        }
+      })
+      addToast({ title: !appointment ? 'Viewing booked' : moved ? 'Viewing rescheduled' : 'Viewing updated', type: 'success', variant: 'compact' })
+      if (confirmation) addToast({ title: confirmation, type: 'info', variant: 'compact' })
+      onSaved(saved)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not save the viewing. Try again.')
     } finally {
+      inFlight.current = false
       setSaving(false)
+    }
+  }
+
+  async function changeCustomerAccess(revoke: boolean) {
+    if (!appointment) return
+    setError(null)
+    try {
+      const response = await fetch('/api/crm/appointments/' + appointment.id + '/access', { method: revoke ? 'DELETE' : 'POST' })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error)
+      if (!revoke) {
+        const link = new URL(body.path, window.location.origin).href
+        setCustomerLink(link)
+      } else setCustomerLink('')
+      addToast({ title: revoke ? 'Customer links revoked' : 'Customer link created', type: 'success', variant: 'compact' })
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not change customer access.')
     }
   }
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !saving) onClose() }}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+      <DialogContent onCloseAutoFocus={restoreFocus ? (event) => {
+        event.preventDefault()
+        restoreFocus()
+      } : undefined} className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <CalendarDays className="size-5 text-primary" />
@@ -117,6 +154,32 @@ export function AppointmentDialog({ businessId, defaultDate, appointment, canEdi
 
         {showForm ? (
           <form onSubmit={submit} className="space-y-4">
+            {!appointment && !contact && clients.length > 0 && (
+              <div className="space-y-1.5">
+                <Label htmlFor="calendar-client-id">Existing client</Label>
+                <select id="calendar-client-id" className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                  value={clientId} onChange={(event) => {
+                    const client = clients.find((item) => item.id === event.target.value)
+                    setClientId(event.target.value)
+                    setName(client?.name ?? '')
+                    setEmail(client?.email ?? '')
+                    setPhone(client?.phone ?? '')
+                  }}>
+                  <option value="">New client</option>
+                  {clients.map((client) => <option key={client.id} value={client.id}>{client.name}{client.email || client.phone ? ' · ' + (client.email || client.phone) : ''}</option>)}
+                </select>
+              </div>
+            )}
+            {!appointment && listings.length > 0 && (
+              <div className="space-y-1.5">
+                <Label htmlFor="calendar-listing-id">Listing</Label>
+                <select id="calendar-listing-id" className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                  value={listingId} onChange={(event) => setListingId(event.target.value)}>
+                  <option value="">Choose if applicable</option>
+                  {listings.map((listing) => <option key={listing.id} value={listing.id}>{listing.title}</option>)}
+                </select>
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label htmlFor="calendar-client-name">Client name</Label>
               <Input id="calendar-client-name" value={name} onChange={(event) => setName(event.target.value)} required />
@@ -133,8 +196,28 @@ export function AppointmentDialog({ businessId, defaultDate, appointment, canEdi
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="calendar-viewing-time">Date and time</Label>
-              <Input id="calendar-viewing-time" type="datetime-local" value={when} onChange={(event) => setWhen(event.target.value)} required />
+              <Input id="calendar-viewing-time" type="datetime-local" step={900} value={when} onChange={(event) => setWhen(event.target.value)} required />
             </div>
+            {!appointment && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="calendar-viewing-kind">Appointment type</Label>
+                  <select id="calendar-viewing-kind" className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                    value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}>
+                    <option value="showing">Viewing</option>
+                    <option value="buyer_consultation">Buyer consultation</option>
+                    <option value="seller_consultation">Seller consultation</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="calendar-viewing-duration">Duration</Label>
+                  <select id="calendar-viewing-duration" className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                    value={duration} onChange={(event) => setDuration(Number(event.target.value) as typeof duration)}>
+                    {[15, 30, 45, 60, 90, 120].map((minutes) => <option key={minutes} value={minutes}>{minutes} minutes</option>)}
+                  </select>
+                </div>
+              </div>
+            )}
             {appointment && (
               <div className="space-y-1.5">
                 <p className="text-sm font-medium">Status</p>
@@ -142,7 +225,7 @@ export function AppointmentDialog({ businessId, defaultDate, appointment, canEdi
                   aria-label="Viewing status"
                   value={status}
                   onChange={setStatus}
-                  options={statuses.map((value) => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1) }))}
+                  options={statuses.map((value) => ({ value, label: value === 'no_show' ? 'No-show' : value.charAt(0).toUpperCase() + value.slice(1) }))}
                 />
               </div>
             )}
@@ -150,6 +233,12 @@ export function AppointmentDialog({ businessId, defaultDate, appointment, canEdi
               <Label htmlFor="calendar-viewing-notes">Notes</Label>
               <Textarea id="calendar-viewing-notes" rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} />
             </div>
+            {['completed', 'no_show'].includes(status) && appointment?.status !== status && (
+              <div className="space-y-1.5">
+                <Label htmlFor="calendar-viewing-outcome">Outcome</Label>
+                <Textarea id="calendar-viewing-outcome" rows={2} value={outcome} onChange={(event) => setOutcome(event.target.value)} />
+              </div>
+            )}
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             <DialogFooter>
               <Button type="button" variant="outline" disabled={saving} onClick={onClose}>Close</Button>
@@ -184,6 +273,14 @@ export function AppointmentDialog({ businessId, defaultDate, appointment, canEdi
                 </div>
               )}
             </div>
+            {canEdit && (
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" onClick={() => void changeCustomerAccess(false)}>Create customer link</Button>
+                <Button variant="outline" size="sm" onClick={() => void changeCustomerAccess(true)}>Revoke customer links</Button>
+                {customerLink && <Input aria-label="Customer viewing link" readOnly value={customerLink} onFocus={(event) => event.target.select()} />}
+              </div>
+            )}
+            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             <DialogFooter>
               <Button variant="outline" onClick={onClose}>Close</Button>
               {canEdit && <Button onClick={() => setEditing(true)}><Pencil /> Edit viewing</Button>}
