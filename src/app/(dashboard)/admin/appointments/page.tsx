@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -18,6 +18,7 @@ import { addToast } from '@/lib/toast-store'
 import { usePendingActions } from '@/hooks/use-pending-actions'
 import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
+import { requireWrittenRow } from '@/lib/crm/write-result'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
@@ -70,6 +71,7 @@ export default function AppointmentsPage() {
   const [filter, setFilter] = useState('all')
   const [dialogOpen, setDialogOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const submitPending = useRef(false)
   const { actions: rescheduling, run } = usePendingActions()
   const [expandedId, setExpandedId] = useState<string | null>(null)
 
@@ -83,39 +85,46 @@ export default function AppointmentsPage() {
   })
 
   const fetchData = useCallback(async () => {
-    const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return
+    try {
+      const supabase = createClient()
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return false
 
-    const business = await getAccessibleBusiness(supabase, user, 'id')
+      const business = await getAccessibleBusiness(supabase, user, 'id')
 
-    if (!business) {
+      if (!business) {
+        return false
+      }
+
+      let query = supabase
+        .from('appointments')
+        .select('*')
+        .eq('business_id', business.id)
+        .order('scheduled_at', { ascending: false })
+
+      if (filter !== 'all') {
+        query = query.eq('status', filter)
+      }
+
+      const { data, error } = await query
+      if (error) return false
+      setAppointments(data ?? [])
+
+      const { data: requests, error: requestsError } = await supabase
+        .from('reschedule_requests')
+        .select('*')
+        .eq('business_id', business.id)
+        .eq('status', 'pending')
+        .order('created_at', { ascending: false })
+
+      if (requestsError) return false
+      setRescheduleRequests((requests ?? []) as RescheduleRequest[])
+      return true
+    } catch {
+      return false
+    } finally {
       setLoading(false)
-      return
     }
-
-    let query = supabase
-      .from('appointments')
-      .select('*')
-      .eq('business_id', business.id)
-      .order('scheduled_at', { ascending: false })
-
-    if (filter !== 'all') {
-      query = query.eq('status', filter)
-    }
-
-    const { data } = await query
-    setAppointments(data ?? [])
-
-    const { data: requests } = await supabase
-      .from('reschedule_requests')
-      .select('*')
-      .eq('business_id', business.id)
-      .eq('status', 'pending')
-      .order('created_at', { ascending: false })
-
-    setRescheduleRequests((requests ?? []) as RescheduleRequest[])
-    setLoading(false)
   }, [filter])
 
   useEffect(() => {
@@ -123,36 +132,63 @@ export default function AppointmentsPage() {
   }, [fetchData])
 
   const onSubmit = async (data: AppointmentForm) => {
-    if (!canEdit) return
+    if (!canEdit || submitPending.current) return
+    submitPending.current = true
     setSubmitting(true)
-    const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return
 
-    const business = await getAccessibleBusiness(supabase, user, 'id')
+    try {
+      const supabase = createClient()
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) throw new Error('Sign in again to continue.')
 
-    if (!business) return
+      const business = await getAccessibleBusiness(supabase, user, 'id')
+      if (!business) throw new Error('No accessible agency was found.')
 
-    await supabase.from('appointments').insert({
-      business_id: business.id,
-      lead_name: data.lead_name,
-      lead_email: data.lead_email || null,
-      lead_phone: data.lead_phone || null,
-      scheduled_at: new Date(data.scheduled_at).toISOString(),
-      notes: data.notes || null,
-    })
+      const name = data.lead_name.trim()
+      if (!name) throw new Error('Enter a client name.')
 
-    await supabase.from('notifications').insert({
-      business_id: business.id,
-      type: 'appointment',
-      title: 'New Appointment',
-      description: `Appointment with ${data.lead_name} scheduled`,
-    })
+      const time = new Date(data.scheduled_at)
+      if (!Number.isFinite(time.getTime())) throw new Error('Enter a valid date and time.')
 
-    setDialogOpen(false)
-    reset()
-    fetchData()
-    setSubmitting(false)
+      const saved = requireWrittenRow(await supabase.from('appointments').insert({
+        business_id: business.id,
+        lead_name: name,
+        lead_email: data.lead_email?.trim() || null,
+        lead_phone: data.lead_phone?.trim() || null,
+        scheduled_at: time.toISOString(),
+        notes: data.notes?.trim() || null,
+      }).select('id').maybeSingle(), 'Could not confirm the save. Check the list before retrying.')
+
+      setDialogOpen(false)
+      reset()
+      addToast({ title: 'Viewing saved', type: 'success', variant: 'compact' })
+
+      try {
+        const { error } = await supabase.from('notifications').insert({
+          business_id: business.id,
+          type: 'appointment',
+          ref_id: saved.id,
+          title: 'New Appointment',
+          description: `Appointment with ${name} scheduled`,
+        })
+        if (error) throw error
+      } catch {
+        addToast({ title: 'Viewing saved. The notification could not be sent.', type: 'info', variant: 'compact' })
+      }
+
+      if (!await fetchData()) {
+        addToast({ title: 'Viewing saved. Refresh the page to see the latest records.', type: 'info', variant: 'compact' })
+      }
+    } catch (error) {
+      addToast({
+        title: error instanceof Error ? error.message : 'Could not confirm the save. Check the list before retrying.',
+        type: 'error',
+        variant: 'compact',
+      })
+    } finally {
+      submitPending.current = false
+      setSubmitting(false)
+    }
   }
 
   const updateStatus = useCallback(async (appointment: Appointment, status: string) => {

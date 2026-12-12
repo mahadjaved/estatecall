@@ -10,6 +10,7 @@ import { addToast } from '@/lib/toast-store'
 import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
 import { cn } from '@/lib/utils'
+import { requireWrittenRow } from '@/lib/crm/write-result'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
@@ -97,6 +98,7 @@ export default function LeadsPage() {
   const [filter, setFilter] = useState('all')
   const [dialogOpen, setDialogOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const submitPending = useRef(false)
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const expandedRequests = useRef(new Set<string>())
   const [loadingDetails, setLoadingDetails] = useState<string[]>([])
@@ -122,30 +124,36 @@ export default function LeadsPage() {
   const sourceValue = watch('source')
 
   const fetchLeads = useCallback(async () => {
-    const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return
+    try {
+      const supabase = createClient()
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return false
 
-    const business = await getAccessibleBusiness(supabase, user, 'id')
+      const business = await getAccessibleBusiness(supabase, user, 'id')
 
-    if (!business) {
+      if (!business) {
+        return false
+      }
+
+      let query = supabase
+        .from('leads')
+        .select('*')
+        .eq('business_id', business.id)
+        .order('created_at', { ascending: false })
+
+      if (filter !== 'all') {
+        query = query.eq('status', filter)
+      }
+
+      const { data, error } = await query
+      if (error) return false
+      setLeads(data ?? [])
+      return true
+    } catch {
+      return false
+    } finally {
       setLoading(false)
-      return
     }
-
-    let query = supabase
-      .from('leads')
-      .select('*')
-      .eq('business_id', business.id)
-      .order('created_at', { ascending: false })
-
-    if (filter !== 'all') {
-      query = query.eq('status', filter)
-    }
-
-    const { data } = await query
-    setLeads(data ?? [])
-    setLoading(false)
   }, [filter])
 
   useEffect(() => {
@@ -278,30 +286,47 @@ export default function LeadsPage() {
   }, [expandedId, fetchExpandedData])
 
   const onSubmit = async (data: LeadForm) => {
-    if (!canEdit) return
+    if (!canEdit || submitPending.current) return
+    submitPending.current = true
     setSubmitting(true)
-    const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return
 
-    const business = await getAccessibleBusiness(supabase, user, 'id')
+    try {
+      const supabase = createClient()
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) throw new Error('Sign in again to continue.')
 
-    if (!business) return
+      const business = await getAccessibleBusiness(supabase, user, 'id')
+      if (!business) throw new Error('No accessible agency was found.')
 
-    await supabase.from('leads').insert({
-      business_id: business.id,
-      name: data.name,
-      email: data.email || null,
-      phone: data.phone || null,
-      source: data.source || null,
-      notes: data.notes || null,
-    })
+      const name = data.name.trim()
+      if (!name) throw new Error('Enter a client name.')
 
-    setDialogOpen(false)
-    reset()
-    fetchLeads()
-    addToast({ title: 'Lead added', type: 'success', variant: 'compact' })
-    setSubmitting(false)
+      requireWrittenRow(await supabase.from('leads').insert({
+        business_id: business.id,
+        name,
+        email: data.email?.trim() || null,
+        phone: data.phone?.trim() || null,
+        source: data.source?.trim() || null,
+        notes: data.notes?.trim() || null,
+      }).select('id').maybeSingle(), 'Could not confirm the save. Check the list before retrying.')
+
+      setDialogOpen(false)
+      reset()
+      addToast({ title: 'Client saved', type: 'success', variant: 'compact' })
+
+      if (!await fetchLeads()) {
+        addToast({ title: 'Client saved. Refresh the page to see the latest records.', type: 'info', variant: 'compact' })
+      }
+    } catch (error) {
+      addToast({
+        title: error instanceof Error ? error.message : 'Could not confirm the save. Check the list before retrying.',
+        type: 'error',
+        variant: 'compact',
+      })
+    } finally {
+      submitPending.current = false
+      setSubmitting(false)
+    }
   }
 
   const updateStatus = useCallback(async (lead: Lead, status: string) => {

@@ -31,6 +31,7 @@ import { addToast } from '@/lib/toast-store'
 import { createClient } from '@/lib/supabase/client'
 import { type Listing, PROPERTY_TYPES, LISTING_TYPES, LISTING_STATUSES } from '@/types'
 import PhotoLightbox from '../photo-lightbox'
+import { requireWrittenRow } from '@/lib/crm/write-result'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { useConfirm } from '@/components/ui/confirm-dialog'
@@ -39,10 +40,11 @@ import { usePendingActions } from '@/hooks/use-pending-actions'
 export default function ListingDetailPage() {
   const confirm = useConfirm()
   const { actions, run } = usePendingActions()
-  const { canEdit } = useModuleAccess('listings')
+  const { canEdit, businessId } = useModuleAccess('listings')
   const params = useParams()
   const { navigate } = useDashboardNavigation()
   const listingId = params.id as string
+  const pending = actions.get(listingId)
 
   const [listing, setListing] = useState<Listing | null>(null)
   const [loading, setLoading] = useState(true)
@@ -78,39 +80,48 @@ export default function ListingDetailPage() {
     fetchListing()
   }, [fetchListing])
 
-  const pending = actions.get(listingId)
-  const updateListing = (changes: Partial<Listing>, action: string, successTitle?: string) =>
-    run(listingId, action, async () => {
-      const supabase = createClient()
-      const { error } = await supabase.from('listings').update(changes).eq('id', listingId)
-      if (error) {
-        addToast({ title: error.message, type: 'error', variant: 'compact' })
-        return
-      }
-      setListing((current) => current?.id === listingId ? { ...current, ...changes } : current)
-      if (successTitle) addToast({ title: successTitle, type: 'success', variant: 'compact' })
-    })
+  const mutateListing = async (
+    action: string,
+    changes?: Partial<Pick<Listing, 'is_active' | 'is_visible_to_ai' | 'is_featured' | 'status' | 'agent_id'>>,
+    successTitle?: (saved: Listing) => string,
+  ) => {
+    if (!listing || !canEdit || !businessId) return
 
-  const deleteListing = async () => {
-    if (!listing || !canEdit) return
-    const ok = await confirm({
-      title: 'Delete this listing?',
-      description: 'The listing and its photos will be permanently removed.',
-      confirmLabel: 'Delete listing',
-      destructive: true,
-    })
-    if (!ok) return
-    await run(listing.id, 'delete', async () => {
-      const supabase = createClient()
-      const { error } = await supabase.from('listings').delete().eq('id', listing.id)
-      if (error) {
-        addToast({ title: error.message, type: 'error', variant: 'compact' })
-        return
+    await run(listing.id, action, async () => {
+      try {
+        if (!changes) {
+          const ok = await confirm({
+            title: 'Delete this listing?',
+            description: 'The listing and its photos will be permanently removed.',
+            confirmLabel: 'Delete listing',
+            destructive: true,
+          })
+          if (!ok) return
+
+          requireWrittenRow(await createClient().from('listings').delete()
+            .eq('id', listing.id).eq('business_id', businessId).select('id').maybeSingle(),
+          'Could not confirm listing deletion. Refresh before retrying.')
+          addToast({ title: 'Listing deleted', type: 'success', variant: 'full' })
+          navigate('/admin/listings')
+          return
+        }
+
+        const saved = requireWrittenRow<Listing>(await createClient().from('listings').update(changes)
+          .eq('id', listing.id).eq('business_id', businessId).select('*').maybeSingle(),
+        'Could not confirm the listing update. Refresh before retrying.')
+        setListing(saved)
+        if (successTitle) addToast({ title: successTitle(saved), type: 'success', variant: 'compact' })
+      } catch (error) {
+        addToast({
+          title: error instanceof Error ? error.message : 'Could not confirm the listing change. Refresh before retrying.',
+          type: 'error',
+          variant: 'compact',
+        })
       }
-      addToast({ title: 'Listing deleted', type: 'success', variant: 'full' })
-      navigate('/admin/listings')
     })
   }
+
+  const deleteListing = () => mutateListing('delete')
 
   const copyId = () => {
     if (!listing) return
@@ -167,7 +178,7 @@ export default function ListingDetailPage() {
             Edit
           </button>
           <button
-            onClick={() => void updateListing({ is_active: !listing.is_active }, 'active')}
+            onClick={() => void mutateListing('active', { is_active: !listing.is_active })}
             disabled={Boolean(pending)}
             aria-busy={pending === 'active'}
             className={`flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-medium transition-all ${
@@ -363,7 +374,7 @@ export default function ListingDetailPage() {
                   key={status.value}
                   disabled={!canEdit || Boolean(pending)}
                   aria-busy={pending === status.value}
-                  onClick={() => void updateListing({ status: status.value }, status.value, 'Status updated')}
+                  onClick={() => void mutateListing(status.value, { status: status.value }, () => 'Status updated')}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-all text-left ${
                     listing.status === status.value
                       ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
@@ -395,10 +406,10 @@ export default function ListingDetailPage() {
                 disabled={!canEdit || Boolean(pending)}
                 aria-label="Visible to AI Agent"
                 aria-busy={pending === 'visibility'}
-                onClick={() => void updateListing(
-                  { is_visible_to_ai: !listing.is_visible_to_ai },
+                onClick={() => void mutateListing(
                   'visibility',
-                  listing.is_visible_to_ai ? 'Hidden from AI' : 'Visible to AI'
+                  { is_visible_to_ai: !listing.is_visible_to_ai },
+                  (saved) => saved.is_visible_to_ai ? 'Visible to AI' : 'Hidden from AI',
                 )}
                 className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors ${
                     listing.is_visible_to_ai ? 'bg-emerald-500' : 'bg-slate-300'
@@ -465,7 +476,7 @@ export default function ListingDetailPage() {
               disabled={!canEdit || Boolean(pending)}
               aria-busy={pending === 'agent'}
               value={listing.agent_id || ''}
-              onChange={(event) => void updateListing({ agent_id: event.target.value || null }, 'agent', 'Agent assigned')}
+              onChange={(event) => void mutateListing('agent', { agent_id: event.target.value || null }, () => 'Agent assigned')}
               className="w-full px-3 py-2.5 rounded-lg text-[13px] border outline-none transition-all"
               style={{ borderColor: 'hsl(var(--divider))', color: 'var(--text-1)', background: 'var(--bg-surface)' }}
             >
