@@ -1,3 +1,4 @@
+import { resolveDeploymentBusiness } from '@/lib/business/deployment-context'
 /**
  * GET  /api/widget/settings            → settings for the signed-in business
  * GET  /api/widget/settings?slug=…     → public read for the embedded widget
@@ -31,17 +32,13 @@ export async function GET(request: NextRequest) {
 
   // Public path: the embedded widget bootstrapping itself by business slug.
   if (slug) {
-    const { data: business } = await supabase
-      .from('businesses')
-      .select('id')
-      .eq('slug', slug)
-      .maybeSingle()
-    if (!business) return NextResponse.json({ settings: DEFAULT_WIDGET_SETTINGS })
+    const context = await resolveDeploymentBusiness(supabase, { slugs: [slug] })
+    if (!context.business) return NextResponse.json({ error: context.error }, { status: context.status })
 
     const { data } = await supabase
       .from('widget_settings')
       .select(COLUMNS)
-      .eq('business_id', (business as { id: string }).id)
+      .eq('business_id', context.business.id)
       .maybeSingle()
 
     return NextResponse.json({ settings: parseWidgetSettings(data) })

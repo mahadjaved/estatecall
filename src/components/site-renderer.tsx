@@ -23,7 +23,7 @@ export default function SiteRenderer({ slug }: { slug: string }) {
       const { data: biz } = await supabase.from('businesses').select('*').eq('slug', slug).single()
       if (biz) {
         setBusiness(biz)
-        const { data: site } = await supabase.from('websites').select('*').eq('business_id', biz.id).single()
+        const { data: site } = await supabase.from('websites').select('*').eq('business_id', biz.id).eq('is_primary', true).eq('is_published', true).single()
         if (site) setWebsite(site as unknown as Website)
         const { data: featured } = await supabase
           .from('listings')

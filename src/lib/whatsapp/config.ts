@@ -9,6 +9,7 @@
  * All access-token reads happen server-side only — the dashboard never receives it.
  */
 
+import { resolveDeploymentBusiness } from '../business/deployment-context'
 import { createServiceClient } from './supabase'
 import { decryptWhatsappSecret } from './secrets'
 import type { PublicWhatsAppConfig, WhatsAppConfig } from './types'
@@ -43,6 +44,10 @@ async function envBusinessId(): Promise<string | null> {
   const supabase = createServiceClient()
   if (!supabase) return null
   const explicit = process.env.WHATSAPP_BUSINESS_ID
+  if (process.env.ESTATECALL_BUSINESS_ID?.trim()) {
+    const context = await resolveDeploymentBusiness(supabase, { ids: [explicit] })
+    return context.business?.id ?? null
+  }
   if (explicit) {
     const { data } = await supabase.from('businesses').select('id').eq('id', explicit).maybeSingle()
     return data?.id ?? null
@@ -91,11 +96,13 @@ export async function getConfigByPhoneNumberId(phoneNumberId: string): Promise<W
   const supabase = createServiceClient()
   if (!supabase) return null
 
-  const { data, error } = await supabase
-    .from('whatsapp_config')
-    .select('*')
-    .eq('phone_number_id', phoneNumberId)
-    .limit(2)
+  let query = supabase.from('whatsapp_config').select('*').eq('phone_number_id', phoneNumberId)
+  if (process.env.ESTATECALL_BUSINESS_ID?.trim()) {
+    const context = await resolveDeploymentBusiness(supabase)
+    if (!context.business) return null
+    query = query.eq('business_id', context.business.id)
+  }
+  const { data, error } = await query.limit(2)
   if (error || !data || data.length > 1) return null
   if (data[0]) return mergeWithEnv(data[0] as WhatsAppConfig, data[0].business_id)
 

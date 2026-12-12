@@ -44,7 +44,7 @@ function FilterSelect({ theme, label, value, onChange, children }: { theme: Site
   )
 }
 
-export default function ListingsPage() {
+export default function ListingsPage({ businessId }: { businessId: string }) {
   const [business, setBusiness] = useState<Business | null>(null)
   const slug = business?.slug ?? ''
   const [website, setWebsite] = useState<Website | null>(null)
@@ -79,7 +79,7 @@ export default function ListingsPage() {
   useEffect(() => {
     async function fetchData() {
       const supabase = createClient()
-      const { data: site } = await supabase.from('websites').select('*').eq('is_primary', true).maybeSingle()
+      const { data: site } = await supabase.from('websites').select('*').eq('business_id', businessId).eq('is_primary', true).eq('is_published', true).maybeSingle()
       if (site) {
         setWebsite(site as unknown as Website)
         const { data: biz } = await supabase.from('businesses').select('*').eq('id', site.business_id).single()
@@ -91,7 +91,7 @@ export default function ListingsPage() {
       setLoading(false)
     }
     fetchData()
-  }, [])
+  }, [businessId])
 
   const theme = getSiteTheme(website)
   useSiteFonts(theme)

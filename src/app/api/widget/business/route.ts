@@ -1,5 +1,5 @@
+import { resolveDeploymentBusiness } from '@/lib/business/deployment-context'
 import { NextResponse } from 'next/server'
-import { createClient as createSsrClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 
 export async function GET(request: Request) {
@@ -11,25 +11,17 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'slug parameter is required' }, { status: 400 })
     }
 
-    // Service role first: the public-read policy on businesses only exposes
-    // rows behind a *published* site, which would 404 this bootstrap exactly
-    // when the owner disabled the built-in website builder — the case the
-    // embeddable widget exists for.
-    const supabase = createServiceClient() || (await createSsrClient())
-
-    if (!supabase) {
-      return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
-    }
+    const supabase = createServiceClient()
+    if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
+    const context = await resolveDeploymentBusiness(supabase, { slugs: [slug] })
+    if (!context.business) return NextResponse.json({ error: context.error }, { status: context.status })
 
     const { data: business, error } = await supabase
       .from('businesses')
-      .select('*')
-      .eq('slug', slug)
+      .select('id, slug, name, brand_name, logo_url, phone, email, website, address')
+      .eq('id', context.business.id)
       .single()
-
-    if (error || !business) {
-      return NextResponse.json({ error: 'Business not found' }, { status: 404 })
-    }
+    if (error || !business) return NextResponse.json({ error: 'Business not found' }, { status: 404 })
 
     const { data: agents } = await supabase
       .from('agents')
