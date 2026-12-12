@@ -599,7 +599,8 @@ test('manual WhatsApp rejects an explicit opt-out before sending', async () => {
 })
 
 const phase4Start = manifest.indexOf('migrations/add_crm_booking_contract.sql')
-const bookingFiles = manifest.slice(phase4Start)
+const phase6Start = manifest.indexOf('migrations/add_crm_flow_sessions.sql')
+const bookingFiles = manifest.slice(phase4Start, phase6Start)
 const nextSlot = (offset = 0) => new Date(Math.ceil((Date.now() + 86400000) / 900000) * 900000 + offset * 60000).toISOString()
 const bookingSql = 'SELECT crm_booking_mutate($1,$2,$3,$4,$5) AS result'
 const book = async (db, request, body, { agency = agencyA, actor = null, source = 'website' } = {}) =>
@@ -794,4 +795,116 @@ test('Phase 4 service dispatches only after a saved command and preserves a save
   db.response = { data: { appointment: { id: 'saved-viewing' }, confirmation: 'queued', replayed: false } }
   assert.equal((await service.mutateAppointment(db, context, body)).appointment.id, 'saved-viewing')
   assert.deepEqual(events.slice(1), [['commit', body.requestId], ['dispatch', 'saved-viewing']])
+})
+
+test('Phase 6 ranks assigned work, revalidates session access, and advances only after a task save', async (t) => {
+  const db = await createFixture()
+  t.after(() => db.close())
+  await replay(db, manifest.slice(0, phase4Start))
+  await seedAgencyRows(db)
+  await replay(db, manifest.slice(phase4Start))
+  const { randomUUID } = require('node:crypto')
+  const [start, end, past, tomorrow] = [-1, 18, -2, 26].map((hours) =>
+    new Date(Date.now() + hours * 3600_000).toISOString())
+  const txCall = (sql, args) => asRole(db, 'service_role', null, (tx) => tx.query(sql, args))
+  const client = (await db.query("SELECT id FROM leads WHERE name='A assigned'")).rows[0].id
+  const contact = (await db.query("UPDATE contacts SET assigned_to=$1,last_inbound_at=$2 RETURNING id", [agent, past])).rows[0].id
+  await db.query("UPDATE business_members SET permissions=permissions || '{\"overview\":\"view\",\"whatsapp\":\"full\"}' WHERE user_id=$1", [agent])
+  await db.query("INSERT INTO whatsapp_send_attempts(business_id,contact_id,user_id,request_id,fingerprint,http_status) VALUES ($1,$2,$3,$4,'send',409)",
+    [agencyA, contact, agent, randomUUID()])
+  const action = { title: 'Call now', kind: 'call', dueAt: past, timezone: 'UTC' }
+  const create = async (intent, nextAction) => (await txCall(
+    'SELECT crm_work_command($1,$2,$3,$4,$5,$6) AS result',
+    [agencyA, agent, client, randomUUID(), 'create', {
+      intent, title: 'A assigned ' + intent, stage: 'inquiry', nextAction,
+    }]
+  )).rows[0].result
+  const buyer = await create('buyer', action)
+  await create('seller', { ...action, dueAt: tomorrow })
+  const queue = async (user = agent, agency = agencyA) => (await txCall(
+    'SELECT * FROM crm_work_queue($1,$2,$3,$4)', [agency, user, start, end]
+  )).rows
+  const initial = await queue()
+  const buyerKey = 'task:' + buyer.taskId
+  assert.ok(initial.some((row) => row.item_key === buyerKey && row.task_version === 1))
+  assert.equal(initial.filter((row) => row.kind === 'task').length, 1)
+  assert.deepEqual(initial.filter((row) => row.contact_id === contact).map((row) => row.kind), ['send'])
+  assert.ok(initial.findIndex((row) => row.kind === 'send') < initial.findIndex((row) => row.item_key === buyerKey))
+  assert.deepEqual(await queue(agent, agencyB), [])
+  assert.deepEqual(await queue(viewer), [])
+  const pin = (user, pinned) => txCall('SELECT crm_set_work_pin($1,$2,$3,$4,$5,$6)',
+    [agencyA, user, start, end, buyerKey, pinned])
+  await assert.rejects(pin(viewer, true), /work_unavailable/)
+  await pin(agent, true)
+  assert.equal((await queue())[0].item_key, buyerKey)
+  assert.equal((await queue())[0].pinned, true)
+  assert.equal((await queue(ownerA)).find((row) => row.item_key === buyerKey).pinned, false)
+  await pin(agent, false)
+
+  await assert.rejects(asRole(db, 'authenticated', agent, (tx) => tx.query('SELECT * FROM crm_flow_sessions')), /permission denied/)
+
+  const results = (await txCall('SELECT * FROM crm_search_records($1,$2,$3)', [agencyA, agent, 'A assigned'])).rows
+  assert.deepEqual(new Set(results.map((row) => row.kind)), new Set(['client', 'opportunity', 'viewing']))
+  assert.equal(results.find((row) => row.id === buyer.opportunityId).client_id, client)
+  assert.deepEqual((await txCall('SELECT * FROM crm_search_records($1,$2,$3)', [agencyA, agent, 'A owner'])).rows, [])
+
+  const begin = async () => (await txCall('SELECT crm_begin_flow($1,$2,$3,$4,$5,$6) AS id',
+    [agencyA, agent, start, end, buyerKey, 'all'])).rows[0].id
+  const sessionId = await begin()
+  assert.equal(await begin(), sessionId)
+  const change = async (version, action, values = {}, id = randomUUID(), user = agent) => (await txCall(
+    'SELECT crm_change_flow($1,$2,$3,$4,$5,$6,$7) AS version',
+    [agencyA, user, sessionId, version, id, action, values]
+  )).rows[0].version
+  const readSession = async () => (await db.query('SELECT * FROM crm_flow_sessions WHERE id=$1', [sessionId])).rows[0]
+  await assert.rejects(change(1, 'skip', {}, randomUUID(), ownerB), /session_unavailable/)
+  assert.equal(await change(1, 'pause'), 2)
+  assert.equal((await readSession()).current_key, buyerKey)
+  await assert.rejects(change(2, 'skip'), /session_paused/)
+  assert.equal(await change(2, 'resume'), 3)
+  await assert.rejects(change(3, 'complete', { version: 1, outcome: 'no_answer' }), /primary_action_required/)
+  assert.equal((await readSession()).current_key, buyerKey)
+  assert.equal((await readSession()).version, 3)
+  const complete = { version: 1, outcome: 'no_answer', nextAction: { ...action, title: 'Call tomorrow', dueAt: tomorrow } }
+  const request = randomUUID()
+  assert.equal(await change(3, 'complete', complete, request), 4)
+  assert.equal(await change(3, 'complete', complete, request), 4)
+  await assert.rejects(change(3, 'skip', {}, request), /request_mismatch/)
+  await assert.rejects(change(3, 'skip'), /stale_session/)
+  assert.deepEqual((await readSession()).completed_keys, [buyerKey])
+  assert.equal((await db.query('SELECT state FROM crm_tasks WHERE id=$1', [buyer.taskId])).rows[0].state, 'completed')
+
+  await db.query("UPDATE contacts SET assigned_to=$1 WHERE id=$2", [ownerA, contact])
+  assert.ok(!(await queue()).some((row) => row.contact_id === contact))
+  const revised = await readSession()
+  assert.equal(await change(revised.version, 'select', { key: 'send:' + contact }), 5)
+  assert.equal(await change(5, 'complete'), 6)
+  assert.ok((await readSession()).skipped_keys.includes('send:' + contact))
+})
+
+test('Phase 6 WhatsApp drafts prevent stale writes and keep pending sends private', async (t) => {
+  const db = await createFixture()
+  t.after(() => db.close())
+  await replay(db, manifest.slice(0, phase4Start))
+  await seedAgencyRows(db)
+  await replay(db, manifest.slice(phase4Start))
+  const { randomUUID } = require('node:crypto')
+  const contact = (await db.query('UPDATE contacts SET assigned_to=$1 RETURNING id', [agent])).rows[0].id
+  await db.query("UPDATE business_members SET permissions=permissions || '{\"whatsapp\":\"full\"}' WHERE user_id=$1", [agent])
+  const save = async (version, payload, user = agent, agency = agencyA) => (await asRole(db, 'service_role', null,
+    (tx) => tx.query('SELECT crm_save_working_draft($1,$2,$3,$4,$5) AS version', [agency, user, contact, version, payload])
+  )).rows[0].version
+  const draft = { text: 'Confirming the viewing', pendingId: randomUUID() }
+  assert.equal(await save(0, draft), 1)
+  assert.equal(await save(0, draft), 1)
+  await assert.rejects(save(0, { text: 'Older tab' }), /stale_draft/)
+  await assert.rejects(save(0, draft, viewer), /contact_unavailable/)
+  await assert.rejects(save(0, draft, agent, agencyB), /contact_unavailable/)
+  await assert.rejects(asRole(db, 'authenticated', agent, (tx) => tx.query('SELECT * FROM crm_working_drafts')), /permission denied/)
+  assert.equal(await save(0, { text: 'Separate owner draft' }, ownerA), 1)
+  assert.deepEqual((await db.query('SELECT payload FROM crm_working_drafts WHERE user_id=$1', [agent])).rows, [{ payload: draft }])
+  assert.equal(await save(1, { text: '' }), 2)
+  await assert.rejects(save(1, draft), /stale_draft/)
+  await db.query('UPDATE contacts SET assigned_to=$1 WHERE id=$2', [ownerA, contact])
+  await assert.rejects(save(2, draft), /contact_unavailable/)
 })

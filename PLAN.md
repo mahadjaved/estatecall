@@ -11,8 +11,9 @@
 | Phase 1 | Implemented, [PR #83](https://github.com/mahadjaved/estatecall/pull/83) merged as `65f40c6d`. Mahad confirmed it is working. |
 | Phase 2 | [PR #85](https://github.com/mahadjaved/estatecall/pull/85) merged. See [Agency deployment and handover](docs/agency-deployment.md). |
 | Phase 3 | [PR #87](https://github.com/mahadjaved/estatecall/pull/87) merged. See [CRM client identity and linked history](docs/crm-identity.md). |
-| Phase 4 | Shared booking implemented for review from `c058fd4`. See [booking rollout and rollback](docs/crm-booking.md). Requires a rehearsal on a restored staging project and live-channel verification before upgrade. |
-| Phase 5 | Independent work merged in [PR #88](https://github.com/mahadjaved/estatecall/pull/88) at `c058fd4`. See [CRM opportunities, next actions, and consent](docs/crm-opportunities.md). Automatic task transitions from bookings depend on Phase 4. |
+| Phase 4 | Shared booking merged in [PR #89](https://github.com/mahadjaved/estatecall/pull/89) at `0043faa`. See [booking rollout and rollback](docs/crm-booking.md). Requires a rehearsal on a restored staging project and live-channel verification before upgrade. |
+| Phase 5 | Independent work merged in [PR #88](https://github.com/mahadjaved/estatecall/pull/88) at `c058fd4`. See [CRM opportunities, next actions, and consent](docs/crm-opportunities.md). Automatic task transitions from bookings remain an integration follow-up. |
+| Phase 6 | Today, search, personal drafts, and Flow Mode implemented for review. See [Flow Mode rollout](docs/crm-flow-mode.md). |
 
 This is the working project plan. Update this status table after each approved phase with the merged revision, verification results, and remaining work. The baseline findings below describe the revision originally reviewed. Check the current branch and the latest applicable changes before executing a phase. Keep each approved phase independently reviewable and report what changed, what was verified, and what is pending.
 

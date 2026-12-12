@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useDashboardNavigation } from '@/components/dashboard-navigation-progress'
 import { useTheme } from 'next-themes'
-import { CornerDownLeft, ArrowUp, ArrowDown } from 'lucide-react'
+import { CornerDownLeft, ArrowUp, ArrowDown, Users, Building2, Calendar, ListChecks } from 'lucide-react'
 import { GooeyInput } from '@/components/ui/gooey-input'
 import { searchCommands, type CommandItem } from '@/lib/search/registry'
 import { cn } from '@/lib/utils'
@@ -17,6 +17,31 @@ import { permissionForHref } from '@/lib/permissions'
  * Opens with ⌘K / Ctrl+K (or by clicking the header field) and can both
  * navigate and trigger in-page actions — see `src/lib/search/registry.ts`.
  */
+const recordTypes = {
+  client: { icon: Users, group: 'Clients' },
+  listing: { icon: Building2, group: 'Listings' },
+  viewing: { icon: Calendar, group: 'Viewings' },
+  opportunity: { icon: ListChecks, group: 'Opportunities' },
+} as const
+
+interface RecordMatch {
+  kind: keyof typeof recordTypes
+  id: string
+  title: string
+  detail: string
+  client_id: string | null
+  schedule_only: boolean
+}
+
+function recordCommand(item: RecordMatch): CommandItem {
+  const id = encodeURIComponent(item.id)
+  const client = encodeURIComponent(item.client_id ?? item.id)
+  const href = item.kind === 'listing' ? '/admin/listings/' + id
+    : item.kind === 'viewing' ? (item.schedule_only ? '/admin/calendar' : '/admin/appointments') + '?id=' + id
+    : '/admin/leads?client=' + client + (item.kind === 'opportunity' ? '&opportunity=' + id : '')
+  return { id: item.kind + ':' + id, label: item.title, description: item.detail, href, kind: 'page', ...recordTypes[item.kind] }
+}
+
 export function GlobalSearch() {
   const { navigate } = useDashboardNavigation()
   const { setTheme, resolvedTheme } = useTheme()
@@ -25,6 +50,30 @@ export function GlobalSearch() {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [highlighted, setHighlighted] = useState(0)
+  const [recordResult, setRecordResult] = useState<{ query: string; records: CommandItem[]; error?: boolean } | null>(null)
+  const canSearch = can('clients', 'view') || (websiteEnabled && can('listings', 'view')) ||
+    can('viewings', 'view') || can('schedule', 'view')
+  const term = query.trim()
+  const lookup = open && canSearch && term.length >= 2 && term.length <= 100
+  const currentRecords = lookup && recordResult?.query === term ? recordResult : null
+
+  useEffect(() => {
+    if (!lookup) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch('/api/crm/search?' + new URLSearchParams({ q: term }), {
+          cache: 'no-store', signal: controller.signal,
+        })
+        if (!response.ok) throw new Error('Record search unavailable')
+        const payload: { results: RecordMatch[] } = await response.json()
+        if (!controller.signal.aborted) setRecordResult({ query: term, records: payload.results.map(recordCommand) })
+      } catch {
+        if (!controller.signal.aborted) setRecordResult({ query: term, records: [], error: true })
+      }
+    }, 240)
+    return () => { window.clearTimeout(timer); controller.abort() }
+  }, [lookup, term])
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -32,7 +81,7 @@ export function GlobalSearch() {
 
   const results = useMemo(
     () =>
-      searchCommands(query, 30)
+      [...(currentRecords?.records ?? []), ...searchCommands(query, 30)]
         .filter((item) => {
           if ((item.id === 'invite-member' || item.id === 'team-members') && !isOwner) return false
           // Listing manager turns off together with the website builder.
@@ -41,14 +90,14 @@ export function GlobalSearch() {
           if (!permission) return true
           return can(permission, item.kind === 'action' ? 'full' : 'view')
         })
-        .slice(0, 8),
-    [query, can, isOwner, websiteEnabled]
+        .slice(0, lookup ? 21 : 8),
+    [query, can, isOwner, websiteEnabled, lookup, currentRecords]
   )
 
   // Keep the highlight in range whenever the result set changes.
   useEffect(() => {
     setHighlighted(0)
-  }, [query])
+  }, [query, currentRecords])
 
   // ⌘K / Ctrl+K toggles; Esc closes.
   useEffect(() => {
@@ -70,6 +119,7 @@ export function GlobalSearch() {
   useEffect(() => {
     if (open) {
       setQuery('')
+      setRecordResult(null)
       setHighlighted(0)
       // Focus after the input paints so the caret lands in the field.
       const id = window.setTimeout(() => inputRef.current?.focus(), 10)
@@ -151,7 +201,9 @@ export function GlobalSearch() {
       {open && (
         <div className="popover-surface absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden animate-in fade-in duration-150">
             <div ref={listRef} id={listId} role="listbox" aria-label="Search suggestions" className="max-h-[min(60vh,420px)] overflow-y-auto p-2">
-              {results.length === 0 ? (
+              {currentRecords?.error && <p role="status" className="px-2 py-1.5 text-xs text-muted-foreground">Record search is temporarily unavailable.</p>}
+              {lookup && !currentRecords && <p role="status" className="px-2 py-1.5 text-xs text-muted-foreground">Searching records…</p>}
+              {results.length === 0 && (!lookup || currentRecords) ? (
                 <div role="status" className="px-4 py-10 text-center">
                   <p className="text-sm font-medium">No results for “{query}”</p>
                   <p className="text-xs text-muted-foreground mt-1">

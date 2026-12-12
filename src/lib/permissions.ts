@@ -109,7 +109,7 @@ export function hasPermission(
 export function permissionForHref(href: string): PermissionKey | null {
   const path = (href || '').split('?')[0].split('#')[0]
   if (!path.startsWith('/admin')) return null
-  if (path === '/admin' || path === '/admin/') return 'overview'
+  if (path === '/admin' || path === '/admin/' || path === '/admin/flow-mode') return 'overview'
 
   const match = [...PERMISSION_DEFINITIONS]
     .filter((definition) => definition.href !== '/admin' && path.startsWith(definition.href))

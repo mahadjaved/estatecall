@@ -23,6 +23,10 @@ import {
   Clock3,
   CalendarPlus,
 } from 'lucide-react'
+import { Suspense } from 'react'
+import { FlowReturn } from '@/components/crm/flow-mode/flow-return'
+import { useWorkingDraft } from '@/components/crm/flow-mode/use-working-draft'
+import { isDefiniteSendFailure, messageFromDraft, type WorkingAttachment } from '@/lib/crm/flow-mode/drafts'
 import { AppointmentDialog } from '../calendar/appointment-dialog'
 import { createClient } from '@/lib/supabase/client'
 import SettingsPanel from './settings-panel'
@@ -63,14 +67,6 @@ const ATTACH_ACCEPT: Record<AttachKind, string> = {
     'application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/csv',
 }
 
-interface PendingAttachment {
-  kind: AttachmentMedia
-  url: string
-  path: string
-  filename: string
-  voice?: boolean
-}
-
 /** Grow the composer with its content, capped so it never dominates the pane. */
 function mergeMessages(first: Message[], second: Message[]) {
   const byId = new Map(first.map((message) => [message.id, message]))
@@ -80,11 +76,11 @@ function mergeMessages(first: Message[], second: Message[]) {
   )
 }
 
-async function submitMessage(body: Record<string, unknown>) {
+async function submitMessage(body: Record<string, unknown>, requestId = crypto.randomUUID()) {
   const request = {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...body, requestId: crypto.randomUUID() }),
+    body: JSON.stringify({ ...body, requestId }),
   }
   try {
     return await fetch('/api/whatsapp/send', request)
@@ -148,12 +144,18 @@ export default function WhatsAppPage() {
   const scrollAnchor = useRef<{ height: number; top: number } | null>(null)
 
   const [search, setSearch] = useState('')
-  const [draft, setDraft] = useState('')
+  const working = useWorkingDraft(activeId, canEdit)
+  const { text: draft, attachment, replyTo, pendingId } = working.value
+  const setDraft = (text: string | ((current: string) => string)) =>
+    working.update((value) => ({ text: (typeof text === 'function' ? text(value.text) : text).slice(0, 4096) }))
+  const setReplyTo = (message: Message | null) => working.update({ replyTo: message ? {
+    id: message.id, contact_id: message.contact_id, content: (message.content || '').slice(0, 2000),
+    sender: message.sender, message_type: message.message_type,
+  } : null })
+  const setAttachment = (attachment: WorkingAttachment | null) => working.update({ attachment })
+  const sendLock = useRef(false)
   const [drafting, setDrafting] = useState(false)
   const [enterSends, setEnterSends] = useState(true)
-  const [replyTo, setReplyTo] = useState<Message | null>(null)
-  const drafts = useRef(new Map<string, { text: string; attachment: PendingAttachment | null; reply: Message | null }>())
-  const draftContact = useRef<string | null>(null)
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
 
@@ -188,7 +190,6 @@ export default function WhatsAppPage() {
   const [clearing, setClearing] = useState(false)
 
   // Attachments
-  const [attachment, setAttachment] = useState<PendingAttachment | null>(null)
   const [pendingKind, setPendingKind] = useState<AttachKind | null>(null)
   const [uploading, setUploading] = useState(false)
 
@@ -212,6 +213,14 @@ export default function WhatsAppPage() {
   const attachmentRowRef = useKeepOrbAbove()
   const composerRowRef = useKeepOrbAbove()
   const fileInputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (!activeId) return
+    const url = new URL(window.location.href)
+    if (url.searchParams.get('contact')===activeId) return
+    url.searchParams.set('contact',activeId)
+    window.history.replaceState(null,'',url)
+  },[activeId])
+
   const activeIdRef = useRef<string | null>(null)
   activeIdRef.current = activeId
 
@@ -414,10 +423,6 @@ export default function WhatsAppPage() {
     const contactId = params.get('contact')
     if (contactId) {
       setActiveId(contactId)
-      params.delete('contact')
-      const next = params.toString()
-      const url = next ? `${window.location.pathname}?${next}` : window.location.pathname
-      window.history.replaceState({}, '', url)
     }
   }, [])
 
@@ -633,77 +638,56 @@ export default function WhatsAppPage() {
     }
   }
 
-  useLayoutEffect(() => {
-    const previous = draftContact.current
-    if (previous === activeId) return
-    if (previous) drafts.current.set(previous, { text: draft, attachment, reply: replyTo })
-    draftContact.current = activeId
-    const restored = activeId ? drafts.current.get(activeId) : undefined
-    setDraft(restored?.text ?? '')
-    setAttachment(restored?.attachment ?? null)
-    setReplyTo(restored?.reply ?? null)
-    setQuickOpen(false)
-  }, [activeId, draft, attachment, replyTo])
+  useEffect(() => { setQuickOpen(false); setSendError(null) }, [activeId])
 
   const sendMessage = async () => {
-    const content = draft.trim()
-    if ((!content && !attachment) || !activeId || sending) return
-    if (customerWindowEnds(active?.last_inbound_at) <= Date.now()) {
+    if ((!draft.trim() && !attachment) || !activeId || !working.ready || sendLock.current) return
+    if (!pendingId && customerWindowEnds(active?.last_inbound_at) <= Date.now()) {
       setSendError('Use an approved template to start or resume this chat.')
       return
     }
-    const pending = attachment
-    const quote = replyTo?.contact_id === activeId && !pending ? replyTo : null
-    setReplyTo(null)
+    const contactId = activeId
+    sendLock.current=true
     setSending(true)
     setSendError(null)
-    setDraft('')
-    setAttachment(null)
-    if (composerRef.current) composerRef.current.style.height = 'auto'
-
-    const optimistic: Message = {
-      id: `pending-${Date.now()}`,
-      contact_id: activeId,
-      business_id: config?.business_id || '',
-      sender: 'agent',
-      content: content || pending?.filename || '',
-      message_type: pending ? pending.kind : 'text',
-      media_url: pending?.url || null,
-      wa_message_id: null,
-      status: 'pending',
-      error_message: null,
-      timestamp: new Date().toISOString(),
-    }
-    followLatest.current = true
-    setMessages((prev) => mergeMessages(prev, [optimistic]))
+    const showError = (message: string) => { if (activeIdRef.current===contactId) setSendError(message) }
     try {
-      const res = await submitMessage({
-        contactId: activeId,
-        content,
-        ...(quote ? { replyToId: quote.id } : {}),
-        ...(pending
-          ? { mediaType: pending.kind, mediaPath: pending.path, filename: pending.filename, voice: pending.voice }
-          : {}),
-      })
-      const data = await res.json()
-      if (activeIdRef.current !== optimistic.contact_id) return
-      setMessages((prev) => {
-        const withoutOptimistic = prev.filter((m) => m.id !== optimistic.id)
-        const stored = (data.messages || []) as Message[]
-        if (stored.length === 0) {
-          return res.ok || data.deliveryUnknown
-            ? withoutOptimistic
-            : mergeMessages(withoutOptimistic, [{ ...optimistic, status: 'failed', error_message: data.error }])
+      const frozen = await working.beginSend(contactId)
+      if (!frozen?.pendingId) {
+        showError('Could not save the draft before sending. Retry.')
+        return
+      }
+      const requestId = frozen.pendingId
+      if (pendingId) {
+        const check = await fetch('/api/crm/drafts/' + contactId + '?attempt=' + requestId, { cache:'no-store' })
+        if (!check.ok) throw new Error('Could not verify the previous send. Retry the status check.')
+        const receipt = await check.json()
+        if (receipt.claimed) {
+          if (receipt.status===200) {
+            if (!await working.finishSend(contactId,requestId,true)) showError('Message sent. Reload the saved draft to continue.')
+            const signal=threadSession.current?.signal
+            if (signal && activeIdRef.current===contactId) void loadThread(contactId,signal,true)
+          } else if (receipt.status===502) {
+            await working.finishSend(contactId,requestId,false)
+            showError('The previous send failed. Your draft is available to retry.')
+          } else showError('Delivery is still uncertain. Check the thread before clearing this draft.')
+          return
         }
-        return mergeMessages(stored, withoutOptimistic)
-      })
-      if (!res.ok) setSendError(data.error || 'Failed to send message')
-    } catch {
-      setMessages((prev) =>
-        prev.map((m) => (m.id === optimistic.id ? { ...m, status: 'failed', error_message: 'Network error' } : m))
-      )
-      if (activeIdRef.current === optimistic.contact_id) setSendError('Network error')
+      }
+      const response = await submitMessage(messageFromDraft(contactId,frozen),requestId)
+      const data = await response.json()
+      if (activeIdRef.current===contactId && data.messages?.length) setMessages((rows)=>mergeMessages(rows,data.messages))
+      if (response.ok) {
+        if (!await working.finishSend(contactId,requestId,true)) showError('Message sent. Reload the saved draft to continue.')
+        followLatest.current=true
+      } else {
+        if (isDefiniteSendFailure(response.status,data.deliveryUnknown)) await working.finishSend(contactId,requestId,false)
+        showError(data.error || 'Could not confirm the send. Check delivery before retrying.')
+      }
+    } catch (error) {
+      showError(error instanceof Error ? error.message : 'Could not confirm the send. Check delivery.')
     } finally {
+      sendLock.current=false
       setSending(false)
       void loadConversations()
     }
@@ -1333,6 +1317,28 @@ export default function WhatsAppPage() {
                   setUnseenArrival(false)
                 }}>Jump to new messages</button>}
 
+              <div className="flex flex-wrap items-center gap-2 px-4 py-1 text-xs text-muted-foreground">
+                <Suspense fallback={null}><FlowReturn beforeReturn={working.flush} /></Suspense>
+                {canEdit && working.status==='loading' && <span role="status">Restoring draft…</span>}
+                {canEdit && working.status==='saving' && <span role="status">Saving draft…</span>}
+                {canEdit && working.status==='saved' && draft.trim() && <span role="status">Draft saved</span>}
+                {(working.status==='conflict' || working.status==='error') && <span role="alert">
+                  {working.status==='conflict' ? 'This draft changed in another tab.' : 'Draft could not be saved or restored.'}
+                  <button type="button" className="ml-2 underline" onClick={() => void (working.status==='error' && working.loaded?working.flush():working.reload())}>
+                    {working.status==='conflict' || !working.loaded ? 'Reload saved draft' : 'Retry save'}
+                  </button>
+                </span>}
+                {pendingId && <div className="flex flex-wrap gap-2">
+                  <button type="button" className="underline" disabled={sending} onClick={()=>void sendMessage()}>Check pending send</button>
+                  <button type="button" className="underline" disabled={sending} onClick={async()=>{
+                    if (await confirmTransfer({title:'Clear the pending draft?',description:'Check the thread for the message first. Clearing the draft does not resend it.',confirmLabel:'Clear draft'})) {
+                      await working.finishSend(active.id,pendingId,true)
+                      setSendError(null)
+                    }
+                  }}>Clear after checking thread</button>
+                </div>}
+              </div>
+
               {/* Errors */}
               {sendError && (
                 <div
@@ -1355,7 +1361,7 @@ export default function WhatsAppPage() {
                   className="flex items-center gap-3 px-4 py-2.5 shrink-0"
                   style={{ background: theme.composerBg, borderTop: `1px solid ${theme.border}` }}
                 >
-                  {attachment.kind === 'image' ? (
+                  {attachment.kind === 'image' && attachment.url ? (
                     <img src={attachment.url} alt="" className="w-11 h-11 rounded object-cover shrink-0" />
                   ) : (
                     <div
@@ -1373,7 +1379,7 @@ export default function WhatsAppPage() {
                       {attachment.kind} · ready to send
                     </p>
                   </div>
-                  <button onClick={() => setAttachment(null)} title="Remove attachment">
+                  <button onClick={() => setAttachment(null)} title="Remove attachment" disabled={!working.ready || Boolean(pendingId)}>
                     <X className="w-4 h-4" style={{ color: theme.textSecondary }} />
                   </button>
                 </div>
@@ -1396,7 +1402,7 @@ export default function WhatsAppPage() {
                     <p className="text-xs font-semibold">{isOutgoing(replyTo.sender) ? 'You' : active.name || contactAddress(active)}</p>
                     <p className="truncate">{replyTo.content || replyTo.message_type}</p>
                   </div>
-                  <button type="button" onClick={() => setReplyTo(null)} aria-label="Cancel reply"><X size={16} /></button>
+                  <button type="button" onClick={() => setReplyTo(null)} aria-label="Cancel reply" disabled={!working.ready || Boolean(pendingId)}><X size={16} /></button>
                 </div>
               )}
               {/* Composer */}
@@ -1408,7 +1414,7 @@ export default function WhatsAppPage() {
                 <div className="relative shrink-0">
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <button type="button" aria-label="Attachments and reply tools" disabled={uploading}
+                      <button type="button" aria-label="Attachments and reply tools" disabled={uploading || !working.ready || Boolean(pendingId)}
                         className="grid size-10 place-items-center rounded-full hover:bg-black/5 dark:hover:bg-white/10"
                         style={{ color: theme.textSecondary }}>
                         {uploading ? <Loader2 className="size-5 animate-spin" /> : <Paperclip className="size-5" />}
@@ -1460,6 +1466,8 @@ export default function WhatsAppPage() {
                     style={{ color: theme.text }}
                     placeholder={attachment ? 'Add a caption' : 'Type a message'}
                     value={draft}
+                    maxLength={4096}
+                    disabled={!working.ready || Boolean(pendingId)}
                     onChange={(e) => {
                       setDraft(e.target.value)
                       if (e.target.value.startsWith('/')) setQuickOpen(true)
@@ -1476,7 +1484,7 @@ export default function WhatsAppPage() {
 
                 <button type="button"
                   onClick={draft.trim() || attachment ? sendMessage : () => setVoiceContact(active.id)}
-                  disabled={sending || uploading}
+                  disabled={sending || uploading || !working.ready || Boolean(pendingId)}
                   aria-label={draft.trim() || attachment ? 'Send message' : 'Record voice note'}
                   title={draft.trim() || attachment ? 'Send message' : 'Record voice note'}
                   className="grid size-10 shrink-0 place-items-center rounded-full transition-opacity hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/10"

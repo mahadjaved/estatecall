@@ -1,10 +1,14 @@
 import { NextResponse } from 'next/server'
 import { createOpportunitySchema } from '@/lib/crm/work-contract'
-import { requireClientWork, submitWorkCommand } from '@/lib/crm/work-server'
+import { requireClientWork, submitWorkCommand, uuidPattern } from '@/lib/crm/work-server'
 
 export async function GET(request: Request) {
   const url = new URL(request.url)
   const clientId = url.searchParams.get('clientId') ?? ''
+  const opportunityId = url.searchParams.get('opportunity')
+  if (opportunityId && !uuidPattern.test(opportunityId)) {
+    return NextResponse.json({ error: 'Opportunity unavailable.' }, { status: 404 })
+  }
   const offset = Number(url.searchParams.get('offset') ?? 0)
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100_000) {
     return NextResponse.json({ error: 'Invalid page.' }, { status: 400 })
@@ -13,10 +17,11 @@ export async function GET(request: Request) {
   if ('response' in scope) return scope.response
   const { db, auth } = scope
 
+  const matchingOpportunities = db.from('crm_opportunities').select('*, requirements:crm_requirements(*)')
+    .eq('business_id', auth.businessId).eq('lead_id', clientId)
   const [opportunities, client, members] = await Promise.all([
-    db.from('crm_opportunities').select('*, requirements:crm_requirements(*)')
-      .eq('business_id', auth.businessId).eq('lead_id', clientId)
-      .order('created_at', { ascending: false }).order('id').range(offset, offset + 24),
+    opportunityId ? matchingOpportunities.eq('id', opportunityId)
+      : matchingOpportunities.order('created_at', { ascending: false }).order('id').range(offset, offset + 24),
     db.from('leads').select('id, name, created_by, assigned_to').eq('business_id', auth.businessId).eq('id', clientId).single(),
     auth.isOwner
       ? db.from('business_members').select('user_id, role, permissions').eq('business_id', auth.businessId).eq('is_active', true)
@@ -24,6 +29,9 @@ export async function GET(request: Request) {
   ])
   if (opportunities.error || client.error || members.error) {
     return NextResponse.json({ error: 'Could not load client opportunities.' }, { status: 503 })
+  }
+  if (opportunityId && !opportunities.data?.length) {
+    return NextResponse.json({ error: 'Opportunity unavailable.' }, { status: 404 })
   }
   const visibleOwners = new Set([client.data?.created_by, client.data?.assigned_to])
   const ownerIds = [...new Set([
