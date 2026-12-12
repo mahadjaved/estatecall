@@ -66,6 +66,7 @@ migrations/add_crm_opportunities_and_tasks.sql
 migrations/add_crm_booking_contract.sql
 migrations/add_crm_booking_operations.sql
 migrations/add_crm_booking_constraints.sql
+migrations/zzz_dashboard_widgets.sql
 ```
 <!-- fresh-migrations:end -->
 
@@ -73,7 +74,7 @@ Optional website voice uses `add_native_website_voice.sql` and then `add_native_
 
 Historical `add_contacts_messages.sql`, `add_whatsapp_integration.sql`, and `fix_whatsapp_missing_columns.sql` are superseded by the rebuild on a clean database. Skip `fix_whatsapp_webhook_verification.sql` and `fix_leads_rls_for_chat.sql`. The current routes use a server credential. `check_flows_schema.sql` is a read-only diagnostic. `remove_flows_cron.sql` and `reconcile_flows_schema.sql` apply to older Flow schemas with scheduled state or missing structure. Inspect the diagnostic and follow the prerequisites in the applicable repair file. Fresh `add_flows.sql` already defines the current schema.
 
-See [Phase 4 booking rollout](crm-booking.md) for the live upgrade sequence and rollback.
+See [Phase 4 booking rollout](crm-booking.md) for the live upgrade sequence and rollback. Apply `supabase/migrations/zzz_dashboard_widgets.sql` before deploying the dashboard widgets to an existing database.
 
 ## Upgrade an existing deployment
 

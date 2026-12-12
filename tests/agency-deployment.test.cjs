@@ -795,3 +795,83 @@ test('Phase 4 service dispatches only after a saved command and preserves a save
   assert.equal((await service.mutateAppointment(db, context, body)).appointment.id, 'saved-viewing')
   assert.deepEqual(events.slice(1), [['commit', body.requestId], ['dispatch', 'saved-viewing']])
 })
+
+test('dashboard widgets use full, business-scoped counts and keep previews actionable', async (t) => {
+  const db = await createFixture()
+  t.after(() => db.close())
+  await replay(db, manifest)
+  await seedAgencyRows(db)
+
+  await db.exec(`
+    UPDATE appointments SET scheduled_at = '2026-01-01T10:00Z', ends_at = '2026-01-01T10:45Z';
+    INSERT INTO leads (business_id, name, status)
+      SELECT '${agencyA}', 'Qualified ' || n, 'qualified' FROM generate_series(1, 1005) n;
+    INSERT INTO listings (business_id, title, listing_type, status, is_active, assigned_to) VALUES
+      ('${agencyA}', 'A sale', 'for_sale', 'available', false, '${agent}'),
+      ('${agencyA}', 'A rental', 'for_rent', 'available', true, NULL),
+      ('${agencyA}', 'A sold', 'for_sale', 'sold', false, NULL),
+      ('${agencyB}', 'B sale', 'for_sale', 'available', false, NULL);
+
+    INSERT INTO contacts (business_id, phone_number, name, status, assigned_to) VALUES
+      ('${agencyA}', '15550000101', 'Half hour', 'open', '${agent}'),
+      ('${agencyA}', '15550000102', 'Quarter hour', 'pending', '${agent}'),
+      ('${agencyA}', '15550000103', 'Recently assigned', 'open', '${viewer}'),
+      ('${agencyA}', '15550000104', 'Already replied', 'open', '${agent}'),
+      ('${agencyB}', '15550000105', 'Other business', 'open', '${ownerB}');
+    INSERT INTO chat_assignments (business_id, contact_id, assigned_to, source, assigned_at, responded_at)
+      SELECT business_id, id, assigned_to, 'manual',
+        CASE name
+          WHEN 'Half hour' THEN '2026-01-03T09:30:00Z'
+          WHEN 'Quarter hour' THEN '2026-01-03T09:45:00Z'
+          ELSE '2026-01-03T09:55:00Z'
+        END::timestamptz,
+        CASE WHEN name = 'Already replied' THEN '2026-01-03T09:58:00Z' END::timestamptz
+      FROM contacts WHERE assigned_to IS NOT NULL;
+    INSERT INTO chat_assignments (business_id, contact_id, assigned_to, source, assigned_at)
+      SELECT business_id, id, '${agent}', 'manual', '2026-01-03T09:00:00Z'
+      FROM contacts WHERE name IN ('Recently assigned', 'Already replied');
+
+    INSERT INTO appointments (business_id, lead_name, status, scheduled_at, ends_at, assigned_to) VALUES
+      ('${agencyA}', 'First', 'scheduled', '2026-01-03T10:30Z', '2026-01-03T11:15Z', '${agent}'),
+      ('${agencyA}', 'Second', 'confirmed', '2026-01-03T11:00Z', '2026-01-03T11:45Z', NULL),
+      ('${agencyA}', 'Third', 'scheduled', '2026-01-03T12:00Z', '2026-01-03T12:45Z', NULL),
+      ('${agencyA}', 'Fourth', 'scheduled', '2026-01-03T13:00Z', '2026-01-03T13:45Z', '${agent}'),
+      ('${agencyA}', 'Cancelled', 'cancelled', '2026-01-03T10:15Z', '2026-01-03T11:00Z', '${agent}'),
+      ('${agencyA}', 'Tomorrow', 'scheduled', '2026-01-04T10:00Z', '2026-01-04T10:45Z', '${agent}'),
+      ('${agencyB}', 'Other tenant', 'scheduled', '2026-01-03T10:15Z', '2026-01-03T11:00Z', NULL);
+    INSERT INTO reschedule_requests (business_id, appointment_id, client_email, new_scheduled_at)
+      SELECT business_id, id, 'test@example.com', '2026-01-03T14:00Z'::timestamptz + n * interval '1 hour'
+      FROM appointments CROSS JOIN generate_series(1, 2) n WHERE lead_name = 'Fourth';
+  `)
+
+  const query = async (tx, widget, { assignee = null, band = null, offset = null, now = '2026-01-03T10:00Z' } = {}) =>
+    (await tx.query(
+      'SELECT estatecall_dashboard_widget($1,$2,$3,$4,$5,$6,$7,$8) AS data',
+      [agencyA, assignee, now, '2026-01-04T00:00Z', '2026-01-10T00:00Z', widget, band, offset],
+    )).rows[0].data
+
+  await asRole(db, 'service_role', null, async (tx) => {
+    const queue = await query(tx, 'handoffs')
+    assert.deepEqual(queue.bands, [1, 1, 1])
+    assert.deepEqual(queue.rows.map((row) => row.name), ['Half hour', 'Quarter hour', 'Recently assigned'])
+    assert.deepEqual((await query(tx, 'handoffs', { assignee: agent, band: 2, offset: 0 })).rows.map((row) => row.name), ['Half hour'])
+
+    const viewings = await query(tx, 'viewings')
+    assert.equal(viewings.count, 4)
+    assert.equal(viewings.changes, 1)
+    assert.deepEqual(viewings.rows.map((row) => row.name), ['First', 'Second', 'Third'])
+    assert.equal((await query(tx, 'viewings', { assignee: agent })).count, 2)
+    assert.equal((await query(tx, 'viewings', { now: '2026-01-03T18:00Z' })).next.name, 'Tomorrow')
+
+    const pipeline = await query(tx, 'pipeline')
+    assert.equal(pipeline.rows.find((row) => row.stage === 'qualified').unassigned, 1005)
+    assert.ok((await query(tx, 'pipeline', { assignee: agent })).rows.every((row) => row.unassigned === 0))
+
+    const inventory = await query(tx, 'inventory')
+    assert.deepEqual(inventory.rows.find((row) => row.type === 'for_sale'), {
+      type: 'for_sale', published: 0, unpublished: 1, unknown: 0,
+    })
+    assert.equal((await query(tx, 'inventory', { assignee: agent })).rows.length, 1)
+  })
+  await assert.rejects(asRole(db, 'authenticated', agent, (tx) => query(tx, 'pipeline')), { code: '42501' })
+})
