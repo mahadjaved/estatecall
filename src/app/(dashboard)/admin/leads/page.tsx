@@ -29,6 +29,7 @@ import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { DataTable, type BulkAction } from '@/components/ui/data-table'
 import { useConfirm } from '@/components/ui/confirm-dialog'
+import { ClientWorkDialog } from '@/components/crm/client-work-dialog'
 import { ClientTimeline } from './client-timeline'
 import { IdentityReviews } from './identity-reviews'
 import { CustomFieldsDialog } from './custom-fields-dialog'
@@ -453,6 +454,7 @@ export default function LeadsPage() {
                   )
                 }
               />
+              <div className="pt-2"><ClientWorkDialog clientId={lead.id} clientName={lead.name} /></div>
             </div>
           </div>
         </TabsContent>

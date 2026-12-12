@@ -27,6 +27,19 @@ const labels: Record<string, string> = {
   whatsapp_note: 'WhatsApp note',
   whatsapp_transfer: 'WhatsApp transfer',
   voice_session: 'Website voice session',
+  opportunity_created: 'Opportunity created',
+  opportunity_updated: 'Opportunity updated',
+  opportunity_reassigned: 'Opportunity reassigned',
+  opportunity_paused: 'Opportunity paused',
+  opportunity_closed: 'Opportunity closed',
+  opportunity_reopened: 'Opportunity reopened',
+  task_added: 'Supporting action added',
+  task_started: 'Action started',
+  task_deferred: 'Action deferred',
+  task_cancelled: 'Action cancelled',
+  task_completed: 'Action completed',
+  call_logged: 'Call outcome recorded',
+  consent_recorded: 'Communication consent recorded',
 }
 
 export function ClientTimeline({ businessId, leadId, onTranscript }: {

@@ -16,6 +16,7 @@ import { customerWindowEnds, renderTemplate, templateComponents } from '@/lib/wh
 import { sendAndRecordText, sendAndRecordTemplate, sendAndRecordMedia, sendAndRecordInteractive } from '@/lib/whatsapp/outbound'
 import { privateWhatsappMediaBucket } from '@/lib/whatsapp/media'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
+import { isBlockedTemplate, whatsappConsent } from '@/lib/crm/consent'
 import { resolveClient } from '@/lib/crm/identity'
 import { markConversationRead, upsertContactDetailed } from '@/lib/whatsapp/store'
 import { dispatchNewContactToFlows } from '@/lib/flows/engine'
@@ -101,6 +102,7 @@ export async function POST(request: NextRequest) {
 
   // Resolve the contact, scoped to the caller's business.
   let contact: StoredContact | null = null
+  let newContact = false
 
   if (body.contactId) {
     const { data } = await supabase
@@ -124,21 +126,24 @@ export async function POST(request: NextRequest) {
     contact = upserted.contact
     if (contact) {
       if (!contact.lead_id) {
-        await resolveClient(supabase, {
+        const linked = await resolveClient(supabase, {
           businessId: auth.businessId, source: 'whatsapp', contactId: contact.id,
           eventId: 'outbound:' + contact.id, actorId: auth.userId,
-        }).catch(() => console.warn('[whatsapp] Could not link the outbound contact to CRM'))
+        }).catch(() => null)
+        if (!linked) return NextResponse.json({ error: 'Could not verify the client’s communication preferences.' }, { status: 503 })
+        contact = { ...contact, lead_id: linked.lead_id }
       }
-      // An agent starting a thread with a new number creates a contact
-      // just as an inbound message does, so `new_contact` flows fire on
-      // this path too. Fire-and-forget — it must not delay the send.
-      if (upserted.created) {
-        void dispatchNewContactToFlows({ businessId: auth.businessId, contactId: contact.id })
-      }
+      newContact = upserted.created
     }
   }
 
   if (!contact) return NextResponse.json({ error: 'contactId or to is required' }, { status: 400 })
+
+  const consent = contact.lead_id
+    ? await whatsappConsent(supabase, auth.businessId, contact.lead_id)
+    : { serviceBlocked: false, marketingBlocked: false }
+  if (!consent) return NextResponse.json({ error: 'Could not check WhatsApp communication preferences.' }, { status: 503 })
+  if (consent.serviceBlocked) return NextResponse.json({ error: 'This client opted out of WhatsApp messages.' }, { status: 403 })
 
   let parentProviderId: string | undefined
   if (body.replyToId) {
@@ -157,6 +162,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'WhatsApp is not configured' }, { status: 503 })
   }
 
+  let templateCategory: string | undefined
   if (body.templateId) {
     if (!body.templateName || !config.waba_id) {
       return NextResponse.json({ error: 'Choose an approved WhatsApp template' }, { status: 400 })
@@ -172,9 +178,14 @@ export async function POST(request: NextRequest) {
     if (!template || !validated) {
       return NextResponse.json({ error: 'Template is unavailable or has incomplete parameters' }, { status: 422 })
     }
+    templateCategory = template.category
     content = renderTemplate(template, values)
     components = validated
   }
+  if (body.templateName && isBlockedTemplate(consent.marketingBlocked, templateCategory)) {
+    return NextResponse.json({ error: 'This client opted out of WhatsApp marketing. Select a verified utility template.' }, { status: 403 })
+  }
+
   if (!body.templateName && !(customerWindowEnds(contact.last_inbound_at) > Date.now())) {
     return NextResponse.json({ error: 'Use an approved template to start or resume this chat.' }, { status: 422 })
   }
@@ -260,6 +271,10 @@ export async function POST(request: NextRequest) {
     bot_status: 'paused',
     ai_autoreply_disabled: true,
   }).eq('id', contact.id).eq('business_id', auth.businessId)
+
+  if (newContact) {
+    void dispatchNewContactToFlows({ businessId: auth.businessId, contactId: contact.id })
+  }
 
   const result = interactive.success
     ? await sendAndRecordInteractive(config, {
