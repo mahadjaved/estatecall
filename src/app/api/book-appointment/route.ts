@@ -1,5 +1,5 @@
+import { resolveDeploymentBusiness } from '@/lib/business/deployment-context'
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 import { Resend } from 'resend'
 
@@ -72,9 +72,6 @@ export async function POST(request: Request) {
     const timezone = body.timezone
     const notes = body.notes || body.description || null
 
-    // Business resolution: accept multiple possible keys from widget / client
-    const rawBusinessId = body.business_id || body.businessId || body.businessID || null
-    const rawBusinessSlug = body.business_slug || body.businessSlug || body.slug || body.business_slug_id || null
 
     const lead_name = typeof rawName === 'string' && rawName.trim() ? rawName.trim() : ''
     let lead_email = typeof rawEmail === 'string' && rawEmail.trim() ? rawEmail.trim() : null
@@ -104,86 +101,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'lead_name and preferred_time are required' }, { status: 400 })
     }
 
-    // Prefer service client to bypass RLS for public widget bookings
-    const serviceClient = createServiceClient()
-    const anonClient = await createClient()
-    const supabase = serviceClient || anonClient
-
-    if (!supabase) {
-      return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
-    }
-
-    // Resolve business id + name
-    let businessId: string | null = typeof rawBusinessId === 'string' && rawBusinessId.trim() ? rawBusinessId.trim() : null
-    let businessName = 'Your Team'
-    let businessEmail: string | null = null
-
-    if (businessId) {
-      // Try to resolve name/email via service client, but keep id even if lookup fails (allows booking when RLS blocks anon)
-      try {
-        const { data: biz } = await supabase
-          .from('businesses')
-          .select('id, name, email')
-          .eq('id', businessId)
-          .maybeSingle()
-        if (biz) {
-          businessId = (biz as { id: string }).id
-          businessName = (biz as { name?: string }).name || businessName
-          businessEmail = (biz as { email?: string }).email || null
-        }
-      } catch (e) {
-        console.warn('[book-appointment] business id lookup failed, keeping provided id:', businessId)
-      }
-    }
-
-    if (!businessId && rawBusinessSlug) {
-      const slug = typeof rawBusinessSlug === 'string' ? rawBusinessSlug.trim() : ''
-      if (slug) {
-        const { data: biz } = await supabase
-          .from('businesses')
-          .select('id, name, email')
-          .eq('slug', slug)
-          .maybeSingle()
-        if (biz) {
-          businessId = (biz as { id: string }).id
-          businessName = (biz as { name?: string }).name || businessName
-          businessEmail = (biz as { email?: string }).email || null
-        }
-      }
-    }
-
-    // Fallback to first business via service client (single-tenant backward compat)
-    if (!businessId) {
-      const { data: firstBusiness } = await supabase
-        .from('businesses')
-        .select('id, name, email')
-        .limit(1)
-        .maybeSingle()
-      if (firstBusiness) {
-        businessId = (firstBusiness as { id: string }).id
-        businessName = (firstBusiness as { name?: string }).name || businessName
-        businessEmail = (firstBusiness as { email?: string }).email || null
-      }
-    }
-
-    // If still no business, try anon client as last resort (should not happen)
-    if (!businessId && anonClient && anonClient !== supabase) {
-      const { data: firstBusiness } = await anonClient
-        .from('businesses')
-        .select('id, name')
-        .limit(1)
-        .maybeSingle()
-      if (firstBusiness) {
-        businessId = (firstBusiness as { id: string }).id
-        businessName = (firstBusiness as { name?: string }).name || businessName
-      }
-    }
-
-    const business = businessId ? { id: businessId, name: businessName } : null
-
-    if (!business) {
-      return NextResponse.json({ error: 'No business found' }, { status: 404 })
-    }
+    const supabase = createServiceClient()
+    if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
+    const context = await resolveDeploymentBusiness(supabase, {
+      ids: [body.business_id, body.businessId, body.businessID],
+      slugs: [body.business_slug, body.businessSlug, body.slug, body.business_slug_id],
+    })
+    if (!context.business) return NextResponse.json({ error: context.error }, { status: context.status })
+    const { business } = context
 
     const requestedTime = new Date(preferred_time)
     if (isNaN(requestedTime.getTime())) {
@@ -198,13 +123,15 @@ export async function POST(request: Request) {
     const requestedEnd = new Date(requestedTime.getTime() + 45 * 60 * 1000)
     const windowStart = new Date(requestedTime.getTime() - 45 * 60 * 1000)
 
-    const { data: overlapping } = await supabase
+    const { data: overlapping, error: availabilityError } = await supabase
       .from('appointments')
       .select('id, scheduled_at')
       .eq('business_id', business.id)
       .neq('status', 'cancelled')
       .gte('scheduled_at', windowStart.toISOString())
       .lte('scheduled_at', requestedEnd.toISOString())
+
+    if (availabilityError) return NextResponse.json({ error: 'Could not check availability.' }, { status: 503 })
 
     if (overlapping && overlapping.length > 0) {
       return NextResponse.json({

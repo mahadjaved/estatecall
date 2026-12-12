@@ -124,10 +124,10 @@ function getTimezone(): string | undefined {
 
 function getSessionId(slug?: string) {
   if (typeof window === 'undefined') return ''
-  const key = `estatecall_session_${slug || 'default'}`
+  const key = `estatecall_session_v2_${slug || 'default'}`
   let id = sessionStorage.getItem(key)
   if (!id) {
-    id = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+    id = crypto.randomUUID()
     sessionStorage.setItem(key, id)
   }
   return id

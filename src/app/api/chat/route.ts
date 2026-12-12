@@ -1,8 +1,8 @@
+import { resolveDeploymentBusiness } from '@/lib/business/deployment-context'
 import { NextResponse } from 'next/server'
 import { createProviderToolChat } from '@/lib/ai/tool-chat'
 import { getGeminiModel } from '@/lib/gemini'
 import { functionDeclarations, getSystemPrompt, meaningfulListingQuery } from '@/ai/tools'
-import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 import { loadAiConfig } from '@/lib/ai/config'
 import { knowledgeContextFor } from '@/lib/ai/generate'
@@ -59,7 +59,7 @@ function getAppointmentEmailHTML(leadName: string, dateTime: string, businessNam
                 </td>
               </tr>
             </table>
-            <p style="font-size:13px;color:#888;margin:0;">If you need to reschedule or cancel, please contact us directly or visit your client portal.</p>
+            <p style="font-size:13px;color:#888;margin:0;">If you need to reschedule or cancel, please contact your agent.</p>
           </td>
         </tr>
         <tr>
@@ -78,7 +78,6 @@ export async function POST(request: Request) {
   try {
     const {
       messages,
-      businessName,
       businessSlug,
       timezone,
       visitorEmail,
@@ -92,41 +91,15 @@ export async function POST(request: Request) {
     }
 
     // Prefer the service-role client so we can read agents/configs in all contexts.
-    const supabase = createServiceClient() || (await createClient())
+    const supabase = createServiceClient()
 
     if (!supabase) {
       return NextResponse.json({ error: 'Database not configured' }, { status: 503 }
     )}
 
-    let resolvedSlug = businessSlug
-    let resolvedBusinessId: string | null = null
-    let resolvedBusinessName = businessName || 'AI Assistant'
-    let businessEmail: string | null = null
-
-    if (!resolvedSlug) {
-      const { data: firstBusiness } = await supabase
-        .from('businesses')
-        .select('id, slug, name, email')
-        .limit(1)
-        .single()
-      if (firstBusiness) {
-        resolvedSlug = firstBusiness.slug
-        resolvedBusinessId = firstBusiness.id
-        resolvedBusinessName = firstBusiness.name
-        businessEmail = firstBusiness.email
-      }
-    } else {
-      const { data: biz } = await supabase
-        .from('businesses')
-        .select('id, name, email')
-        .eq('slug', resolvedSlug)
-        .single()
-      if (biz) {
-        resolvedBusinessId = biz.id
-        resolvedBusinessName = biz.name
-        businessEmail = biz.email
-      }
-    }
+    const context = await resolveDeploymentBusiness(supabase, { slugs: [businessSlug] })
+    if (!context.business) return NextResponse.json({ error: context.error }, { status: context.status })
+    const { id: resolvedBusinessId, slug: resolvedSlug, name: resolvedBusinessName } = context.business
 
     if (resolvedBusinessId && visitorEmail) {
       const { data: existingLead } = await supabase
@@ -500,58 +473,29 @@ export async function PUT(request: Request) {
   try {
     const { sessionId, businessSlug, messages, visitorName, visitorEmail, visitorPhone } = await request.json()
 
-    if (!sessionId || !businessSlug || !messages) {
-      return NextResponse.json({ error: 'sessionId, businessSlug, and messages are required' }, { status: 400 }
-    )}
-
-    const supabase = await createClient()
-
-    if (!supabase) {
-      return NextResponse.json({ error: 'Database not configured' }, { status: 503 }
-    )}
-
-    const { data: biz } = await supabase
-      .from('businesses')
-      .select('id')
-      .eq('slug', businessSlug)
-      .single()
-
-    if (!biz) {
-      return NextResponse.json({ error: 'Business not found' }, { status: 404 }
-    )}
-
-    const { data: existing } = await supabase
-      .from('chat_logs')
-      .select('id')
-      .eq('session_id', sessionId)
-      .eq('business_id', biz.id)
-      .single()
-
-    if (existing) {
-      await supabase
-        .from('chat_logs')
-        .update({
-          messages,
-          visitor_name: visitorName || undefined,
-          visitor_email: visitorEmail || undefined,
-          visitor_phone: visitorPhone || undefined,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', existing.id)
-    } else {
-      await supabase.from('chat_logs').insert({
-        business_id: biz.id,
-        session_id: sessionId,
-        visitor_name: visitorName || null,
-        visitor_email: visitorEmail || null,
-        visitor_phone: visitorPhone || null,
-        messages,
-      })
+    if (typeof sessionId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sessionId)
+      || typeof businessSlug !== 'string' || !businessSlug || !Array.isArray(messages)) {
+      return NextResponse.json({ error: 'Valid sessionId, businessSlug, and messages are required' }, { status: 400 })
     }
 
+    const supabase = createServiceClient()
+    if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
+    const context = await resolveDeploymentBusiness(supabase, { slugs: [businessSlug] })
+    if (!context.business) return NextResponse.json({ error: context.error }, { status: context.status })
+
+    const { error } = await supabase.from('chat_logs').upsert({
+      business_id: context.business.id,
+      session_id: sessionId,
+      public_session_id: sessionId,
+      messages,
+      visitor_name: visitorName || null,
+      visitor_email: visitorEmail || null,
+      visitor_phone: visitorPhone || null,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'business_id,public_session_id' })
+    if (error) return NextResponse.json({ error: 'Could not save conversation' }, { status: 503 })
     return NextResponse.json({ success: true })
   } catch {
-    return NextResponse.json({ success: true })
+    return NextResponse.json({ error: 'Could not save conversation' }, { status: 500 })
   }
 }
-

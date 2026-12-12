@@ -1,3 +1,4 @@
+import { resolveDeploymentBusiness } from '@/lib/business/deployment-context'
 import { createHmac } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { requirePermission, isDenied } from '@/lib/business/require-role'
@@ -20,8 +21,9 @@ export async function POST(request: Request) {
   try {
     if (!runtimeReady()) return NextResponse.json({ error: 'Voice calling is not available yet.' }, { status: 503 })
     const body = sessionRequestSchema.parse(await readVoiceJson(request)); const db = voiceDb()
-    const { data: business } = await db.from('businesses').select('id').eq('slug', body.slug).maybeSingle()
-    if (!business) return NextResponse.json({ error: 'Business not found' }, { status: 404 })
+    const context = await resolveDeploymentBusiness(db, { slugs: [body.slug] })
+    if (!context.business) return NextResponse.json({ error: context.error }, { status: context.status })
+    const { business } = context
     const config = await loadVoiceConfig(business.id); const ai = await effectiveVoiceConfig(config); const keys = await speechCredentials(config)
     if (!config.enabled || !ai.isActive || !ai.apiKey || !keys.stt || !keys.tts) return NextResponse.json({ error: 'Voice calling is currently unavailable.' }, { status: 409 })
     const token = createHmac('sha256', process.env.VOICE_SERVICE_SECRET!).update(`${business.id}:${body.visitor_id}:${body.request_id}`).digest('base64url')

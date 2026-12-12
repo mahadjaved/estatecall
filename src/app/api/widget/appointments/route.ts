@@ -1,5 +1,5 @@
+import { resolveDeploymentBusiness } from '@/lib/business/deployment-context'
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 
 export async function POST(request: Request) {
@@ -9,8 +9,6 @@ export async function POST(request: Request) {
     const rawEmail = body.lead_email || body.email || body.client_email
     const rawPhone = body.lead_phone || body.phone || body.phone_number || body.client_phone
     const rawTime = body.preferred_time || body.scheduled_at || body.time || body.date_time || body.datetime
-    const rawBusinessId = body.business_id || body.businessId || null
-    const rawBusinessSlug = body.business_slug || body.businessSlug || body.slug || null
     const notes = body.notes || body.description || null
     const timezone = body.timezone || null
 
@@ -54,33 +52,19 @@ export async function POST(request: Request) {
       }
     }
 
-    const serviceClient = createServiceClient()
-    const anonClient = await createClient()
-    const supabase = serviceClient || anonClient
-
-    if (!supabase) {
-      return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
-    }
-
-    let businessId: string | null = typeof rawBusinessId === 'string' && rawBusinessId.trim() ? rawBusinessId.trim() : null
-
-    if (!businessId && rawBusinessSlug) {
-      const slug = typeof rawBusinessSlug === 'string' ? rawBusinessSlug.trim() : ''
-      if (slug) {
-        const { data: biz } = await supabase.from('businesses').select('id').eq('slug', slug).maybeSingle()
-        if (biz) businessId = (biz as { id: string }).id
-      }
-    }
-
-    if (!businessId) {
-      const { data: first } = await supabase.from('businesses').select('id').limit(1).maybeSingle()
-      if (first) businessId = (first as { id: string }).id
-    }
+    const supabase = createServiceClient()
+    if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
+    const context = await resolveDeploymentBusiness(supabase, {
+      ids: [body.business_id, body.businessId, body.businessID],
+      slugs: [body.business_slug, body.businessSlug, body.slug, body.business_slug_id],
+    })
+    if (!context.business) return NextResponse.json({ error: context.error }, { status: context.status })
+    const { business } = context
 
     const { data: appointment, error } = await supabase
       .from('appointments')
       .insert({
-        business_id: businessId || null,
+        business_id: business.id,
         lead_name,
         lead_email: lead_email || null,
         lead_phone: lead_phone || null,

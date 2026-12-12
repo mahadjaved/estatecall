@@ -37,7 +37,7 @@ function DetailRow({ theme, label, children }: { theme: SiteTheme; label: string
   )
 }
 
-export default function ListingDetailPage() {
+export default function ListingDetailPage({ businessId }: { businessId: string }) {
   const params = useParams()
   const id = params.id as string
   const [business, setBusiness] = useState<Business | null>(null)
@@ -53,13 +53,13 @@ export default function ListingDetailPage() {
   useEffect(() => {
     async function fetchData() {
       const supabase = createClient()
-      const { data: site } = await supabase.from('websites').select('*').eq('is_primary', true).maybeSingle()
+      const { data: site } = await supabase.from('websites').select('*').eq('business_id', businessId).eq('is_primary', true).eq('is_published', true).maybeSingle()
       if (site) {
         setWebsite(site as unknown as Website)
         const { data: biz } = await supabase.from('businesses').select('*').eq('id', site.business_id).single()
         if (!biz) { setLoading(false); return }
         setBusiness(biz)
-        const { data: item } = await supabase.from('listings').select('*').eq('id', id).single()
+        const { data: item } = await supabase.from('listings').select('*').eq('id', id).eq('business_id', businessId).eq('is_active', true).single()
         if (item) {
           setListing(item as unknown as Listing)
           const { data: similar } = await supabase
@@ -76,7 +76,7 @@ export default function ListingDetailPage() {
       setLoading(false)
     }
     fetchData()
-  }, [id])
+  }, [businessId, id])
 
   useEffect(() => {
     // reset gallery when navigating between properties

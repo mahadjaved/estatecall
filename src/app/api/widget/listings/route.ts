@@ -1,5 +1,5 @@
+import { resolveDeploymentBusiness } from '@/lib/business/deployment-context'
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 
 export async function GET(request: Request) {
@@ -16,28 +16,16 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'slug parameter is required' }, { status: 400 })
     }
 
-    const serviceClient = createServiceClient()
-    const anonClient = await createClient()
-    const supabase = serviceClient || anonClient
-
-    if (!supabase) {
-      return NextResponse.json({ listings: [] })
-    }
-
-    const { data: business, error: bizError } = await supabase
-      .from('businesses')
-      .select('id')
-      .eq('slug', slug)
-      .maybeSingle()
-
-    if (bizError || !business) {
-      return NextResponse.json({ error: 'Business not found' }, { status: 404 })
-    }
+    const supabase = createServiceClient()
+    if (!supabase) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
+    const context = await resolveDeploymentBusiness(supabase, { slugs: [slug] })
+    if (!context.business) return NextResponse.json({ error: context.error }, { status: context.status })
+    const { business } = context
 
     let q = supabase
       .from('listings')
       .select('*')
-      .eq('business_id', (business as { id: string }).id)
+      .eq('business_id', business.id)
       .eq('is_active', true)
       .order('is_featured', { ascending: false })
       .order('created_at', { ascending: false })

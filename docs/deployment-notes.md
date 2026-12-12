@@ -1,6 +1,6 @@
 # Deployment notes
 
-Changes that need action beyond deploying the code.
+For the tested migration order and single-agency rollout, follow [Agency deployment and handover](agency-deployment.md). These notes describe earlier feature migrations.
 
 ## 1. Run new migration
 

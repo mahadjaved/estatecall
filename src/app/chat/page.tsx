@@ -1,4 +1,4 @@
-import { createClient as createSsrClient } from '@/lib/supabase/server'
+import { resolveDeploymentBusiness } from '@/lib/business/deployment-context'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 import ChatPageClient from '@/components/public-site/pages/chat/ChatPageClient'
 import { parseWidgetSettings } from '@/lib/widget/settings'
@@ -16,23 +16,20 @@ export default async function ChatPage({
   const params = await searchParams
   const floating = params?.mode === 'floating'
 
-  // The embeddable concierge must keep working when the built-in website
-  // builder is disabled — realtors with their own website still embed this
-  // page. Anonymous visitors cannot read an unpublished `websites` row
-  // through RLS ("Public can view published websites" requires
-  // is_published = true), so resolve the site with the service role and fall
-  // back to the request-scoped client when no service key is configured.
-  const supabase = createServiceClient() || (await createSsrClient())
+  // The agency's widget remains available when the built-in website is unpublished.
+  const supabase = createServiceClient()
   if (!supabase) return <Unavailable />
+  const context = await resolveDeploymentBusiness(supabase, { slugs: [params.slug] })
+  if (!context.business) return <Unavailable />
+  const { business } = context
   // Only the styling fields the concierge UI consumes — nothing more.
   const { data: website } = await supabase
     .from('websites')
     .select('business_id, template, primary_color, secondary_color, font, site_title, agent_id, is_published')
+    .eq('business_id', business.id)
     .eq('is_primary', true)
     .maybeSingle()
   if (!website) return <Unavailable />
-  const { data: business } = await supabase.from('businesses').select('id, name, slug').eq('id', website.business_id).maybeSingle()
-  if (!business) return <Unavailable />
 
   // Appearance is read server-side so the widget paints correctly on first
   // frame instead of flashing the defaults. A missing table (migration not

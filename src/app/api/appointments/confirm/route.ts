@@ -1,7 +1,11 @@
+import { isDenied, requireAnyPermission } from '@/lib/business/require-role'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 
 export async function POST(request: Request) {
+  const auth = await requireAnyPermission(['viewings', 'schedule'], 'full')
+  if (isDenied(auth)) return auth.response
+
   try {
     const body = await request.json()
     const { appointment_id } = body
@@ -20,6 +24,7 @@ export async function POST(request: Request) {
       .from('appointments')
       .update({ status: 'completed' })
       .eq('id', appointment_id)
+      .eq('business_id', auth.businessId)
       .select()
       .single()
 
