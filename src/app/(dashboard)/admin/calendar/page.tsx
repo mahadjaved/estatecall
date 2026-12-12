@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { addDays, addMonths, format, isSameDay, isSameMonth, startOfDay, startOfMonth, startOfWeek } from 'date-fns'
 import { CalendarDays, ChevronLeft, ChevronRight, List, Loader2, Plus, SlidersHorizontal } from 'lucide-react'
-import Link from 'next/link'
+import { DashboardLink } from '@/components/dashboard-navigation-progress'
+import { DashboardSkeleton } from '@/components/dashboard-skeleton'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -158,265 +159,6 @@ export default function CalendarPage() {
     setView('day')
   }
 
-  const stats = getTodayStats()
-  const selectedDayAppointments = getSelectedDayAppointments()
-  const days = getDaysInMonth(currentDate)
-
-  if (loading) return <DashboardSkeleton pathname="/admin/calendar" />
-
-  return (
-    <div className="space-y-8 animate-in fade-in duration-500 pb-20">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-3xl font-bold tracking-tight">Schedule</h1>
-          <p className="text-muted-foreground">Coordinate viewings and appointments.</p>
-        </div>
-        {canEdit ? (
-          <button onClick={() => setBookOpen(true)} className="btn-primary h-11 px-6 shadow-sm">
-            <Plus className="w-5 h-5 mr-2" />
-            Book Viewing
-          </button>
-        ) : null}
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-        {/* Calendar Column */}
-        <div className="lg:col-span-3 space-y-6">
-           <div className="bg-card border rounded-2xl shadow-sm overflow-hidden">
-              <div className="p-6 border-b bg-muted/20 flex flex-col sm:flex-row items-center justify-between gap-4">
-                 <h2 className="text-lg font-bold">
-                    {currentDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
-                 </h2>
-                 <div className="flex items-center gap-2 bg-background border rounded-lg p-1">
-                    <button onClick={() => navigateMonth('prev')} className="p-2 hover:bg-muted rounded-md transition-colors"><ChevronLeft className="w-4 h-4" /></button>
-                    <button onClick={() => {setCurrentDate(new Date()); setSelectedDate(new Date())}} className="px-4 py-1.5 text-xs font-bold uppercase tracking-wider hover:bg-muted rounded-md transition-colors">Today</button>
-                    <button onClick={() => navigateMonth('next')} className="p-2 hover:bg-muted rounded-md transition-colors"><ChevronRight className="w-4 h-4" /></button>
-                 </div>
-              </div>
-
-              <div className="p-2">
-                 <div className="grid grid-cols-7 mb-2">
-                    {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
-                      <div key={day} className="text-center text-[10px] font-bold text-muted-foreground uppercase tracking-widest py-3">
-                         {day}
-                      </div>
-                    ))}
-                 </div>
-
-                 <div className="grid grid-cols-7 gap-1">
-                    {days.map((day, idx) => (
-                      <button
-                        key={idx}
-                        onClick={() => setSelectedDate(day.date)}
-                        className={cn(
-                          "h-16 sm:h-20 p-1.5 text-left rounded-lg transition-all border flex flex-col gap-0.5",
-                          day.isSelected ? "bg-primary border-primary ring-2 ring-primary/20 shadow-lg" : "bg-card hover:bg-muted/50 border-transparent",
-                          day.isToday && !day.isSelected && "border-primary/30 bg-primary/5",
-                          !day.isCurrentMonth && "opacity-30 grayscale"
-                        )}
-                      >
-                         <span className={cn(
-                           "text-sm font-bold",
-                           day.isSelected ? "text-primary-foreground" : (day.isToday ? "text-primary" : "text-foreground")
-                         )}>
-                            {day.date.getDate()}
-                         </span>
-                         
-                         <div className="flex-1 overflow-hidden space-y-0.5 mt-0.5">
-                            {day.appointments.slice(0, 2).map(apt => (
-                              <div 
-                                key={apt.id} 
-                                className={cn(
-                                  "text-[8px] px-1 py-0.5 rounded truncate font-bold uppercase leading-tight",
-                                  day.isSelected ? "bg-white/20 text-white" : "bg-muted text-muted-foreground border shadow-sm"
-                                )}
-                              >
-                                {apt.lead_name}
-                              </div>
-                            ))}
-                            {day.appointments.length > 2 && (
-                               <p className={cn("text-[8px] font-bold text-center", day.isSelected ? "text-white/50" : "text-muted-foreground/50")}>
-                                  +{day.appointments.length - 2}
-                               </p>
-                            )}
-                         </div>
-                      </button>
-                    ))}
-                 </div>
-              </div>
-           </div>
-        </div>
-
-        {/* Sidebar Column */}
-        <div className="space-y-6">
-           {/* Mini Stats */}
-           <div className="bg-card border rounded-2xl p-6 shadow-sm space-y-4">
-              <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Today's Pulse</h3>
-              <div className="grid grid-cols-2 gap-4">
-                 <div className="bg-muted/30 p-3 rounded-xl border">
-                    <p className="text-[9px] font-bold text-muted-foreground uppercase">Total</p>
-                    <p className="text-xl font-black">{stats.total}</p>
-                 </div>
-                 <div className="bg-emerald-500/10 p-3 rounded-xl border border-emerald-500/20">
-                    <p className="text-[9px] font-bold text-emerald-600 uppercase">Confirmed</p>
-                    <p className="text-xl font-black text-emerald-600">{stats.confirmed}</p>
-                 </div>
-              </div>
-           </div>
-
-           {/* Upcoming Appointments */}
-           <div id="upcoming" className="bg-card border rounded-2xl shadow-sm overflow-hidden scroll-mt-24">
-              <div className="p-4 border-b bg-muted/20 flex items-center justify-between">
-                 <h3 className="text-sm font-bold flex items-center gap-2">
-                    <CalendarClock className="w-4 h-4 text-primary" />
-                    Upcoming Appointments
-                 </h3>
-                 <DashboardLink href="/admin/appointments" className="text-[11px] text-primary hover:underline flex items-center gap-1">
-                    View all <ArrowRight className="w-3 h-3" />
-                 </DashboardLink>
-              </div>
-              <div className="p-3 space-y-2 max-h-[360px] overflow-y-auto">
-                 {upcoming.length === 0 ? (
-                   <div className="py-10 text-center space-y-2">
-                      <CalendarClock className="w-8 h-8 text-muted-foreground/30 mx-auto" />
-                      <p className="text-xs text-muted-foreground font-medium">Nothing scheduled ahead</p>
-                      <button onClick={() => setBookOpen(true)} className="text-[11px] text-primary hover:underline">
-                         Book a viewing
-                      </button>
-                   </div>
-                 ) : (
-                   upcoming.map((apt) => {
-                     const when = new Date(apt.scheduled_at)
-                     return (
-                       <button
-                         key={apt.id}
-                         onClick={() => { setSelectedDate(when); setCurrentDate(when) }}
-                         className="w-full text-left p-3 rounded-xl border bg-muted/10 hover:bg-muted/40 hover:border-primary/40 transition-colors group"
-                       >
-                          <div className="flex items-center gap-3">
-                             <div className="w-11 shrink-0 text-center rounded-lg border bg-background py-1">
-                                <p className="text-[9px] font-bold uppercase text-muted-foreground leading-none">
-                                   {when.toLocaleDateString('en-US', { month: 'short' })}
-                                </p>
-                                <p className="text-base font-black leading-tight">{when.getDate()}</p>
-                             </div>
-                             <div className="min-w-0 flex-1">
-                                <p className="text-xs font-bold truncate">{apt.lead_name}</p>
-                                <p className="text-[11px] text-muted-foreground">
-                                   {formatTime(apt.scheduled_at)} · {relativeDay(when)}
-                                </p>
-                             </div>
-                             <span className={cn(
-                               "text-[8px] font-bold px-1.5 py-0.5 rounded uppercase border shrink-0",
-                               apt.status === 'confirmed'
-                                 ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
-                                 : "bg-amber-500/10 text-amber-600 border-amber-500/20"
-                             )}>
-                                {apt.status}
-                             </span>
-                          </div>
-                       </button>
-                     )
-                   })
-                 )}
-              </div>
-           </div>
-
-           {/* Selected Day Agenda */}
-           <div className="bg-card border rounded-2xl shadow-sm overflow-hidden">
-              <div className="p-4 border-b bg-muted/20">
-                 <h3 className="text-sm font-bold flex items-center gap-2">
-                    <CalendarDays className="w-4 h-4 text-primary" />
-                    {selectedDate.toLocaleDateString('en-US', { day: 'numeric', month: 'short' })} Agenda
-                 </h3>
-              </div>
-              <div className="p-4 space-y-3 max-h-[400px] overflow-y-auto">
-                 {selectedDayAppointments.length === 0 ? (
-                   <div className="py-12 text-center space-y-2">
-                      <Clock className="w-8 h-8 text-muted/20 mx-auto" />
-                      <p className="text-xs text-muted-foreground font-medium">No viewings scheduled</p>
-                   </div>
-                 ) : (
-                   selectedDayAppointments.map(apt => (
-                     <div key={apt.id} className="p-4 rounded-xl border bg-muted/20 space-y-2 relative group hover:border-primary/50 transition-colors">
-                        <div className="flex justify-between items-start">
-                           <span className="text-xs font-black text-primary">{formatTime(apt.scheduled_at)}</span>
-                           <span className={cn(
-                             "text-[8px] font-bold px-1.5 py-0.5 rounded uppercase border shadow-sm",
-                             apt.status === 'confirmed' ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"
-                           )}>
-                              {apt.status}
-                           </span>
-                        </div>
-                        <h4 className="text-sm font-bold">{apt.lead_name}</h4>
-                        {apt.notes && <p className="text-[11px] text-muted-foreground italic line-clamp-2">"{apt.notes}"</p>}
-                     </div>
-                   ))
-                 )}
-              </div>
-           </div>
-        </div>
-      </div>
-
-      {canEdit && bookOpen && (
-        <BookViewingDialog
-          businessId={businessId}
-          defaultDate={selectedDate}
-          onClose={() => setBookOpen(false)}
-          onBooked={() => {
-            setBookOpen(false)
-            fetchAppointments()
-          }}
-        />
-      )}
-    </div>
-  )
-}
-
-/**
- * Create an appointment straight from the Schedule page.
- *
- * Writes to `appointments` and drops a matching `notifications` row so the
- * booking shows up in the bell menu, matching what the Viewings page does.
- */
-function BookViewingDialog({
-  businessId,
-  defaultDate,
-  onClose,
-  onBooked,
-}: {
-  businessId: string | null
-  defaultDate: Date
-  onClose: () => void
-  onBooked: () => void
-}) {
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
-  const [phone, setPhone] = useState('')
-  const [notes, setNotes] = useState('')
-  const [when, setWhen] = useState(() => {
-    // Default to the selected day at the next round hour, formatted for
-    // <input type="datetime-local"> which needs local time without a zone.
-    const date = new Date(defaultDate)
-    const now = new Date()
-    date.setHours(date.toDateString() === now.toDateString() ? now.getHours() + 1 : 10, 0, 0, 0)
-    const pad = (n: number) => String(n).padStart(2, '0')
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
-  })
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function submit(event: React.FormEvent) {
-    event.preventDefault()
-    setError(null)
-
-    if (!name.trim()) {
-      setError('Client name is required.')
-      return
-    }
-    if (!when) {
-      setError('Pick a date and time.')
-      return
   function openDetails(appointment: Appointment) {
     setBooking({ date: new Date(appointment.scheduled_at), appointment })
   }
@@ -439,7 +181,7 @@ function BookViewingDialog({
   const filterCount = Number(filters.status !== 'all') + Number(filters.assignment !== 'all') + Number(Boolean(filters.search.trim()))
 
   if (!timeZone) {
-    return <p role="status" className="p-4 text-sm text-muted-foreground">Loading calendar</p>
+    return <div className="p-4"><DashboardSkeleton pathname="/admin/calendar" /></div>
   }
 
   return (
@@ -507,7 +249,7 @@ function BookViewingDialog({
               </Sheet>
               {can('viewings') && (
                 <Button asChild variant="outline" size="sm">
-                  <Link href="/admin/appointments"><List /> Appointments</Link>
+                  <DashboardLink href="/admin/appointments"><List /> Appointments</DashboardLink>
                 </Button>
               )}
               {canEdit && businessId && (

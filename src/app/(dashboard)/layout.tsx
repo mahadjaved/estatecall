@@ -6,8 +6,6 @@ import DashboardHeader from './header'
 import FloatingNotifications from './floating-notifications'
 import DashboardMain from './main-container'
 import { DashboardNavigationProgress } from '@/components/dashboard-navigation-progress'
-import { AssistantWidget } from '@/components/assistant/assistant-widget'
-import { DashboardAccessGate } from '@/components/dashboard-access-gate'
 import { DashboardPreferencesSync } from '@/components/dashboard-preferences-sync'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ConfirmProvider } from '@/components/ui/confirm-dialog'
@@ -47,13 +45,8 @@ export default async function DashboardLayout({
               <DashboardDock user={user} />
             </div>
             <FloatingNotifications />
-            {/* The in-app assistant: an orb in the bottom-right corner and the
-                panel it opens. It decides for itself whether to render. */}
-            <AssistantWidget />
           </div>
         </DashboardNavigationProgress>
-          <FloatingNotifications />
-        </div>
       </ConfirmProvider>
     </TooltipProvider>
   )
