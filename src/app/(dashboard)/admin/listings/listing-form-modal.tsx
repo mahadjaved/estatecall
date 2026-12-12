@@ -3,7 +3,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { motion } from 'framer-motion'
 import { X, Loader2, Plus, Upload, Image as ImageIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { listingSchema, type ListingFormData } from '@/validations'
@@ -14,6 +13,7 @@ import {
   AVAILABLE_FEATURES,
   type Listing,
 } from '@/types'
+import { Button } from '@/components/ui/button'
 import { requireWrittenRow } from '@/lib/crm/write-result'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { getAccessibleBusiness } from '@/lib/business/access'
@@ -27,6 +27,8 @@ import {
 interface Props {
   listing: Listing | null
   agents: { id: string; name: string }[]
+  focusPhotos?: boolean
+  returnFocus?: HTMLButtonElement | null
   onClose: () => void
   onSaved: (saved: Listing) => void
 }
@@ -59,11 +61,15 @@ async function compressImage(file: File, max_size_mb = 5): Promise<File> {
         }
       }, 'image/jpeg', 0.8)
     }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      resolve(file)
+    }
     img.src = url
   })
 }
 
-export default function ListingFormModal({ listing, agents, onClose, onSaved }: Props) {
+export default function ListingFormModal({ listing, agents, focusPhotos, returnFocus, onClose, onSaved }: Props) {
   const { canEdit } = useModuleAccess('listings')
   const submitPending = useRef(false)
   const [submitting, setSubmitting] = useState(false)
@@ -73,7 +79,9 @@ export default function ListingFormModal({ listing, agents, onClose, onSaved }: 
   const [photos, setPhotos] = useState<string[]>(listing?.photos || [])
   const [uploading, setUploading] = useState(false)
   const [dragOver, setDragOver] = useState(false)
+  const uploadPending = useRef(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const photoButtonRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     setPhotos(listing?.photos || [])
@@ -127,26 +135,36 @@ export default function ListingFormModal({ listing, agents, onClose, onSaved }: 
   }
 
   const handlePhotoUpload = async (files: FileList | null) => {
-    if (!files) return
+    if (!files?.length || uploadPending.current || submitPending.current) return
+    uploadPending.current = true
     setUploading(true)
-    const supabase = createClient()
+    setError(null)
     const newPhotos: string[] = []
+    let failures = 0
 
-    for (const file of Array.from(files)) {
-      const compressed = await compressImage(file)
-      const fileName = `${Date.now()}_${file.name.replace(/[^a-zA-Z0-9.]/g, '_')}`
-      const { data } = await supabase.storage
-        .from('listing-photos')
-        .upload(fileName, compressed, { contentType: 'image/jpeg' })
-
-      if (data) {
-        const { data: urlData } = supabase.storage.from('listing-photos').getPublicUrl(data.path)
-        if (urlData?.publicUrl) newPhotos.push(urlData.publicUrl)
+    try {
+      const storage = createClient().storage.from('listing-photos')
+      for (const file of Array.from(files)) {
+        try {
+          const compressed = await compressImage(file)
+          const fileName = `${crypto.randomUUID()}_${file.name.replace(/[^a-zA-Z0-9.]/g, '_')}`
+          const { data, error: uploadError } = await storage.upload(fileName, compressed, {
+            contentType: compressed.type || undefined,
+          })
+          if (uploadError || !data) throw uploadError ?? new Error('Upload failed')
+          newPhotos.push(storage.getPublicUrl(data.path).data.publicUrl)
+        } catch {
+          failures++
+        }
       }
+      setPhotos((current) => [...current, ...newPhotos])
+      if (failures) setError(failures === 1 ? 'One photo couldn’t be uploaded.' : `${failures} photos couldn’t be uploaded.`)
+    } catch {
+      setError('Couldn’t upload photos.')
+    } finally {
+      uploadPending.current = false
+      setUploading(false)
     }
-
-    setPhotos([...photos, ...newPhotos])
-    setUploading(false)
   }
 
   const removePhoto = (index: number) => {
@@ -208,25 +226,45 @@ export default function ListingFormModal({ listing, agents, onClose, onSaved }: 
   }
 
   return (
-    <Dialog open onOpenChange={(next) => !next && !submitPending.current && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+    <Dialog open onOpenChange={(next) => !next && !submitPending.current && !uploadPending.current && onClose()}>
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-lg p-4 sm:max-w-2xl sm:p-6"
+        onOpenAutoFocus={(event) => {
+          if (focusPhotos) {
+            event.preventDefault()
+            photoButtonRef.current?.focus()
+          }
+        }}
+        onCloseAutoFocus={(event) => {
+          if (returnFocus?.isConnected) {
+            event.preventDefault()
+            returnFocus.focus()
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{listing ? 'Edit Listing' : 'New Listing'}</DialogTitle>
         </DialogHeader>
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+            <form onSubmit={(event) => {
+              if (uploadPending.current) {
+                event.preventDefault()
+                return
+              }
+              void handleSubmit(onSubmit)(event)
+            }} className="space-y-5">
               <div>
                 <label className="block text-[12px] font-medium mb-1.5" style={{ color: 'var(--text-2)' }}>
                   Property Photos
                 </label>
                 <div
-                  className={`relative rounded-lg border-2 border-dashed transition-colors cursor-pointer ${
+                  className={`relative rounded-lg border border-dashed transition-colors ${
                     dragOver ? 'border-[var(--teal-400)] bg-[var(--teal-50)]' : 'hover:border-[var(--teal-400)]'
                   }`}
                   style={{ borderColor: dragOver ? undefined : 'hsl(var(--divider))' }}
                   onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
                   onDragLeave={() => setDragOver(false)}
                   onDrop={(e) => { e.preventDefault(); setDragOver(false); handlePhotoUpload(e.dataTransfer.files) }}
-                  onClick={() => fileInputRef.current?.click()}
                 >
                   <input
                     ref={fileInputRef}
@@ -241,13 +279,10 @@ export default function ListingFormModal({ listing, agents, onClose, onSaved }: 
                       <Loader2 className="w-6 h-6 animate-spin" style={{ color: 'var(--teal-500)' }} />
                     ) : (
                       <>
-                        <Upload className="w-6 h-6 mb-2" style={{ color: 'var(--text-4)' }} />
-                        <p className="text-[12px] font-medium" style={{ color: 'var(--text-2)' }}>
-                          Drop photos here or click to browse
-                        </p>
-                        <p className="text-[10px] mt-1" style={{ color: 'var(--text-4)' }}>
-                          Images over 5MB will be compressed automatically
-                        </p>
+                        <Button ref={photoButtonRef} type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+                          <Upload />Choose photos
+                        </Button>
+                        <p className="mt-2 text-xs text-muted-foreground">Or drop photos here</p>
                       </>
                     )}
                   </div>
@@ -259,8 +294,9 @@ export default function ListingFormModal({ listing, agents, onClose, onSaved }: 
                         <img src={url} alt="" className="w-full h-full object-cover" />
                         <button
                           type="button"
-                          onClick={(e) => { e.stopPropagation(); removePhoto(i) }}
-                          className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity"
+                          aria-label={`Remove photo ${i + 1}`}
+                          onClick={() => removePhoto(i)}
+                          className="absolute right-1 top-1 grid size-6 place-items-center rounded bg-black/65 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <X className="w-4 h-4 text-white" />
                         </button>
@@ -464,10 +500,10 @@ export default function ListingFormModal({ listing, agents, onClose, onSaved }: 
                 </p>
               </div>
 
-              <div className="flex items-center gap-6">
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" {...register('is_active')} className="w-4 h-4 rounded border-gray-300 accent-[var(--teal-600)]" />
-                  <span className="text-[12px] font-medium" style={{ color: 'var(--text-2)' }}>Active (visible to AI)</span>
+                  <span className="text-[12px] font-medium" style={{ color: 'var(--text-2)' }}>Active</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" {...register('is_featured')} className="w-4 h-4 rounded border-gray-300 accent-[var(--teal-600)]" />
@@ -476,12 +512,12 @@ export default function ListingFormModal({ listing, agents, onClose, onSaved }: 
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t" style={{ borderColor: 'hsl(var(--divider))' }}>
-                <button type="button" onClick={onClose} disabled={submitting} className="btn-secondary">
+                <Button type="button" variant="outline" onClick={onClose} disabled={submitting || uploading}>
                   Cancel
-                </button>
-                <button type="submit" disabled={submitting} className="btn-primary">
+                </Button>
+                <Button type="submit" disabled={submitting || uploading}>
                   {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : listing ? 'Save Changes' : 'Create Listing'}
-                </button>
+                </Button>
               </div>
             </form>
       </DialogContent>

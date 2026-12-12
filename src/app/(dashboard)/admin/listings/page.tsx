@@ -1,58 +1,49 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { DashboardLink, useDashboardNavigation } from '@/components/dashboard-navigation-progress'
-import { motion, AnimatePresence } from 'framer-motion'
-import {
-  Plus,
-  Building2,
-  Search,
-  Loader2,
-  Trash2,
-  Eye,
-  Pencil,
-  Star,
-  MapPin,
-  Bed,
-  Bath,
-  Square,
-  Power,
-  PowerOff,
-  Filter,
-  Globe2,
-} from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
-import {
-  PROPERTY_TYPES,
-  LISTING_STATUSES,
-  type Listing,
-  type PropertyType,
-  type ListingStatus,
-} from '@/types'
-import { addToast } from '@/lib/toast-store'
-import ListingFormModal from './listing-form-modal'
-import { useDeepLinkAction } from '@/hooks/use-deep-link-action'
-import { useBusinessCurrency } from '@/hooks/use-business-currency'
-import { useWebsiteEnabled } from '@/hooks/use-website-enabled'
-import { TAB_PARAM } from '@/lib/search/registry'
-import { cn, formatPrice } from '@/lib/utils'
-import { requireWrittenRow } from '@/lib/crm/write-result'
-import { getAccessibleBusiness } from '@/lib/business/access'
-import { useModuleAccess } from '@/hooks/use-business-access'
+import { LayoutGrid, List, Loader2, MoreHorizontal, Pencil, Plus, Power, Search, Star, Trash2 } from 'lucide-react'
+import { DashboardLink } from '@/components/dashboard-navigation-progress'
 import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Skeleton } from '@/components/ui/skeleton'
 import { useConfirm } from '@/components/ui/confirm-dialog'
+import { useModuleAccess } from '@/hooks/use-business-access'
+import { useBusinessCurrency } from '@/hooks/use-business-currency'
+import { useDeepLinkAction } from '@/hooks/use-deep-link-action'
 import { usePendingActions } from '@/hooks/use-pending-actions'
+import { useWebsiteEnabled } from '@/hooks/use-website-enabled'
+import { getAccessibleBusiness } from '@/lib/business/access'
+import { requireWrittenRow } from '@/lib/crm/write-result'
+import { TAB_PARAM } from '@/lib/search/registry'
+import { createClient } from '@/lib/supabase/client'
+import { addToast } from '@/lib/toast-store'
+import { cn } from '@/lib/utils'
+import { LISTING_STATUSES, LISTING_TYPES, PROPERTY_TYPES, type Listing, type ListingStatus, type PropertyType } from '@/types'
+import { ListingImage, ListingPrice, ListingStatusBadge, listingAddress } from './listing-display'
+import ListingFormModal from './listing-form-modal'
 
 export default function ListingsPage() {
   const confirm = useConfirm()
   const { actions, run } = usePendingActions()
-  const { canEdit, businessId } = useModuleAccess('listings')
-  const { navigate } = useDashboardNavigation()
+  const { canEdit, businessId, isOwner } = useModuleAccess('listings')
   const { currency } = useBusinessCurrency()
   const { websiteEnabled, loading: websiteStateLoading } = useWebsiteEnabled()
   const [listings, setListings] = useState<Listing[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [viewMode, setViewMode] = useState<'list' | 'blocks'>('list')
+
+  useEffect(() => {
+    if (sessionStorage.getItem('crm-listings-view') === 'blocks') setViewMode('blocks')
+  }, [])
+
+  const changeView = (view: 'list' | 'blocks') => {
+    setViewMode(view)
+    sessionStorage.setItem('crm-listings-view', view)
+  }
   const [modalOpen, setModalOpen] = useState(false)
   const [editingListing, setEditingListing] = useState<Listing | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -86,7 +77,7 @@ export default function ListingsPage() {
         .select('*')
         .eq('business_id', business.id)
         .order('is_featured', { ascending: false })
-        .order('created_at', { ascending: sortOrder === 'asc' })
+        .order('created_at', { ascending: false })
 
       if (error) return false
       setListings(data ?? [])
@@ -96,21 +87,26 @@ export default function ListingsPage() {
     } finally {
       setLoading(false)
     }
-  }, [sortOrder])
+  }, [])
 
-  useEffect(() => {
-    fetchListings()
+  const loadListings = useCallback(async () => {
+    setLoadFailed(!await fetchListings())
   }, [fetchListings])
 
-  const filteredListings = listings.filter((l) => {
-    const matchesSearch = searchQuery === '' ||
-      l.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      l.city?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      l.street_address?.toLowerCase().includes(searchQuery.toLowerCase())
-    const matchesStatus = statusFilter === 'all' || l.status === statusFilter
-    const matchesType = typeFilter === 'all' || l.property_type === typeFilter
-    return matchesSearch && matchesStatus && matchesType
-  })
+  useEffect(() => {
+    void loadListings()
+  }, [loadListings])
+
+  const query = searchQuery.trim().toLowerCase()
+  const hasFilters = Boolean(query) || statusFilter !== 'all' || typeFilter !== 'all'
+  const filteredListings = listings.filter((listing) => (
+    (!query || listing.title.toLowerCase().includes(query) || listingAddress(listing).toLowerCase().includes(query)) &&
+    (statusFilter === 'all' || listing.status === statusFilter) &&
+    (typeFilter === 'all' || listing.property_type === typeFilter)
+  )).sort((a, b) => (
+    Number(b.is_featured) - Number(a.is_featured) ||
+    (new Date(b.created_at).getTime() - new Date(a.created_at).getTime()) * (sortOrder === 'desc' ? 1 : -1)
+  ))
 
   const openCreate = useCallback(() => {
     if (!canEdit) return
@@ -188,278 +184,208 @@ export default function ListingsPage() {
     setTypeFilter('all')
   }
 
-  // Listing management is fused with the built-in website builder. When the
-  // builder is turned off, inventory lives on the realtor's own website, the
-  // public listing pages are offline, and the AI answers from the imported
-  // website knowledge instead — so this manager hides itself too.
-  if (!websiteStateLoading && !websiteEnabled) {
-    return <ListingsDisabledState />
-  }
+
+  const isList = viewMode === 'list'
+  const isLoading = loading || websiteStateLoading
+
+  if (!websiteStateLoading && !websiteEnabled) return <ListingsDisabledState />
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-500 pb-20">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-3xl font-bold tracking-tight">Listings</h1>
-          <p className="text-muted-foreground">Manage and showcase your property portfolio.</p>
+    <div className="space-y-6 pb-16">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Listings</h1>
+        {canEdit && (
+          <Button onClick={openCreate}>
+            <Plus />
+            Add listing
+          </Button>
+        )}
+      </header>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative w-full sm:w-auto sm:min-w-48 sm:flex-1 lg:max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input
+            type="search"
+            className="h-9 pl-9"
+            aria-label="Search listings by title or address"
+            placeholder="Search listings…"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+          />
         </div>
-        {canEdit ? (
-          <button onClick={openCreate} className="btn-primary h-11 px-6">
-            <Plus className="w-5 h-5 mr-2" />
-            Add Property
-          </button>
-        ) : null}
+        <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as ListingStatus | 'all')}>
+          <SelectTrigger aria-label="Filter by status" className="h-9 w-auto min-w-28 gap-2">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All statuses</SelectItem>
+            {LISTING_STATUSES.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={typeFilter} onValueChange={(value) => setTypeFilter(value as PropertyType | 'all')}>
+          <SelectTrigger aria-label="Filter by property type" className="h-9 w-auto min-w-28 gap-2">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All types</SelectItem>
+            {PROPERTY_TYPES.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <div role="group" aria-label="Listing view" className="ml-auto inline-flex shrink-0 rounded-md border bg-background p-0.5">
+          <Button type="button" variant={isList ? 'secondary' : 'ghost'} size="sm" className="h-8 px-2" aria-pressed={isList} onClick={() => changeView('list')}>
+            <List />
+            List
+          </Button>
+          <Button type="button" variant={isList ? 'ghost' : 'secondary'} size="sm" className="h-8 px-2" aria-pressed={!isList} onClick={() => changeView('blocks')}>
+            <LayoutGrid />
+            Blocks
+          </Button>
+        </div>
       </div>
 
-      {/* Stats Summary */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-         {[
-           { label: 'Total', value: listings.length, color: 'text-primary' },
-           { label: 'Available', value: listings.filter(l => l.status === 'available').length, color: 'text-emerald-500' },
-           { label: 'Pending', value: listings.filter(l => l.status === 'pending').length, color: 'text-amber-500' },
-           { label: 'Sold/Rented', value: listings.filter(l => ['sold', 'rented'].includes(l.status)).length, color: 'text-blue-500' },
-         ].map((stat) => (
-           <div key={stat.label} className="bg-card border rounded-xl p-4 shadow-sm">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">{stat.label}</p>
-              <p className={cn("text-2xl font-black", stat.color)}>{loading ? '...' : stat.value}</p>
-           </div>
-         ))}
-      </div>
+      <section aria-label="Listing results" aria-busy={isLoading}>
+        {!isLoading && !loadFailed && listings.length > 0 && (
+          <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-3">
+            <div className="flex flex-wrap items-center gap-x-2">
+              <p className="text-sm text-muted-foreground" role="status">
+                {filteredListings.length} {filteredListings.length === 1 ? 'listing' : 'listings'}
+                {hasFilters && ` of ${listings.length}`}
+              </p>
+              {hasFilters && <Button variant="ghost" size="sm" className="h-8" onClick={clearFilters}>Clear filters</Button>}
+            </div>
+            <Select value={sortOrder} onValueChange={(value) => setSortOrder(value === 'asc' ? 'asc' : 'desc')}>
+              <SelectTrigger aria-label="Sort by date added" className="h-8 w-auto gap-2 border-0 bg-transparent px-2">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="desc">Newest first</SelectItem>
+                <SelectItem value="asc">Oldest first</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        )}
 
-      {/* Filters Bar */}
-      <div className="bg-card border rounded-xl p-2 shadow-sm flex flex-col md:flex-row items-center gap-2">
-         <div className="relative flex-1 w-full">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <input
-              className="w-full bg-transparent border-none focus:ring-0 text-sm pl-10 h-10"
-              placeholder="Search by title, address, city..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-         </div>
-         <div className="h-6 w-px bg-border hidden md:block" />
-         <div className="flex items-center gap-2 w-full md:w-auto px-2">
-            <Filter className="w-4 h-4 text-muted-foreground hidden lg:block" />
-            <select
-              className="bg-transparent text-sm border-none focus:ring-0 cursor-pointer h-10"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as any)}
-            >
-               <option value="all">All Status</option>
-               {LISTING_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
-            </select>
-            <select
-              className="bg-transparent text-sm border-none focus:ring-0 cursor-pointer h-10"
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value as any)}
-            >
-               <option value="all">All Types</option>
-               {PROPERTY_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
-            </select>
-         </div>
-      </div>
-
-      {/* Listings Grid/List */}
-      <div className="space-y-4">
-        {loading ? (
-          <div className="grid gap-4">
-            {[1,2,3].map(i => <div key={i} className="h-32 bg-muted animate-pulse rounded-xl" />)}
+        {isLoading ? (
+          <div className={isList ? 'space-y-2' : 'grid gap-4 sm:grid-cols-2 xl:grid-cols-3'} aria-hidden="true">
+            {[1, 2, 3].map((item) => <Skeleton key={item} className={isList ? 'h-20 rounded-md' : 'aspect-[4/3] rounded-lg'} />)}
+          </div>
+        ) : loadFailed ? (
+          <div className="space-y-3 border-t py-12 text-center">
+            <p role="alert" className="text-sm">Couldn’t load listings.</p>
+            <Button variant="outline" size="sm" onClick={() => { setLoading(true); void loadListings() }}>Try again</Button>
           </div>
         ) : filteredListings.length === 0 ? (
-          <div className="bg-card border border-dashed rounded-2xl py-24 text-center">
-             <Building2 className="w-12 h-12 text-muted/20 mx-auto mb-4" />
-             <p className="text-muted-foreground font-medium">No properties found.</p>
-             <button onClick={clearFilters} className="text-primary text-sm hover:underline mt-2">Clear filters</button>
+          <div className="space-y-3 border-t py-12 text-center">
+            <p className="text-sm">{listings.length ? 'No listings match your filters.' : 'No listings yet.'}</p>
+            {!listings.length && canEdit && <Button variant="outline" size="sm" onClick={openCreate}>Add listing</Button>}
           </div>
         ) : (
-          <div className="grid gap-4">
-            {filteredListings.map((listing) => (
-              <div
-                key={listing.id}
-                className="group bg-card border rounded-xl overflow-hidden flex flex-col sm:flex-row sm:h-[148px] hover:shadow-md transition-shadow"
-              >
-                 {/* Thumbnail — fixed height so taller photos don't stretch the card */}
-                 <div className="relative w-full sm:w-48 h-40 sm:h-[148px] bg-muted overflow-hidden flex-shrink-0 self-stretch sm:self-center">
-                    {listing.photos?.[0] ? (
-                      <img src={listing.photos[0]} alt="" className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-muted-foreground/20">
-                         <Building2 className="w-12 h-12" />
-                      </div>
+          <ul className={isList ? 'divide-y border-y' : 'grid gap-4 sm:grid-cols-2 xl:grid-cols-3'}>
+            {filteredListings.map((listing) => {
+              const busy = actions.has(listing.id)
+              const address = listingAddress(listing)
+              const property = PROPERTY_TYPES.find((type) => type.value === listing.property_type)?.label
+              const listingType = LISTING_TYPES.find((type) => type.value === listing.listing_type)?.label
+              const specs = [
+                listing.bedrooms != null && `${listing.bedrooms} bed`,
+                listing.bathrooms != null && `${listing.bathrooms} bath`,
+                listing.area_sqft != null && `${listing.area_sqft.toLocaleString()} sq ft`,
+              ].filter(Boolean).join(' · ')
+
+              return (
+                <li key={listing.id} className={cn(
+                  'group relative min-w-0 transition-colors hover:bg-muted/40',
+                  isList ? 'flex flex-wrap items-stretch sm:flex-nowrap' : 'flex flex-col rounded-lg border bg-card'
+                )}>
+                  <DashboardLink
+                    href={`/admin/listings/${listing.id}`}
+                    className={cn(
+                      'min-w-0 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                      isList ? 'grid basis-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 py-3 sm:basis-auto sm:px-2 lg:grid-cols-[auto_minmax(0,1fr)_minmax(6rem,9rem)_auto] lg:gap-x-4'
+                        : 'flex flex-col rounded-t-lg'
                     )}
-                    <div className="absolute top-2 left-2 flex flex-col gap-1">
-                       {listing.is_featured && (
-                         <span className="bg-amber-500 text-white text-[10px] font-bold px-2 py-1 rounded shadow-sm flex items-center gap-1">
-                            <Star className="w-3 h-3 fill-current" /> FEATURED
-                         </span>
-                       )}
-                       <span className={cn(
-                         "text-[10px] font-bold px-2 py-1 rounded shadow-sm self-start uppercase",
-                         listing.status === 'available' ? "bg-emerald-500 text-white" : "bg-zinc-800 text-zinc-100"
-                       )}>
-                          {listing.status}
-                       </span>
+                  >
+                    <ListingImage
+                      className={isList ? 'row-span-2 h-12 w-16 rounded-md lg:row-span-1 lg:h-14 lg:w-20' : 'aspect-[16/9] w-full rounded-t-lg'}
+                      src={listing.photos?.[0]}
+                      loading="lazy"
+                    />
+                    <div className={cn('min-w-0', !isList && 'px-4 pt-4')}>
+                      <div className="flex min-w-0 items-start gap-2">
+                        <h2 className={cn('min-w-0 break-words font-medium', isList ? 'text-sm' : 'text-base')}>
+                          {listing.title}
+                        </h2>
+                        {listing.is_featured && <Star className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" role="img" aria-label="Featured" />}
+                      </div>
+                      {address && <p className="mt-1 break-words text-sm text-muted-foreground">{address}</p>}
+                      <p className="mt-1 text-xs text-muted-foreground">{[property, listingType, specs].filter(Boolean).join(' · ')}</p>
                     </div>
-                 </div>
-
-                 {/* Content */}
-                 <div className="flex-1 p-4 sm:p-5 flex flex-col min-w-0">
-                    <div className="flex justify-between items-start gap-4 mb-2 min-w-0">
-                       <div className="min-w-0 flex-1">
-                          <h3 className="text-base font-bold truncate group-hover:text-primary transition-colors">{listing.title}</h3>
-                          <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1 truncate">
-                             <MapPin className="w-3 h-3 shrink-0" />
-                             <span className="truncate">{[listing.street_address, listing.city, listing.state].filter(Boolean).join(', ')}</span>
-                          </p>
-                       </div>
-                       <div className="text-right flex-shrink-0">
-                          <p className="text-lg font-black text-primary">
-                             {formatPrice(listing.price, currency)}
-                          </p>
-                          <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-bold">
-                             {listing.listing_type === 'for_rent' ? 'Per Month' : 'Total Price'}
-                          </p>
-                       </div>
+                    <div className={cn(
+                      'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm',
+                      isList ? 'col-start-2 lg:col-start-auto lg:contents' : 'mt-auto px-4 pb-4 pt-3'
+                    )}>
+                      <ListingPrice listing={listing} currency={currency} />
+                      <ListingStatusBadge listing={listing} />
                     </div>
-
-                    <div className="flex items-center gap-4 mt-auto pt-3 border-t">
-                       <div className="flex items-center gap-1 text-sm font-medium">
-                          <Bed className="w-4 h-4 text-muted-foreground" /> {listing.bedrooms || 0}
-                       </div>
-                       <div className="flex items-center gap-1 text-sm font-medium">
-                          <Bath className="w-4 h-4 text-muted-foreground" /> {listing.bathrooms || 0}
-                       </div>
-                       <div className="flex items-center gap-1 text-sm font-medium">
-                          <Square className="w-4 h-4 text-muted-foreground" /> {listing.area_sqft?.toLocaleString() || 0} <span className="text-[10px] text-muted-foreground font-normal">sqft</span>
-                       </div>
-                       <div className="ml-auto flex items-center gap-1">
-                          <OperationalAssignmentSelect
-                            type="listing"
-                            permission="listings"
-                            recordId={listing.id}
-                            value={listing.assigned_to}
-                            compact
-                            onAssigned={(assigned_to) => setListings((current) => current.map((item) => item.id === listing.id ? { ...item, assigned_to } : item))}
-                          />
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <button
-                                onClick={() => navigate(`/admin/listings/${listing.id}`)}
-                                className="p-2 hover:bg-muted rounded-lg transition-colors text-muted-foreground hover:text-primary"
-                              >
-                                 <Eye className="w-5 h-5" />
-                              </button>
-                            </TooltipTrigger>
-                            <TooltipContent>View Details</TooltipContent>
-                          </Tooltip>
-                          {canEdit ? (
-                            <>
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <button
-                                    onClick={() => openEdit(listing)}
-                                    disabled={actions.has(listing.id)}
-                                    className="p-2 hover:bg-muted rounded-lg transition-colors text-muted-foreground hover:text-foreground"
-                                  >
-                                    <Pencil className="w-5 h-5" />
-                                  </button>
-                                </TooltipTrigger>
-                                <TooltipContent>Edit Listing</TooltipContent>
-                              </Tooltip>
-                              <div className="w-px h-4 bg-border mx-1" />
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <button
-                                    onClick={() => toggleActive(listing)}
-                                    disabled={actions.has(listing.id)}
-                                    aria-busy={actions.get(listing.id) === 'active'}
-                                    className={cn("p-2 rounded-lg transition-colors", listing.is_active ? "text-emerald-500 hover:bg-emerald-50" : "text-muted-foreground hover:bg-muted")}
-                                  >
-                                    {actions.get(listing.id) === 'active'
-                                      ? <Loader2 className="w-5 h-5 motion-safe:animate-spin" />
-                                      : listing.is_active ? <Power className="w-5 h-5" /> : <PowerOff className="w-5 h-5" />}
-                                  </button>
-                                </TooltipTrigger>
-                                <TooltipContent>{listing.is_active ? "Active" : "Inactive"}</TooltipContent>
-                              </Tooltip>
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <button
-                                    onClick={() => deleteListing(listing.id)}
-                                    disabled={actions.has(listing.id)}
-                                    aria-busy={actions.get(listing.id) === 'delete'}
-                                    className="p-2 hover:bg-destructive/10 rounded-lg transition-colors text-muted-foreground hover:text-destructive"
-                                  >
-                                    {actions.get(listing.id) === 'delete'
-                                      ? <Loader2 className="w-5 h-5 motion-safe:animate-spin" />
-                                      : <Trash2 className="w-5 h-5" />}
-                                  </button>
-                                </TooltipTrigger>
-                                <TooltipContent>Delete</TooltipContent>
-                              </Tooltip>
-                            </>
-                          ) : null}
-                       </div>
-                    </div>
-                 </div>
-              </div>
-            ))}
-          </div>
+                  </DashboardLink>
+                  {(isOwner || canEdit) && <div className={cn('flex min-w-0 items-center gap-1',
+                    isList ? 'ml-auto justify-end pb-2 sm:pb-0 sm:pl-2' : 'justify-between border-t px-4 py-2')}>
+                    <OperationalAssignmentSelect
+                      type="listing"
+                      permission="listings"
+                      recordId={listing.id}
+                      value={listing.assigned_to}
+                      compact
+                      onAssigned={(assigned_to) => setListings((current) => current.map((item) => item.id === listing.id ? { ...item, assigned_to } : item))}
+                    />
+                    {canEdit ? (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon" className="ml-auto size-8 shrink-0" aria-label={`Actions for ${listing.title}`} disabled={busy} aria-busy={busy}>
+                            {busy ? <Loader2 className="motion-safe:animate-spin" /> : <MoreHorizontal />}
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onSelect={() => openEdit(listing)}><Pencil />Edit listing</DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => void toggleActive(listing)}><Power />{listing.is_active ? 'Deactivate' : 'Activate'}</DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => void deleteListing(listing.id)}>
+                            <Trash2 />Delete listing
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : null}
+                  </div>}
+                </li>
+              )
+            })}
+          </ul>
         )}
-      </div>
+      </section>
 
-      <AnimatePresence>
-        {canEdit && modalOpen && (
-          <ListingFormModal
-            listing={editingListing}
-            agents={agents}
-            onClose={() => { setModalOpen(false); setEditingListing(null) }}
-            onSaved={handleSaved}
-          />
-        )}
-      </AnimatePresence>
+      {canEdit && modalOpen && (
+        <ListingFormModal
+          listing={editingListing}
+          agents={agents}
+          onClose={() => { setModalOpen(false); setEditingListing(null) }}
+          onSaved={handleSaved}
+        />
+      )}
     </div>
   )
 }
 
-/** Shown when the built-in website builder is disabled: listings are managed
- *  on the realtor's own website, so this manager is intentionally offline. */
 function ListingsDisabledState() {
   return (
-    <div className="space-y-8 animate-in fade-in duration-500 pb-20">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-3xl font-bold tracking-tight">Listings</h1>
-        <p className="text-muted-foreground">Manage and showcase your property portfolio.</p>
-      </div>
-
-      <div className="bg-card border rounded-xl p-10 shadow-sm max-w-2xl text-center mx-auto">
-        <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center mx-auto mb-4">
-          <Globe2 className="w-6 h-6 text-muted-foreground" />
-        </div>
-        <h2 className="text-lg font-semibold">Your own website is the source of truth</h2>
-        <p className="text-sm text-muted-foreground mt-2 leading-relaxed">
-          The built-in website builder is turned off, so EstateCall&apos;s listing manager and its
-          public listing pages are disabled too. Nothing was deleted — your saved listings are kept
-          for when you re-enable the builder.
-        </p>
-        <p className="text-sm text-muted-foreground mt-2 leading-relaxed">
-          Your AI assistant now answers listing questions from the knowledge imported from your own
-          website.
-        </p>
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mt-6">
-          <DashboardLink
-            href={`/admin/agents?${TAB_PARAM}=website-import`}
-            className="btn-primary h-10 px-5 inline-flex items-center"
-          >
-            <Globe2 className="w-4 h-4 mr-2" />
-            Open Website Knowledge Import
-          </DashboardLink>
-          <DashboardLink
-            href="/admin/website"
-            className="h-10 px-5 inline-flex items-center rounded-lg border text-sm font-medium hover:bg-muted transition-colors"
-          >
-            Re-enable the website builder
-          </DashboardLink>
+    <div className="space-y-6 pb-16">
+      <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Listings</h1>
+      <div className="max-w-xl space-y-3 border-t pt-6">
+        <h2 className="text-base font-medium">The website builder is off</h2>
+        <p className="text-sm text-muted-foreground">Re-enable the builder to manage your saved listings, or import listings from your own website for the AI agent.</p>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild><DashboardLink href="/admin/website">Website settings</DashboardLink></Button>
+          <Button asChild variant="outline"><DashboardLink href={`/admin/agents?${TAB_PARAM}=website-import`}>Website knowledge import</DashboardLink></Button>
         </div>
       </div>
     </div>

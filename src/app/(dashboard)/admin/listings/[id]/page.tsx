@@ -1,83 +1,80 @@
 'use client'
 
-import { DashboardSkeleton } from '@/components/dashboard-skeleton'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, type MouseEvent } from 'react'
 import { useParams } from 'next/navigation'
-import { useDashboardNavigation } from '@/components/dashboard-navigation-progress'
-import { motion } from 'framer-motion'
-import {
-  ArrowLeft,
-  Pencil,
-  Power,
-  PowerOff,
-  Loader2,
-  Trash2,
-  MapPin,
-  Bed,
-  Bath,
-  Square,
-  Car,
-  Star,
-  Copy,
-  Check,
-  Building2,
-  Upload,
-  Eye,
-  Image,
-  X,
-  Globe,
-} from 'lucide-react'
-import { addToast } from '@/lib/toast-store'
-import { createClient } from '@/lib/supabase/client'
-import { type Listing, PROPERTY_TYPES, LISTING_TYPES, LISTING_STATUSES } from '@/types'
-import PhotoLightbox from '../photo-lightbox'
-import { requireWrittenRow } from '@/lib/crm/write-result'
-import { getAccessibleBusiness } from '@/lib/business/access'
-import { useModuleAccess } from '@/hooks/use-business-access'
+import { ArrowLeft, ArrowUpRight, Check, Copy, Loader2, MoreHorizontal, Pencil, Power, Star, Trash2, Upload } from 'lucide-react'
+import { DashboardLink, useDashboardNavigation } from '@/components/dashboard-navigation-progress'
+import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
+import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Switch } from '@/components/ui/switch'
 import { useConfirm } from '@/components/ui/confirm-dialog'
+import { useModuleAccess } from '@/hooks/use-business-access'
+import { useBusinessCurrency } from '@/hooks/use-business-currency'
 import { usePendingActions } from '@/hooks/use-pending-actions'
+import { getAccessibleBusiness } from '@/lib/business/access'
+import { requireWrittenRow } from '@/lib/crm/write-result'
+import { createClient } from '@/lib/supabase/client'
+import { addToast } from '@/lib/toast-store'
+import { formatDate } from '@/lib/utils'
+import { LISTING_STATUSES, LISTING_TYPES, PROPERTY_TYPES, type Listing, type ListingStatus } from '@/types'
+import { ListingImage, ListingPrice, ListingStatusBadge, listingAddress } from '../listing-display'
+import ListingFormModal from '../listing-form-modal'
+import ListingPhotoDialog from '../listing-photo-dialog'
 
-export default function ListingDetailPage() {
+export default function ListingDetailRoute() {
+  const { id } = useParams<{ id: string }>()
+  return <ListingDetailPage key={id} listingId={id} />
+}
+
+function ListingDetailPage({ listingId }: { listingId: string }) {
   const confirm = useConfirm()
   const { actions, run } = usePendingActions()
-  const { canEdit, businessId } = useModuleAccess('listings')
-  const params = useParams()
+  const { canEdit, businessId, isOwner } = useModuleAccess('listings')
   const { navigate } = useDashboardNavigation()
-  const listingId = params.id as string
   const pending = actions.get(listingId)
+  const { currency } = useBusinessCurrency()
 
   const [listing, setListing] = useState<Listing | null>(null)
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [editor, setEditor] = useState<'details' | 'photos' | null>(null)
+  const [editorTrigger, setEditorTrigger] = useState<HTMLButtonElement | null>(null)
+  const [galleryTrigger, setGalleryTrigger] = useState<HTMLButtonElement | null>(null)
   const [copied, setCopied] = useState(false)
   const [agents, setAgents] = useState<{ id: string; name: string }[]>([])
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
 
   const fetchListing = useCallback(async () => {
-    const supabase = createClient()
-    const { data } = await supabase
-      .from('listings')
-      .select('*')
-      .eq('id', listingId)
-      .single()
-
-    if (data) {
-      setListing(data)
+    setLoadFailed(false)
+    try {
+      const supabase = createClient()
       const { data: { user } } = await supabase.auth.getUser()
       const business = await getAccessibleBusiness(supabase, user, 'id')
-      if (business) {
-        const { data: agentsData } = await supabase
-          .from('agents')
-          .select('id, name')
-          .eq('business_id', business.id)
-          .eq('is_active', true)
-        setAgents(agentsData || [])
+      if (!business) return
+
+      const { data, error } = await supabase.from('listings').select('*')
+        .eq('id', listingId).eq('business_id', business.id).maybeSingle()
+      if (error) throw error
+
+      if (data) {
+        const { data: agentsData } = await supabase.from('agents').select('id, name')
+          .eq('business_id', business.id).eq('is_active', true)
+        setAgents(agentsData ?? [])
       }
+      setListing(data)
+    } catch {
+      setLoadFailed(true)
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }, [listingId])
 
   useEffect(() => {
-    fetchListing()
+    void fetchListing()
   }, [fetchListing])
 
   const mutateListing = async (
@@ -123,393 +120,271 @@ export default function ListingDetailPage() {
 
   const deleteListing = () => mutateListing('delete')
 
-  const copyId = () => {
+
+  const toggleVisibleToAI = () => {
     if (!listing) return
-    navigator.clipboard.writeText(listing.id)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+    return mutateListing(
+      'visibility',
+      { is_visible_to_ai: !listing.is_visible_to_ai },
+      (saved) => saved.is_visible_to_ai ? 'Visible to AI' : 'Hidden from AI',
+    )
   }
 
-  if (loading) return <DashboardSkeleton pathname="/admin/listings/detail" />
+  const copyId = async () => {
+    if (!listing) return
+    try {
+      await navigator.clipboard.writeText(listing.id)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      addToast({ title: 'Couldn’t copy listing ID', type: 'error', variant: 'compact' })
+    }
+  }
 
-  if (!listing) {
+  const openEditor = (event: MouseEvent<HTMLButtonElement>, section: 'details' | 'photos') => {
+    setEditorTrigger(event.currentTarget)
+    setEditor(section)
+  }
+
+  const openPhoto = (event: MouseEvent<HTMLButtonElement>, index: number) => {
+    setGalleryTrigger(event.currentTarget)
+    setLightboxIndex(index)
+  }
+
+  const backLink = (
+    <Button asChild variant="ghost" size="sm" className="-ml-2">
+      <DashboardLink href="/admin/listings"><ArrowLeft />Listings</DashboardLink>
+    </Button>
+  )
+
+  if (loading || !listing) {
     return (
-      <div className="text-center py-12">
-        <Building2 className="w-12 h-12 mx-auto mb-3" style={{ color: 'var(--text-4)' }} />
-        <p className="text-[14px] font-medium" style={{ color: 'var(--text-3)' }}>Listing not found</p>
-        <button onClick={() => navigate('/admin/listings')} className="btn-primary mt-4">
-          Back to Listings
-        </button>
+      <div className="space-y-6 pb-16">
+        {backLink}
+        {loading ? (
+          <div className="space-y-5" role="status">
+            <span className="sr-only">Loading listing</span>
+            <Skeleton className="h-8 w-56 max-w-full" />
+            <Skeleton className="aspect-video w-full max-w-2xl rounded-lg" />
+          </div>
+        ) : (
+          <div className="space-y-3 border-t pt-6">
+            <h1 className="text-2xl font-semibold tracking-tight">{loadFailed ? 'Couldn’t load listing' : 'Listing not found'}</h1>
+            {loadFailed && <Button variant="outline" onClick={() => { setLoading(true); void fetchListing() }}>Try again</Button>}
+          </div>
+        )}
       </div>
     )
   }
 
-  const propertyLabel = PROPERTY_TYPES.find(t => t.value === listing.property_type)?.label || listing.property_type
-  const listingLabel = LISTING_TYPES.find(t => t.value === listing.listing_type)?.label || listing.listing_type
-  const photos = listing.photos || []
+  const address = listingAddress(listing)
+  const photos = listing.photos?.filter(Boolean) ?? []
+  const propertyLabel = PROPERTY_TYPES.find(({ value }) => value === listing.property_type)?.label ?? listing.property_type
+  const listingLabel = LISTING_TYPES.find(({ value }) => value === listing.listing_type)?.label ?? listing.listing_type
+  const currentAgent = listing.agent_id ? agents.find(({ id }) => id === listing.agent_id) : null
+  const facts = [
+    { label: 'Property type', value: propertyLabel },
+    { label: 'Listing type', value: listingLabel },
+    { label: 'Bedrooms', value: listing.bedrooms },
+    { label: 'Bathrooms', value: listing.bathrooms },
+    { label: 'Area', value: listing.area_sqft == null ? null : `${listing.area_sqft.toLocaleString()} sq ft` },
+    { label: 'Parking spaces', value: listing.parking },
+    { label: 'Year built', value: listing.year_built },
+    { label: 'Date listed', value: formatDate(listing.created_at) },
+  ]
 
   return (
-    <div className="animate-fade-in">
-      {lightboxIndex !== null && photos.length > 0 && (
-        <PhotoLightbox photos={photos} initialIndex={lightboxIndex} onClose={() => setLightboxIndex(null)} />
-      )}
-      {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center gap-4">
-          <button
-            onClick={() => navigate('/admin/listings')}
-            className="flex items-center gap-2 text-[13px] font-medium hover:underline"
-            style={{ color: 'var(--text-3)' }}
-          >
-            <ArrowLeft className="w-4 h-4" />
-            All Listings
-          </button>
-          <div className="h-5 w-px" style={{ background: 'hsl(var(--divider))' }} />
-          <div>
-            <h1 className="text-lg font-bold truncate max-w-md" style={{ color: 'var(--text-1)' }}>
-              {listing.title}
-            </h1>
-            <p className="text-[12px]" style={{ color: 'var(--text-3)' }}>Property ID: {listing.id.slice(0, 8)}...</p>
+    <div className="space-y-6 pb-16">
+      {backLink}
+      <header className="flex flex-wrap items-start justify-between gap-4 border-b pb-5">
+        <div className="min-w-0 space-y-2">
+          <h1 className="break-words text-2xl font-semibold tracking-tight sm:text-3xl">{listing.title}</h1>
+          {address && <p className="break-words text-sm text-muted-foreground">{address}</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            <ListingStatusBadge listing={listing} />
+            {listing.is_featured && (
+              <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Star className="size-3.5" />Featured</span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
+            <p className="text-xl sm:text-2xl"><ListingPrice listing={listing} currency={currency} /></p>
+            {listing.virtual_tour_url && (
+              <Button asChild variant="ghost" size="sm" className="-ml-2">
+                <a href={listing.virtual_tour_url} target="_blank" rel="noopener noreferrer">Open virtual tour<ArrowUpRight /></a>
+              </Button>
+            )}
           </div>
         </div>
-        {canEdit ? <div className="flex items-center gap-2">
-          <button onClick={() => navigate('/admin/listings')} className="btn-secondary">
-            <Pencil className="w-3.5 h-3.5" />
-            Edit
-          </button>
-          <button
-            onClick={() => void mutateListing('active', { is_active: !listing.is_active })}
-            disabled={Boolean(pending)}
-            aria-busy={pending === 'active'}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-medium transition-all ${
-              listing.is_active
-                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
-                : 'bg-red-50 text-red-500 border border-red-200 hover:bg-red-100'
-            }`}
-          >
-            {pending === 'active' ? <Loader2 className="size-3.5 motion-safe:animate-spin" /> :
-              listing.is_active ? <Power className="size-3.5" /> : <PowerOff className="size-3.5" />}
-            {listing.is_active ? 'Active' : 'Inactive'}
-          </button>
-          <button
-            onClick={deleteListing}
-            disabled={Boolean(pending)}
-            aria-busy={pending === 'delete'}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-medium bg-red-500 text-white hover:bg-red-600 transition-all"
-          >
-            {pending === 'delete' ? <Loader2 className="size-3.5 motion-safe:animate-spin" /> : <Trash2 className="size-3.5" />}
-            Delete
-          </button>
-        </div> : null}
-      </div>
+        {canEdit && (
+          <div className="flex shrink-0 items-center gap-2">
+            <Button variant="outline" onClick={(event) => openEditor(event, 'details')} disabled={Boolean(pending)}><Pencil />Edit listing</Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" aria-label="Listing actions" disabled={Boolean(pending)} aria-busy={Boolean(pending)}>
+                  {pending ? <Loader2 className="motion-safe:animate-spin" /> : <MoreHorizontal />}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => void mutateListing('active', { is_active: !listing.is_active })}>
+                  <Power />{listing.is_active ? 'Deactivate listing' : 'Activate listing'}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => void deleteListing()}>
+                  <Trash2 />Delete listing
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        )}
+      </header>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Main Content */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* Photo Gallery */}
-          <div className="card-surface overflow-hidden">
-            <div className="relative">
-              {photos.length > 0 ? (
-                <div className="flex gap-1" style={{ height: '440px' }}>
-                  <div className="flex-1 relative cursor-pointer" onClick={() => setLightboxIndex(0)}>
-                    <img
-                      src={photos[0]}
-                      alt={listing.title}
-                      className="w-full h-full object-cover hover:opacity-90 transition-opacity"
-                    />
-                    <div className="absolute top-3 left-3 flex items-center gap-2">
-                      <span className={`badge text-[10px] px-2.5 py-1 font-semibold ${
-                        listing.status === 'available' ? 'bg-emerald-500 text-white border-emerald-600' :
-                        listing.status === 'pending' ? 'bg-amber-500 text-white border-amber-600' :
-                        listing.status === 'sold' ? 'bg-slate-600 text-white border-slate-700' :
-                        'bg-slate-400 text-white border-slate-500'
-                      }`}>
-                        {LISTING_STATUSES.find(s => s.value === listing.status)?.label}
-                      </span>
-                      {listing.is_featured && (
-                        <span className="badge text-[10px] px-2.5 py-1 font-semibold bg-amber-500 text-white border-amber-600">
-                          <Star className="w-3 h-3" fill="currentColor" /> Featured
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  {photos.length > 1 && (
-                    <div className="w-56 flex flex-col gap-1">
-                      {photos.slice(1, 4).map((photo, i) => (
-                        <div key={i} className="flex-1 relative cursor-pointer" onClick={() => setLightboxIndex(i + 1)}>
-                          <img src={photo} alt="" className="w-full h-full object-cover hover:opacity-90 transition-opacity" />
-                          {i === 2 && photos.length > 4 && (
-                            <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                              <span className="text-white text-[14px] font-semibold">+{photos.length - 4}</span>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                      {photos.length < 4 && (
-                        <div className="flex-1 flex items-center justify-center" style={{ background: 'var(--bg-subtle)' }}>
-                          <Image className="w-8 h-8" style={{ color: 'var(--text-4)' }} />
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  {photos.length === 1 && (
-                    <div className="w-56 flex flex-col gap-1">
-                      {[1, 2, 3].map((i) => (
-                        <div key={i} className="flex-1 flex items-center justify-center" style={{ background: 'var(--bg-subtle)' }}>
-                          <Image className="w-8 h-8" style={{ color: 'var(--text-4)' }} />
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="h-64 flex items-center justify-center" style={{ background: 'var(--bg-subtle)' }}>
-                  <div className="text-center">
-                    <Building2 className="w-16 h-16 mx-auto mb-3" style={{ color: 'var(--text-4)' }} />
-                    <p className="text-[14px] font-medium" style={{ color: 'var(--text-3)' }}>No photos yet</p>
-                    <p className="text-[12px] mt-1" style={{ color: 'var(--text-4)' }}>Upload photos to showcase this property</p>
-                  </div>
-                </div>
-              )}
-            </div>
-            <div className="flex items-center justify-between px-4 py-3 border-t" style={{ borderColor: 'hsl(var(--divider))' }}>
-              <div className="flex items-center gap-2 text-[12px]" style={{ color: 'var(--text-3)' }}>
-                <Image className="w-4 h-4" />
-                {photos.length} photo{photos.length !== 1 ? 's' : ''} - First photo is the cover
-              </div>
-              <div className="flex items-center gap-2">
-                <button className="btn-secondary !text-[12px] !py-1.5">
-                  <Upload className="w-3.5 h-3.5" />
-                  Add Photos
-                </button>
+      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(15rem,19rem)] lg:gap-10">
+        <div className="min-w-0 space-y-7">
+          <section aria-labelledby="listing-photos" className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="listing-photos" className="text-base font-semibold">Photos</h2>
+              <div className="flex flex-wrap items-center gap-2">
                 {photos.length > 0 && (
-                  <button onClick={() => setLightboxIndex(0)} className="btn-secondary !text-[12px] !py-1.5">
-                    <Eye className="w-3.5 h-3.5" />
-                    View All
-                  </button>
+                  <Button variant="ghost" size="sm" onClick={(event) => openPhoto(event, 0)}>View all ({photos.length})</Button>
+                )}
+                {canEdit && (
+                  <Button size="sm" variant="outline" disabled={Boolean(pending)} onClick={(event) => openEditor(event, 'photos')}>
+                    <Upload />Add photos
+                  </Button>
                 )}
               </div>
             </div>
-          </div>
-
-          {/* Title & Price */}
-          <div className="card-surface p-5">
-            <div className="flex items-start justify-between mb-2">
-              <div>
-                <h2 className="text-xl font-bold" style={{ color: 'var(--text-1)' }}>{listing.title}</h2>
-                {(listing.street_address || listing.city) && (
-                  <div className="flex items-center gap-1.5 mt-1">
-                    <MapPin className="w-3.5 h-3.5" style={{ color: 'var(--teal-600)' }} />
-                    <span className="text-[13px]" style={{ color: 'var(--text-3)' }}>
-                      {[listing.street_address, listing.city, listing.state].filter(Boolean).join(', ')}
-                    </span>
-                  </div>
-                )}
-              </div>
-              <div className="text-right">
-                <div className="text-2xl font-bold" style={{ color: 'var(--teal-600)' }}>
-                  {listing.price ? `$${listing.price.toLocaleString()}` : 'TBD'}
-                </div>
-                <div className="text-[11px]" style={{ color: 'var(--text-3)' }}>
-                  {listing.listing_type === 'for_rent' ? 'Per Month' : 'One Time'}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Quick Stats */}
-          <div className="grid grid-cols-4 gap-4">
-            {[
-              { icon: Bed, value: listing.bedrooms, label: 'Bedrooms' },
-              { icon: Bath, value: listing.bathrooms, label: 'Bathrooms' },
-              { icon: Square, value: listing.area_sqft?.toLocaleString(), label: 'Area (sqft)' },
-              { icon: Car, value: listing.parking, label: 'Parking' },
-            ].filter(s => s.value != null).map((stat) => {
-              const Icon = stat.icon
-              return (
-                <div key={stat.label} className="card-surface p-4 text-center">
-                  <Icon className="w-6 h-6 mx-auto mb-2" style={{ color: 'var(--teal-600)' }} />
-                  <div className="text-xl font-bold" style={{ color: 'var(--text-1)' }}>{stat.value}</div>
-                  <div className="text-[10px] uppercase tracking-wider mt-0.5" style={{ color: 'var(--text-3)' }}>{stat.label}</div>
-                </div>
-              )
-            })}
-          </div>
-
-          {/* Description */}
-          {listing.description && (
-            <div className="card-surface p-5">
-              <h3 className="text-[13px] font-semibold uppercase tracking-wider mb-3" style={{ color: 'var(--text-3)' }}>Description</h3>
-              <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-2)' }}>{listing.description}</p>
-            </div>
-          )}
-
-          {/* Features */}
-          {listing.features && listing.features.length > 0 && (
-            <div className="card-surface p-5">
-              <h3 className="text-[13px] font-semibold uppercase tracking-wider mb-3" style={{ color: 'var(--text-3)' }}>Features</h3>
-              <div className="flex flex-wrap gap-2">
-                {listing.features.map((feature) => (
-                  <span
-                    key={feature}
-                    className="text-[12px] px-3 py-1.5 rounded-lg font-medium"
-                    style={{ background: 'var(--teal-50)', color: 'var(--teal-700)', border: '1px solid var(--teal-200)' }}
-                  >
-                    {feature}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Right Sidebar */}
-        <div className="space-y-4">
-          {/* Listing Status */}
-          <div className="card-surface p-5">
-            <h3 className="text-[13px] font-semibold uppercase tracking-wider mb-3" style={{ color: 'var(--text-3)' }}>Listing Status</h3>
-            <div className="space-y-2">
-              {LISTING_STATUSES.map((status) => (
-                <button
-                  key={status.value}
-                  disabled={!canEdit || Boolean(pending)}
-                  aria-busy={pending === status.value}
-                  onClick={() => void mutateListing(status.value, { status: status.value }, () => 'Status updated')}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-all text-left ${
-                    listing.status === status.value
-                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                      : 'hover:bg-[var(--bg-subtle)] text-[var(--text-2)]'
-                  }`}
-                >
-                  <div className={`w-3 h-3 rounded-full border-2 flex items-center justify-center ${
-                    listing.status === status.value ? 'border-emerald-500 bg-emerald-500' : 'border-slate-300'
-                  }`}>
-                    {listing.status === status.value && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
-                  </div>
-                  {status.label}
-                  {pending === status.value && <Loader2 className="ml-auto size-3.5 motion-safe:animate-spin" />}
+            {photos.length ? (
+              <div className="space-y-2">
+                <button type="button" className="block w-full rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" aria-label="Open cover photo" onClick={(event) => openPhoto(event, 0)}>
+                  <ListingImage src={photos[0]} className="aspect-[16/10] max-h-[28rem] w-full rounded-lg" />
                 </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Visible to AI Agent */}
-          <div className="card-surface p-5">
-            <div className="flex items-center gap-4">
-              <div className="flex-1 min-w-0">
-                <h3 className="text-[13px] font-semibold" style={{ color: 'var(--text-1)' }}>Visible to AI Agent</h3>
-                <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-3)' }}>
-                  When active, the AI uses this listing when answering client calls
-                </p>
-              </div>
-              <button
-                disabled={!canEdit || Boolean(pending)}
-                aria-label="Visible to AI Agent"
-                aria-busy={pending === 'visibility'}
-                onClick={() => void mutateListing(
-                  'visibility',
-                  { is_visible_to_ai: !listing.is_visible_to_ai },
-                  (saved) => saved.is_visible_to_ai ? 'Visible to AI' : 'Hidden from AI',
+                {photos.length > 1 && (
+                  <div className="grid max-w-xl grid-cols-3 gap-2">
+                    {photos.slice(1, 4).map((photo, i) => (
+                      <button key={i} type="button" className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" aria-label={`Open photo ${i + 2}`} onClick={(event) => openPhoto(event, i + 1)}>
+                        <ListingImage src={photo} className="aspect-video rounded-md" loading="lazy" />
+                      </button>
+                    ))}
+                  </div>
                 )}
-                className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors ${
-                    listing.is_visible_to_ai ? 'bg-emerald-500' : 'bg-slate-300'
-                }`}
-              >
-                <span
-                  className="absolute h-4 w-4 rounded-full bg-white shadow-md transition-all duration-200"
-                  style={{
-                    left: listing.is_visible_to_ai ? 'calc(100% - 20px)' : '2px',
-                  }}
-                />
-                {pending === 'visibility' && <Loader2 className="absolute inset-x-0 mx-auto size-3.5 text-foreground motion-safe:animate-spin" />}
-              </button>
-            </div>
-          </div>
+              </div>
+            ) : <p className="py-3 text-sm text-muted-foreground">No photos added.</p>}
+          </section>
 
-          {/* Property Details */}
-          <div className="card-surface p-5">
-            <h3 className="text-[13px] font-semibold uppercase tracking-wider mb-3" style={{ color: 'var(--text-3)' }}>Property Details</h3>
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-[12px]" style={{ color: 'var(--text-3)' }}>Type</span>
-                <span className="text-[12px] font-medium" style={{ color: 'var(--text-1)' }}>{propertyLabel}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[12px]" style={{ color: 'var(--text-3)' }}>Listing</span>
-                <span className="text-[12px] font-medium" style={{ color: 'var(--text-1)' }}>{listingLabel}</span>
-              </div>
-              {listing.year_built && (
-                <div className="flex items-center justify-between">
-                  <span className="text-[12px]" style={{ color: 'var(--text-3)' }}>Year Built</span>
-                  <span className="text-[12px] font-medium" style={{ color: 'var(--text-1)' }}>{listing.year_built}</span>
+          <section aria-labelledby="property-details" className="space-y-4 border-t pt-5">
+            <h2 id="property-details" className="text-base font-semibold">Property details</h2>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3">
+              {facts.filter(({ value }) => value != null && value !== '').map(({ label, value }) => (
+                <div key={label} className="min-w-0 space-y-1">
+                  <dt className="text-sm text-muted-foreground">{label}</dt>
+                  <dd className="break-words text-sm">{value}</dd>
                 </div>
-              )}
-              <div className="flex items-center justify-between">
-                <span className="text-[12px]" style={{ color: 'var(--text-3)' }}>Listed</span>
-                <span className="text-[12px] font-medium" style={{ color: 'var(--text-1)' }}>
-                  {new Date(listing.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[12px]" style={{ color: 'var(--text-3)' }}>Listing ID</span>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] font-mono" style={{ color: 'var(--text-1)' }}>{listing.id.slice(0, 8)}...</span>
-                  <button onClick={copyId} className="p-1 rounded hover:bg-[var(--bg-subtle)] transition-colors">
-                    {copied ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-500" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" style={{ color: 'var(--text-4)' }} />
-                    )}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* AI Agent */}
-          <div className="card-surface p-5">
-            <h3 className="text-[13px] font-semibold uppercase tracking-wider mb-3" style={{ color: 'var(--text-3)' }}>AI Agent</h3>
-            <p className="text-[12px] mb-3" style={{ color: 'var(--text-3)' }}>
-              Assign a dedicated AI agent to handle inquiries about this listing. If no agent is assigned, the default agent will respond.
-            </p>
-            <select
-              disabled={!canEdit || Boolean(pending)}
-              aria-busy={pending === 'agent'}
-              value={listing.agent_id || ''}
-              onChange={(event) => void mutateListing('agent', { agent_id: event.target.value || null }, () => 'Agent assigned')}
-              className="w-full px-3 py-2.5 rounded-lg text-[13px] border outline-none transition-all"
-              style={{ borderColor: 'hsl(var(--divider))', color: 'var(--text-1)', background: 'var(--bg-surface)' }}
-            >
-              <option value="">Default Agent</option>
-              {agents.map((agent) => (
-                <option key={agent.id} value={agent.id}>{agent.name}</option>
               ))}
-            </select>
-            <p className="text-[11px] mt-2" style={{ color: 'var(--text-4)' }}>
-              {pending === 'agent' ? 'Assigning agent…' : listing.is_visible_to_ai
-                ? 'This listing is visible to AI. When clients ask about properties, the AI will include it in responses.'
-                : 'This listing is hidden from AI. It will not be included in AI responses.'}
-            </p>
-          </div>
+            </dl>
+          </section>
 
-          {/* Virtual Tour */}
-          {listing.virtual_tour_url && (
-            <div className="card-surface p-5">
-              <h3 className="text-[13px] font-semibold uppercase tracking-wider mb-3" style={{ color: 'var(--text-3)' }}>Virtual Tour</h3>
-              <a
-                href={listing.virtual_tour_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-2 text-[13px] font-medium hover:underline"
-                style={{ color: 'var(--teal-600)' }}
-              >
-                <Globe className="w-4 h-4" />
-                Open Virtual Tour
-              </a>
-            </div>
+          {listing.description && (
+            <section className="space-y-3 border-t pt-5">
+              <h2 className="text-base font-semibold">Description</h2>
+              <p className="max-w-prose whitespace-pre-wrap break-words text-sm leading-relaxed">{listing.description}</p>
+            </section>
+          )}
+          {listing.features?.length > 0 && (
+            <section className="space-y-3 border-t pt-5">
+              <h2 className="text-base font-semibold">Features</h2>
+              <ul className="grid list-disc gap-x-8 gap-y-2 pl-5 text-sm sm:grid-cols-2">
+                {listing.features.map((feature, i) => <li key={i} className="break-words">{feature}</li>)}
+              </ul>
+            </section>
           )}
         </div>
+
+        <aside className="min-w-0 space-y-5 border-t pt-5 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
+          <section className="space-y-4">
+            <h2 className="text-base font-semibold">Listing settings</h2>
+            {canEdit && (
+              <div className="space-y-2">
+                <Label htmlFor="listing-status">Status</Label>
+                <Select value={listing.status} disabled={Boolean(pending)} onValueChange={(value) => void mutateListing(value, { status: value as ListingStatus }, () => 'Status updated')}>
+                  <SelectTrigger id="listing-status" aria-busy={LISTING_STATUSES.some(({ value }) => value === pending)}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {LISTING_STATUSES.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            {isOwner && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm">Sales agent</span>
+                <OperationalAssignmentSelect
+                  type="listing"
+                  permission="listings"
+                  recordId={listing.id}
+                  value={listing.assigned_to}
+                  compact
+                  onAssigned={(assigned_to) => setListing((current) => current ? { ...current, assigned_to } : current)}
+                />
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="listing-ai-visibility">Visible to AI</Label>
+              <Switch id="listing-ai-visibility" checked={listing.is_visible_to_ai} disabled={!canEdit || Boolean(pending)} aria-busy={pending === 'visibility'} onCheckedChange={() => void toggleVisibleToAI()} />
+            </div>
+            <div className="space-y-2">
+              {canEdit ? (
+                <>
+                  <Label htmlFor="listing-ai-agent">AI agent</Label>
+                  <Select
+                    value={listing.agent_id || 'default'}
+                    disabled={Boolean(pending)}
+                    onValueChange={(value) => void mutateListing('agent', { agent_id: value === 'default' ? null : value }, () => 'Agent assigned')}
+                  >
+                    <SelectTrigger id="listing-ai-agent" aria-busy={pending === 'agent'}><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="default">Default agent</SelectItem>
+                      {listing.agent_id && !currentAgent && <SelectItem value={listing.agent_id} disabled>Unavailable agent</SelectItem>}
+                      {agents.map(({ id, name }) => <SelectItem key={id} value={id}>{name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </>
+              ) : (
+                <p className="flex flex-wrap justify-between gap-2 text-sm">
+                  <span>AI agent</span>
+                  <span className="text-muted-foreground">{currentAgent?.name ?? (listing.agent_id ? 'Unavailable agent' : 'Default agent')}</span>
+                </p>
+              )}
+            </div>
+          </section>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
+            <span className="text-muted-foreground">Listing ID</span>
+            <Button variant="ghost" size="sm" aria-label={copied ? 'Listing ID copied' : 'Copy listing ID'} onClick={() => void copyId()}>
+              <span className="font-mono text-xs">{listing.id.slice(0, 8)}…</span>
+              {copied ? <Check /> : <Copy />}
+            </Button>
+          </div>
+        </aside>
       </div>
+
+      {lightboxIndex !== null && photos.length > 0 && (
+        <ListingPhotoDialog photos={photos} initialIndex={lightboxIndex} returnFocus={galleryTrigger} onClose={() => setLightboxIndex(null)} />
+      )}
+      {canEdit && editor && (
+        <ListingFormModal
+          listing={listing}
+          agents={agents}
+          focusPhotos={editor === 'photos'}
+          returnFocus={editorTrigger}
+          onClose={() => setEditor(null)}
+          onSaved={(saved) => {
+            setListing(saved)
+            setEditor(null)
+            addToast({ title: 'Listing saved', type: 'success', variant: 'compact' })
+          }}
+        />
+      )}
     </div>
   )
 }
