@@ -1,5 +1,6 @@
 'use client'
 
+import { LoadingRows } from '@/components/dashboard-skeleton'
 import { useCallback, useEffect, useState } from 'react'
 import { format } from 'date-fns'
 import { BookOpen, Check, ExternalLink, Globe2, Loader2, Pencil, Plus, Search, Trash2, X, FileText, Info } from 'lucide-react'
@@ -205,9 +206,7 @@ export default function AiKnowledge() {
 
         <div className="pt-2">
            {loading ? (
-             <div className="flex justify-center py-12">
-                <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-             </div>
+             <LoadingRows label="Loading knowledge…" className="rounded-lg border" />
            ) : docs.length === 0 && !creating ? (
              <div className="text-center py-12 space-y-4">
                 <div className="w-16 h-16 bg-muted rounded-full flex items-center justify-center mx-auto text-muted-foreground">

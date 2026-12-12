@@ -26,12 +26,13 @@ import {
   getSortedRowModel,
   useReactTable,
 } from '@tanstack/react-table'
-import { ChevronDown, MoreHorizontal, Search, type LucideIcon } from 'lucide-react'
+import { ChevronDown, Loader2, MoreHorizontal, Search, type LucideIcon } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { usePendingActions } from '@/hooks/use-pending-actions'
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -117,15 +118,15 @@ function BulkActionsMenu<TData>({
 }) {
   const selectedRows = table.getFilteredSelectedRowModel().rows.map((row) => row.original)
   const count = selectedRows.length
-  const disabled = count === 0
+  const { actions: pendingActions, run } = usePendingActions()
+  const pending = pendingActions.has('bulk')
+  const disabled = count === 0 || pending
 
-  const run = async (handler: (rows: TData[]) => void | Promise<void>) => {
-    if (disabled) return
-    await handler(selectedRows)
-    // Ids are stable, so a stale selection would keep pointing at deleted or
-    // already-updated rows. Clear it once the action has run.
-    table.resetRowSelection()
-  }
+  const runBulkAction = (handler: (rows: TData[]) => void | Promise<void>) =>
+    run('bulk', 'bulk', async () => {
+      await handler(selectedRows)
+      table.resetRowSelection()
+    })
 
   return (
     <DropdownMenu>
@@ -134,10 +135,11 @@ function BulkActionsMenu<TData>({
           variant="outline"
           size="icon"
           disabled={disabled}
-          aria-label={disabled ? 'Bulk actions' : `Bulk actions for ${count} selected`}
+          aria-busy={pending}
+          aria-label={pending ? 'Applying bulk action…' : count ? `Bulk actions for ${count} selected` : 'Bulk actions'}
           className="relative shrink-0"
         >
-          <MoreHorizontal className="size-4" />
+          {pending ? <Loader2 className="size-4 motion-safe:animate-spin" /> : <MoreHorizontal className="size-4" />}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
@@ -156,7 +158,7 @@ function BulkActionsMenu<TData>({
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent>
                   {action.submenu.map((item) => (
-                    <DropdownMenuItem key={item.id} onClick={() => void run(item.onSelect)}>
+                    <DropdownMenuItem key={item.id} onClick={() => void runBulkAction(item.onSelect)}>
                       {item.label}
                     </DropdownMenuItem>
                   ))}
@@ -167,7 +169,7 @@ function BulkActionsMenu<TData>({
           return (
             <DropdownMenuItem
               key={action.id}
-              onClick={() => action.onSelect && void run(action.onSelect)}
+              onClick={() => action.onSelect && void runBulkAction(action.onSelect)}
               className={cn(action.destructive && 'text-destructive focus:text-destructive')}
             >
               {Icon && <Icon className="mr-2 size-4" />}
@@ -300,7 +302,7 @@ export function DataTable<TData>({
               </TableRow>
             ))}
           </TableHeader>
-          <TableBody>
+          <TableBody aria-busy={loading}>
             {loading ? (
               Array.from({ length: 5 }).map((_, index) => (
                 <TableRow key={index}>

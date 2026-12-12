@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { LoadingRows } from '@/components/dashboard-skeleton'
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -97,6 +98,8 @@ export default function LeadsPage() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [expandedId, setExpandedId] = useState<string | null>(null)
+  const expandedRequests = useRef(new Set<string>())
+  const [loadingDetails, setLoadingDetails] = useState<string[]>([])
   const [appointments, setAppointments] = useState<Record<string, Appointment[]>>({})
   const [chatLogs, setChatLogs] = useState<Record<string, ChatLog[]>>({})
   const [customFieldsOpen, setCustomFieldsOpen] = useState(false)
@@ -218,50 +221,61 @@ export default function LeadsPage() {
   )
 
   const fetchExpandedData = useCallback(async (lead: Lead) => {
-    const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return
+    if (expandedRequests.current.has(lead.id)) return
+    expandedRequests.current.add(lead.id)
+    setLoadingDetails((ids) => [...ids, lead.id])
+    try {
+      const supabase = createClient()
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return
 
-    const business = await getAccessibleBusiness(supabase, user, 'id')
+      const business = await getAccessibleBusiness(supabase, user, 'id')
 
-    if (!business) return
+      if (!business) return
 
-    const apptFilters: string[] = []
-    if (lead.name) apptFilters.push(`lead_name.ilike.%${lead.name}%`)
-    if (lead.email) apptFilters.push(`lead_email.ilike.%${lead.email}%`)
+      const apptFilters: string[] = []
+      if (lead.name) apptFilters.push(`lead_name.ilike.%${lead.name}%`)
+      if (lead.email) apptFilters.push(`lead_email.ilike.%${lead.email}%`)
 
-    if (apptFilters.length > 0) {
-      const { data: apptData } = await supabase
-        .from('appointments')
-        .select('*')
-        .eq('business_id', business.id)
-        .or(apptFilters.join(','))
-        .order('scheduled_at', { ascending: false })
-      setAppointments(prev => ({ ...prev, [lead.id]: apptData ?? [] }))
-    }
+      if (apptFilters.length > 0) {
+        const { data: apptData } = await supabase
+          .from('appointments')
+          .select('*')
+          .eq('business_id', business.id)
+          .or(apptFilters.join(','))
+          .order('scheduled_at', { ascending: false })
+        setAppointments(prev => ({ ...prev, [lead.id]: apptData ?? [] }))
+      }
 
-    const chatFilters: string[] = []
-    if (lead.name) chatFilters.push(`visitor_name.ilike.%${lead.name}%`)
-    if (lead.email) chatFilters.push(`visitor_email.ilike.%${lead.email}%`)
-    if (lead.phone) chatFilters.push(`visitor_phone.ilike.%${lead.phone}%`)
+      const chatFilters: string[] = []
+      if (lead.name) chatFilters.push(`visitor_name.ilike.%${lead.name}%`)
+      if (lead.email) chatFilters.push(`visitor_email.ilike.%${lead.email}%`)
+      if (lead.phone) chatFilters.push(`visitor_phone.ilike.%${lead.phone}%`)
 
-    if (chatFilters.length > 0) {
-      const { data: chatData } = await supabase
-        .from('chat_logs')
-        .select('*')
-        .eq('business_id', business.id)
-        .or(chatFilters.join(','))
-      setChatLogs(prev => ({ ...prev, [lead.id]: chatData ?? [] }))
+      if (chatFilters.length > 0) {
+        const { data: chatData } = await supabase
+          .from('chat_logs')
+          .select('*')
+          .eq('business_id', business.id)
+          .or(chatFilters.join(','))
+        setChatLogs(prev => ({ ...prev, [lead.id]: chatData ?? [] }))
+      }
+    } catch {
+      addToast({ title: 'Could not load client activity', type: 'error', variant: 'compact' })
+    } finally {
+      expandedRequests.current.delete(lead.id)
+      setLoadingDetails((ids) => ids.filter((id) => id !== lead.id))
     }
   }, [])
 
   const toggleExpand = useCallback((lead: Lead) => {
-    setExpandedId((current) => {
-      if (current === lead.id) return null
-      void fetchExpandedData(lead)
-      return lead.id
-    })
-  }, [fetchExpandedData])
+    if (expandedId === lead.id) {
+      setExpandedId(null)
+      return
+    }
+    setExpandedId(lead.id)
+    void fetchExpandedData(lead)
+  }, [expandedId, fetchExpandedData])
 
   const onSubmit = async (data: LeadForm) => {
     if (!canEdit) return
@@ -536,7 +550,9 @@ export default function LeadsPage() {
         </TabsContent>
 
         <TabsContent value="activity" className="mt-4 space-y-2">
-          {appointments[lead.id]?.length ? (
+          {loadingDetails.includes(lead.id) ? (
+            <LoadingRows label="Loading viewings…" count={3} />
+          ) : appointments[lead.id]?.length ? (
             appointments[lead.id].map((appointment) => (
               <div
                 key={appointment.id}
@@ -564,7 +580,9 @@ export default function LeadsPage() {
         </TabsContent>
 
         <TabsContent value="chats" className="mt-4 space-y-2">
-          {chatLogs[lead.id]?.length ? (
+          {loadingDetails.includes(lead.id) ? (
+            <LoadingRows label="Loading chats…" count={3} />
+          ) : chatLogs[lead.id]?.length ? (
             chatLogs[lead.id].map((log) => (
               <div
                 key={log.id}
@@ -594,7 +612,7 @@ export default function LeadsPage() {
         </TabsContent>
       </Tabs>
     ),
-    [appointments, chatLogs, canEdit, saveNotes]
+    [appointments, loadingDetails, chatLogs, canEdit, saveNotes]
   )
 
   return (

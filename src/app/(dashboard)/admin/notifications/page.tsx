@@ -1,7 +1,8 @@
 'use client'
 
+import { LoadingRows } from '@/components/dashboard-skeleton'
 import { useState, useEffect, useCallback } from 'react'
-import { useRouter } from 'next/navigation'
+import { useDashboardNavigation } from '@/components/dashboard-navigation-progress'
 import { createClient } from '@/lib/supabase/client'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { format } from 'date-fns'
@@ -68,7 +69,7 @@ function hrefForNotification(n: Notification): string | null {
 
 export default function NotificationsPage() {
   const { canEdit } = useModuleAccess('notifications')
-  const router = useRouter()
+  const { navigate } = useDashboardNavigation()
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<FilterTab>('all')
@@ -151,10 +152,12 @@ export default function NotificationsPage() {
     }
   }
 
-  const openNotification = async (notif: Notification) => {
-    if (!notif.is_read) await markAsRead(notif.id)
+  const openNotification = (notif: Notification) => {
     const href = hrefForNotification(notif)
-    if (href) router.push(href)
+    if (href) navigate(href)
+    if (!notif.is_read) {
+      void markAsRead(notif.id).catch((error) => console.error('Could not mark notification as read', error))
+    }
   }
 
   const unreadCount = notifications.filter((n) => !n.is_read).length
@@ -208,9 +211,7 @@ export default function NotificationsPage() {
 
       <div className="card-surface overflow-hidden">
         {loading ? (
-          <div className="flex items-center justify-center py-16">
-            <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
-          </div>
+          <LoadingRows label="Loading notifications…" avatars className="rounded-lg border" />
         ) : notifications.length === 0 ? (
           <div className="text-center py-16">
             <Bell className="w-10 h-10 mx-auto mb-3 text-muted-foreground/40" />

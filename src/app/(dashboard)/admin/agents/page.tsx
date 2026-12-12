@@ -1,8 +1,9 @@
 'use client'
 
+import { LoadingRows } from '@/components/dashboard-skeleton'
 import { useCallback, useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
-import { BarChart3, Bot, BookOpen, Globe2, Loader2, Settings2, Sparkles, Phone } from 'lucide-react'
+import { BarChart3, Bot, BookOpen, Globe2, Settings2, Sparkles, Phone } from 'lucide-react'
 import AgentsList from './agents-list'
 import AiSetup from './ai-setup'
 import AiCalling from './ai-calling'
@@ -120,10 +121,7 @@ export default function AgentsPage() {
 
       <div className="mt-6">
         {loading ? (
-          <div className="flex flex-col items-center justify-center py-24 gap-4">
-            <Loader2 className="w-8 h-8 animate-spin text-primary" />
-            <p className="text-sm text-muted-foreground">Loading AI configuration...</p>
-          </div>
+          <LoadingRows label="Loading AI configuration…" className="rounded-lg border" />
         ) : error && tab !== 'agents' ? (
           <div className="p-4 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-sm max-w-2xl">
             {error}

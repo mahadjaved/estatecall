@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useDashboardNavigation } from '@/components/dashboard-navigation-progress'
 import { useTheme } from 'next-themes'
 import { CornerDownLeft, ArrowUp, ArrowDown } from 'lucide-react'
 import { GooeyInput } from '@/components/ui/gooey-input'
@@ -18,7 +18,7 @@ import { permissionForHref } from '@/lib/permissions'
  * navigate and trigger in-page actions — see `src/lib/search/registry.ts`.
  */
 export function GlobalSearch() {
-  const router = useRouter()
+  const { navigate } = useDashboardNavigation()
   const { setTheme, resolvedTheme } = useTheme()
   const { can, isOwner } = useBusinessAccess()
   const { websiteEnabled } = useWebsiteEnabled()
@@ -101,9 +101,9 @@ export function GlobalSearch() {
         return
       }
 
-      router.push(item.href)
+      navigate(item.href)
     },
-    [router, setTheme, resolvedTheme]
+    [navigate, setTheme, resolvedTheme]
   )
 
   const onInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {

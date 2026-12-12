@@ -16,8 +16,9 @@
  * flow you just authored.
  */
 
+import { LoadingRows } from '@/components/dashboard-skeleton'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
+import { DashboardLink } from '@/components/dashboard-navigation-progress'
 import { useParams } from 'next/navigation'
 import {
   AlertCircle,
@@ -123,12 +124,12 @@ export default function FlowRunsPage() {
   return (
     <div className="animate-in space-y-5 pb-20 duration-500 fade-in">
       <div className="space-y-3">
-        <Link
+        <DashboardLink
           href={`/admin/flows/${flowId}`}
           className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
           <ArrowLeft className="h-4 w-4" /> Back to the flow
-        </Link>
+        </DashboardLink>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -182,9 +183,7 @@ export default function FlowRunsPage() {
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-6 w-6 animate-spin text-primary" />
-        </div>
+        <LoadingRows label="Loading flow runs…" className="rounded-lg border" />
       ) : error ? (
         <div className="rounded-xl border border-dashed p-12 text-center">
           <AlertCircle className="mx-auto mb-3 h-8 w-8 text-muted-foreground/50" />
