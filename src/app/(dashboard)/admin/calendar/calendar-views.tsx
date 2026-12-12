@@ -86,15 +86,15 @@ export function TimeGrid({ days, appointments, onDay, onDetails, onBook }: GridP
   }, [week])
 
   return (
-    <div ref={scroll} className="max-h-[min(67dvh,50rem)] min-h-60 overflow-auto" tabIndex={0} aria-label="Time grid">
+    <div ref={scroll} className="min-h-0 flex-1 overflow-auto" tabIndex={0} aria-label="Time grid">
       <div
-        className={cn('grid', week && 'min-w-[54rem]')}
+        className={cn('grid', week && 'min-w-[44rem]')}
         style={{ gridTemplateColumns: '4.75rem repeat(' + days.length + ', minmax(0, 1fr))' }}
       >
-        <div className="sticky left-0 top-0 z-30 flex items-center justify-end border-b border-r bg-card px-2 text-xs text-muted-foreground">Time</div>
+        <div className="sticky left-0 top-0 z-30 flex items-center justify-end border-b border-r bg-background px-2 text-xs text-muted-foreground">Time</div>
         {days.map((day, index) => (
           <div key={dayKey(day)} className={cn(
-            'sticky top-0 z-20 flex h-12 items-center justify-center border-b bg-card',
+            'sticky top-0 z-20 flex h-12 items-center justify-center border-b bg-background',
             index < days.length - 1 && 'border-r'
           )}>
             {week ? (
@@ -114,7 +114,7 @@ export function TimeGrid({ days, appointments, onDay, onDetails, onBook }: GridP
           const minute = index % 2 * 30
           return (
             <Fragment key={index}>
-              <div style={{ minHeight: SLOT_HEIGHT }} className="sticky left-0 z-10 border-r bg-card p-1.5 text-right text-[11px] tabular-nums text-muted-foreground">
+              <div style={{ minHeight: SLOT_HEIGHT }} className="sticky left-0 z-10 border-r bg-background p-1.5 text-right text-[11px] tabular-nums text-muted-foreground">
                 {minute === 0 ? (hour % 12 || 12) + (hour < 12 ? ' AM' : ' PM') : null}
               </div>
               {days.map((day, dayIndex) => {
@@ -158,8 +158,8 @@ export function MonthGrid({ days, month, appointments, onDay, onDetails }: GridP
   const today = new Date()
 
   return (
-    <div className="overflow-x-auto" tabIndex={0} aria-label="Month grid">
-      <div className="grid min-w-[44rem] grid-cols-7">
+    <div className="min-h-0 flex-1 overflow-auto" tabIndex={0} aria-label="Month grid">
+      <div className="grid min-h-full min-w-[44rem] grid-cols-7 grid-rows-[auto_repeat(6,minmax(7rem,1fr))]">
         {WEEKDAYS.map((weekday) => (
           <div key={weekday} className="border-b py-2 text-center text-xs font-medium text-muted-foreground">{weekday}</div>
         ))}

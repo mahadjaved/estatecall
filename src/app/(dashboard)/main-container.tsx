@@ -6,21 +6,15 @@ import { useSidebarCollapsed } from '@/hooks/use-sidebar-collapsed'
 import { useStickySidebar } from '@/hooks/use-sticky-sidebar'
 import { cn } from '@/lib/utils'
 
-/**
- * Routes that render their own full-viewport chrome and must not sit inside
- * the centred, padded dashboard container.
- *
- * The WhatsApp inbox is a faithful WhatsApp Web clone — it needs edge-to-edge
- * width and its own internal panel borders, so the standard page gutter would
- * make it look like a cramped card instead of an app.
- */
-const FULL_BLEED_ROUTES = ['/admin/whatsapp', '/admin/website']
+// These pages handle their own viewport layout inside the dashboard shell.
+const FULL_BLEED_ROUTES = ['/admin/whatsapp', '/admin/website', '/admin/calendar']
 
 export default function DashboardMain({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const collapsed = useSidebarCollapsed()
   const sticky = useStickySidebar()
   const dock = useDockMode()
+  const calendar = pathname === '/admin/calendar'
   const fullBleed = FULL_BLEED_ROUTES.some((route) => pathname.startsWith(route))
 
   if (fullBleed) {
@@ -29,6 +23,8 @@ export default function DashboardMain({ children }: { children: React.ReactNode 
         data-dashboard-scroll
         className={cn(
           'flex-1 min-h-0 overflow-hidden flex flex-col pt-16',
+          // Keep sticky calendar rows below the dashboard header and its search results.
+          calendar && 'isolate',
           dock && 'pb-[5.25rem]'
         )}
       >

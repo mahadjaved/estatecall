@@ -2,17 +2,18 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { addDays, addMonths, format, isSameDay, isSameMonth, startOfDay, startOfMonth, startOfWeek } from 'date-fns'
-import { CalendarDays, ChevronLeft, ChevronRight, List, Loader2, Plus, Search } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, List, Loader2, Plus, SlidersHorizontal } from 'lucide-react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
-import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { SelectMenu } from '@/components/ui/select-menu'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { useDeepLinkAction } from '@/hooks/use-deep-link-action'
 import { createClient } from '@/lib/supabase/client'
-import { APPOINTMENT_STATUSES, type Appointment } from '../appointments/columns'
+import type { Appointment } from '../appointments/columns'
+import { CalendarFilters, DEFAULT_FILTERS, matchesFilters, type Filters } from './calendar-filters'
 import { AppointmentDialog } from './appointment-dialog'
 import { AppointmentList, MonthGrid, TimeGrid } from './calendar-views'
 
@@ -25,15 +26,7 @@ const VIEWS = [
 
 type View = (typeof VIEWS)[number]['value']
 
-const STATUS_OPTIONS = [
-  { value: 'all', label: 'All statuses' },
-  ...APPOINTMENT_STATUSES.map((status) => ({
-    value: status,
-    label: status.charAt(0).toUpperCase() + status.slice(1),
-  })),
-]
-
-const APPOINTMENT_FIELDS = 'id, lead_name, lead_email, lead_phone, scheduled_at, status, notes'
+const APPOINTMENT_FIELDS = 'id, lead_name, lead_email, lead_phone, scheduled_at, status, notes, assigned_to'
 const PAGE_SIZE = 500
 
 function rangeFor(date: Date, view: View) {
@@ -67,11 +60,10 @@ type Booking = { date: Date; appointment?: Appointment }
 type Result = { key: string; appointments: Appointment[]; error?: string }
 
 export default function CalendarPage() {
-  const { businessId, can, canEdit, canView, loading: accessLoading } = useModuleAccess('schedule')
+  const { businessId, userId, can, canEdit, canView, loading: accessLoading } = useModuleAccess('schedule')
   const [date, setDate] = useState(() => new Date())
   const [view, setView] = useState<View>('week')
-  const [status, setStatus] = useState('all')
-  const [search, setSearch] = useState('')
+  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [booking, setBooking] = useState<Booking | null>(null)
   const [refresh, setRefresh] = useState(0)
@@ -148,7 +140,9 @@ export default function CalendarPage() {
   function changeView(next: View) {
     if (next === 'upcoming') {
       setDate(new Date())
-      if (status === 'cancelled' || status === 'completed') setStatus('all')
+      setFilters((current) => current.status === 'cancelled' || current.status === 'completed'
+        ? { ...current, status: 'all' }
+        : current)
     }
     setView(next)
   }
@@ -182,109 +176,114 @@ export default function CalendarPage() {
   const current = result?.key === queryKey ? result : null
   const loading = accessLoading || Boolean(businessId && canView && !current)
   const error = current?.error ?? (!accessLoading && (!businessId || !canView) ? 'Calendar access is unavailable.' : undefined)
-  const term = search.trim().toLocaleLowerCase()
-  const filtered = current?.appointments.filter((appointment) => {
-    if (status !== 'all' && appointment.status !== status) return false
-    return !term || [appointment.lead_name, appointment.lead_email, appointment.lead_phone, appointment.notes]
-      .some((field) => field?.toLocaleLowerCase().includes(term))
-  }) ?? []
-  const statusOptions = upcoming
-    ? STATUS_OPTIONS.filter(({ value }) => value !== 'cancelled' && value !== 'completed')
-    : STATUS_OPTIONS
+  const filtered = current?.appointments.filter((appointment) => matchesFilters(appointment, filters, userId)) ?? []
+  const filterCount = Number(filters.status !== 'all') + Number(filters.assignment !== 'all') + Number(Boolean(filters.search.trim()))
 
   if (!timeZone) {
-    return <p role="status" className="text-sm text-muted-foreground">Loading calendar</p>
+    return <p role="status" className="p-4 text-sm text-muted-foreground">Loading calendar</p>
   }
 
   return (
-    <section className="min-w-0 space-y-4" aria-labelledby="calendar-heading">
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-background" aria-labelledby="calendar-heading">
+      <h1 id="calendar-heading" className="sr-only">Calendar</h1>
       {!accessLoading && <CalendarDeepLinks onBook={() => openBooking()} onUpcoming={() => changeView('upcoming')} />}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 id="calendar-heading" className="text-2xl font-semibold tracking-tight">Calendar</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Schedule and manage property viewings.</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {can('viewings') && (
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/appointments"><List /> Appointments</Link>
-            </Button>
-          )}
-          {canEdit && businessId && (
-            <Button size="sm" onClick={() => openBooking()}><Plus /> Book viewing</Button>
-          )}
-        </div>
-      </div>
-
-      <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b p-3 sm:p-4">
-          <div className="flex flex-wrap items-center gap-2">
-            {!upcoming && (
-              <>
-                <Button variant="outline" size="sm" onClick={() => setDate(new Date())}>Today</Button>
-                <div className="flex items-center rounded-md border">
-                  <Button variant="ghost" size="icon" className="size-8" aria-label="Previous period" onClick={() => move(-1)}>
-                    <ChevronLeft />
-                  </Button>
-                  <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
-                    <PopoverTrigger asChild>
-                      <Button variant="ghost" size="sm" className="h-8" aria-label={'Jump to date, ' + periodLabel(date, view, range.days)}>
-                        <CalendarDays className="hidden text-muted-foreground sm:block" />
-                        {periodLabel(date, view, range.days)}
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent align="start" className="w-auto p-0">
-                      <Calendar mode="single" selected={date} defaultMonth={date} onSelect={(selected) => {
-                        if (selected) {
-                          setDate(selected)
-                          setPickerOpen(false)
-                        }
-                      }} />
-                    </PopoverContent>
-                  </Popover>
-                  <Button variant="ghost" size="icon" className="size-8" aria-label="Next period" onClick={() => move(1)}>
-                    <ChevronRight />
-                  </Button>
-                </div>
-              </>
-            )}
-            {upcoming && <p className="px-1 text-sm font-medium">{periodLabel(date, view, range.days)}</p>}
-            <SelectMenu aria-label="Calendar view" className="w-28" value={view} options={[...VIEWS]} onChange={(next) => changeView(next as View)} />
+      <div className="flex min-h-0 flex-1 border-t">
+        <aside aria-label="Calendar filters" className="hidden w-56 shrink-0 overflow-y-auto border-r lg:block">
+          <div className="p-4">
+            <h2 className="mb-4 text-sm font-semibold">Filters</h2>
+            <CalendarFilters value={filters} onChange={setFilters} upcoming={upcoming} canFilterMine={Boolean(userId)} />
           </div>
+        </aside>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input aria-label="Search appointments" className="h-9 w-40 pl-8 sm:w-44" placeholder="Search viewings" value={search} onChange={(event) => setSearch(event.target.value)} />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2.5 sm:px-4">
+            <div className="flex flex-wrap items-center gap-2">
+              {!upcoming && (
+                <>
+                  <Button variant="outline" size="sm" onClick={() => setDate(new Date())}>Today</Button>
+                  <div className="flex items-center rounded-md border">
+                    <Button variant="ghost" size="icon" className="size-8" aria-label="Previous period" onClick={() => move(-1)}>
+                      <ChevronLeft />
+                    </Button>
+                    <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+                      <PopoverTrigger asChild>
+                        <Button variant="ghost" size="sm" className="h-8" aria-label={'Jump to date, ' + periodLabel(date, view, range.days)}>
+                          <CalendarDays className="hidden text-muted-foreground sm:block" />
+                          {periodLabel(date, view, range.days)}
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent align="start" className="w-auto p-0">
+                        <Calendar mode="single" selected={date} defaultMonth={date} onSelect={(selected) => {
+                          if (selected) {
+                            setDate(selected)
+                            setPickerOpen(false)
+                          }
+                        }} />
+                      </PopoverContent>
+                    </Popover>
+                    <Button variant="ghost" size="icon" className="size-8" aria-label="Next period" onClick={() => move(1)}>
+                      <ChevronRight />
+                    </Button>
+                  </div>
+                </>
+              )}
+              {upcoming && <p className="px-1 text-sm font-medium">{periodLabel(date, view, range.days)}</p>}
+              <SelectMenu aria-label="Calendar view" className="w-28" value={view} options={[...VIEWS]} onChange={(next) => changeView(next as View)} />
             </div>
-            <SelectMenu aria-label="Filter by status" className="w-32" value={status} options={statusOptions} onChange={setStatus} />
-          </div>
-        </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/25 px-4 py-2 text-xs text-muted-foreground">
-          <div role="status" className="flex items-center gap-2">
-            {loading && <Loader2 className="size-3.5 animate-spin" />}
-            {loading ? 'Loading viewings' : error ? error : filtered.length + (filtered.length === 1 ? ' viewing' : ' viewings')}
-            {current?.error && (
-              <button type="button" className="font-medium text-primary underline" onClick={() => setRefresh((value) => value + 1)}>Retry</button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <Sheet>
+                <SheetTrigger asChild>
+                  <Button variant="outline" size="sm" className="lg:hidden">
+                    <SlidersHorizontal /> Filters{filterCount > 0 && ' (' + filterCount + ')'}
+                  </Button>
+                </SheetTrigger>
+                <SheetContent side="left" className="w-[min(20rem,90vw)] overflow-y-auto px-4">
+                  <SheetHeader className="mb-5 text-left">
+                    <SheetTitle>Calendar filters</SheetTitle>
+                    <SheetDescription>Filter viewings by status, assignment, or search.</SheetDescription>
+                  </SheetHeader>
+                  <CalendarFilters value={filters} onChange={setFilters} upcoming={upcoming} canFilterMine={Boolean(userId)} />
+                </SheetContent>
+              </Sheet>
+              {can('viewings') && (
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/admin/appointments"><List /> Appointments</Link>
+                </Button>
+              )}
+              {canEdit && businessId && (
+                <Button size="sm" onClick={() => openBooking()}><Plus /> Book viewing</Button>
+              )}
+            </div>
           </div>
-          <span>Time zone · {timeZone.replace(/_/g, ' ')}</span>
-        </div>
 
-        {view === 'month' ? (
-          <MonthGrid days={range.days} month={date} appointments={filtered} onDay={openDay} onDetails={openDetails} />
-        ) : view === 'upcoming' ? (
-          <AppointmentList appointments={filtered} onDetails={openDetails} empty={!loading && !error} />
-        ) : (
-          <TimeGrid
-            days={range.days}
-            appointments={filtered}
-            onDay={openDay}
-            onDetails={openDetails}
-            onBook={canEdit && businessId && !loading && !error ? openBooking : undefined}
-          />
-        )}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs text-muted-foreground">
+            <div role="status" className="flex items-center gap-2">
+              {loading && <Loader2 className="size-3.5 animate-spin" />}
+              {loading ? 'Loading viewings' : error ? error : filtered.length + (filtered.length === 1 ? ' viewing' : ' viewings')}
+              {current?.error && (
+                <button type="button" className="font-medium text-primary underline" onClick={() => setRefresh((value) => value + 1)}>Retry</button>
+              )}
+            </div>
+            <span>Time zone · {timeZone.replace(/_/g, ' ')}</span>
+          </div>
+
+          {view === 'month' ? (
+            <MonthGrid days={range.days} month={date} appointments={filtered} onDay={openDay} onDetails={openDetails} />
+          ) : view === 'upcoming' ? (
+            <div className="min-h-0 flex-1 overflow-auto" tabIndex={0} aria-label="Upcoming appointments">
+              <AppointmentList appointments={filtered} onDetails={openDetails} empty={!loading && !error} />
+            </div>
+          ) : (
+            <TimeGrid
+              days={range.days}
+              appointments={filtered}
+              onDay={openDay}
+              onDetails={openDetails}
+              onBook={canEdit && businessId && !loading && !error ? openBooking : undefined}
+            />
+          )}
+        </div>
       </div>
 
       {booking && businessId && (
