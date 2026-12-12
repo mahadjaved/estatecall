@@ -1,5 +1,6 @@
 'use client'
 
+import { LoadingRows } from '@/components/dashboard-skeleton'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { format } from 'date-fns'
 import {
@@ -160,9 +161,7 @@ export default function WebsiteKnowledgeImport() {
 
         <div className="space-y-6 pt-2">
           {loading ? (
-            <div className="flex justify-center py-10">
-              <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-            </div>
+            <LoadingRows label="Loading website imports…" className="rounded-lg border" />
           ) : (
             <>
               <div className="flex items-end gap-3 max-w-xl">

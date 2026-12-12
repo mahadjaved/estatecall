@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import { DashboardLink } from '@/components/dashboard-navigation-progress'
 import { useEffect } from 'react'
 import { usePathname } from 'next/navigation'
 import { Eye, Loader2, LockKeyhole } from 'lucide-react'
@@ -52,9 +52,9 @@ export function DashboardAccessGate({ children }: { children: React.ReactNode })
             This page is not included in your dashboard permissions. It is also hidden from your navigation and search.
           </p>
           {fallback ? (
-            <Link href={fallback} className="btn-primary mt-6 inline-flex">
+            <DashboardLink href={fallback} className="btn-primary mt-6 inline-flex">
               Go to my dashboard
-            </Link>
+            </DashboardLink>
           ) : (
             <p className="mt-5 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
               Ask the workspace owner to enable at least one page.

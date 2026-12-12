@@ -8,9 +8,9 @@
  * inline activate/pause toggle.
  */
 
+import { LoadingRows } from '@/components/dashboard-skeleton'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { DashboardLink, useDashboardNavigation } from '@/components/dashboard-navigation-progress'
 import {
   History,
   Loader2,
@@ -45,7 +45,7 @@ interface TemplateSummary {
 type StatusFilter = 'all' | 'active' | 'draft' | 'archived'
 
 export default function FlowsPage() {
-  const router = useRouter()
+  const { navigate } = useDashboardNavigation()
   const { canEdit } = useModuleAccess('flows')
 
   const [flows, setFlows] = useState<FlowListItem[]>([])
@@ -89,7 +89,7 @@ export default function FlowsPage() {
         })
         const json = await res.json().catch(() => ({}))
         if (!res.ok) throw new Error(json.error || 'Could not create the flow')
-        router.push(`/admin/flows/${json.flow.id}`)
+        navigate(`/admin/flows/${json.flow.id}`)
       } catch (err) {
         addToast({
           title: err instanceof Error ? err.message : 'Could not create the flow',
@@ -212,9 +212,7 @@ export default function FlowsPage() {
       )}
 
       {loading ? (
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-6 w-6 animate-spin text-primary" />
-        </div>
+        <LoadingRows label="Loading flows…" className="rounded-lg border" />
       ) : flows.length === 0 ? (
         <EmptyState templates={templates} onUse={create} creating={creating} canEdit={canEdit} />
       ) : visible.length === 0 ? (
@@ -230,7 +228,7 @@ export default function FlowsPage() {
             const isActive = flow.status === 'active'
             return (
               <div key={flow.id} className="card-surface flex items-center gap-3 p-4">
-                <Link href={`/admin/flows/${flow.id}`} className="flex min-w-0 flex-1 items-center gap-3">
+                <DashboardLink href={`/admin/flows/${flow.id}`} className="flex min-w-0 flex-1 items-center gap-3">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border bg-muted/40">
                     <Icon className="h-4 w-4 text-primary" />
                   </span>
@@ -259,17 +257,17 @@ export default function FlowsPage() {
                         ` · last ${new Date(flow.last_executed_at).toLocaleDateString()}`}
                     </span>
                   </span>
-                </Link>
+                </DashboardLink>
 
                 <div className="flex shrink-0 items-center gap-1">
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <Link
+                      <DashboardLink
                         href={`/admin/flows/${flow.id}/runs`}
                         className="rounded p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                       >
                         <History className="h-4 w-4" />
-                      </Link>
+                      </DashboardLink>
                     </TooltipTrigger>
                     <TooltipContent>Run history</TooltipContent>
                   </Tooltip>

@@ -14,8 +14,8 @@
  */
 
 import { useState } from 'react'
-import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { DashboardLink, useDashboardNavigation } from '@/components/dashboard-navigation-progress'
+
 import {
   ArrowLeft,
   Check,
@@ -87,7 +87,7 @@ function EditorBody({ tags }: { tags: TagOption[] }) {
     remove,
   } = useFlowEditor()
 
-  const router = useRouter()
+  const { navigate } = useDashboardNavigation()
   const [view, setView] = useState<'canvas' | 'list'>('canvas')
   const [confirmDelete, setConfirmDelete] = useState(false)
 
@@ -104,7 +104,7 @@ function EditorBody({ tags }: { tags: TagOption[] }) {
       })
       if (!ok) return
     }
-    router.push('/admin/flows')
+    navigate('/admin/flows')
   }
 
   return (
@@ -155,9 +155,9 @@ function EditorBody({ tags }: { tags: TagOption[] }) {
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <Link href={`/admin/flows/${flow.id}/runs`} className="btn-secondary h-9 px-3 text-xs">
+            <DashboardLink href={`/admin/flows/${flow.id}/runs`} className="btn-secondary h-9 px-3 text-xs">
               <History className="mr-1.5 h-3.5 w-3.5" /> Run history
-            </Link>
+            </DashboardLink>
 
             {canEdit && (
               <>

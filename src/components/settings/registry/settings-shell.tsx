@@ -1,8 +1,9 @@
 'use client'
 
 import { Suspense, useEffect, useMemo, useState } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
-import { Loader2 } from 'lucide-react'
+import { useSearchParams } from 'next/navigation'
+import { useDashboardNavigation } from '@/components/dashboard-navigation-progress'
+import { DashboardSkeleton } from '@/components/dashboard-skeleton'
 
 import { useBusinessRole } from '@/hooks/use-business-role'
 import { useModuleAccess } from '@/hooks/use-business-access'
@@ -28,22 +29,14 @@ import { CategoryPanel } from './category-panel'
  */
 export function SettingsShell() {
   return (
-    <Suspense fallback={<ShellSkeleton />}>
+    <Suspense fallback={<DashboardSkeleton pathname="/admin/settings" />}>
       <SettingsShellInner />
     </Suspense>
   )
 }
 
-function ShellSkeleton() {
-  return (
-    <div className="flex items-center justify-center py-24 text-muted-foreground">
-      <Loader2 className="mr-2 size-4 animate-spin" /> Loading settings…
-    </div>
-  )
-}
-
 function SettingsShellInner() {
-  const router = useRouter()
+  const { navigate } = useDashboardNavigation()
   const searchParams = useSearchParams()
   const { role, loading: roleLoading } = useBusinessRole()
   const { canEdit } = useModuleAccess('settings')
@@ -78,10 +71,10 @@ function SettingsShellInner() {
   const go = (next: string) => {
     const params = new URLSearchParams(searchParams.toString())
     params.set('tab', next)
-    router.replace(`/admin/settings?${params.toString()}`, { scroll: false })
+    navigate(`/admin/settings?${params.toString()}`, { replace: true, scroll: false })
   }
 
-  if (specifiers === null || settingsLoading || roleLoading) return <ShellSkeleton />
+  if (specifiers === null || settingsLoading || roleLoading) return <DashboardSkeleton pathname="/admin/settings" />
 
   const activeGroup = allCategories.find((c) => c.category.id === active) || null
 

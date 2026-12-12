@@ -1,5 +1,6 @@
 'use client'
 
+import { LoadingRows } from '@/components/dashboard-skeleton'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Bot,
@@ -147,7 +148,7 @@ export default function SalesAgentsPage() {
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-24"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>
+        <LoadingRows label="Loading sales agents…" avatars className="rounded-lg border" />
       ) : (
         <>
           <section className="space-y-4">

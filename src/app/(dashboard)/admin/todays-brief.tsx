@@ -19,7 +19,7 @@
  */
 
 import { useEffect, useState } from 'react'
-import Link from 'next/link'
+import { DashboardLink } from '@/components/dashboard-navigation-progress'
 import { Skeleton } from '@/components/ui/skeleton'
 
 interface BriefData {
@@ -109,9 +109,9 @@ function Line({ line }: { line: BriefLine }) {
 
   return (
     <li className="text-sm leading-relaxed text-muted-foreground">
-      <Link href={line.href} className="transition-colors hover:text-foreground">
+      <DashboardLink href={line.href} className="transition-colors hover:text-foreground">
         {line.text}
-      </Link>
+      </DashboardLink>
     </li>
   )
 }

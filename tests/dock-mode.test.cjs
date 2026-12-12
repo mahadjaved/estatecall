@@ -254,9 +254,10 @@ test('DashboardDock renders CRM sections, active route indicator, and hides gate
 })
 
 test('DashboardMain and DashboardHeader adjust gutters and bottom clearance in dock mode', () => {
-  function renderMain(pathname, { dock, collapsed = true, sticky = false }) {
+  function renderMain(pathname, { dock, collapsed = true, sticky = false, destination = null }) {
     const load = createLoader({
       'next/navigation': { usePathname: () => pathname },
+      '@/components/dashboard-navigation-progress': { useDashboardDestination: () => destination },
       '@/hooks/use-dock-mode': { useDockMode: () => dock },
       '@/hooks/use-sidebar-collapsed': { useSidebarCollapsed: () => collapsed },
       '@/hooks/use-sticky-sidebar': { useStickySidebar: () => sticky },
@@ -267,7 +268,9 @@ test('DashboardMain and DashboardHeader adjust gutters and bottom clearance in d
 
   // Standard scrollable route
   const mainSidebarCollapsed = renderMain('/admin', { dock: false, collapsed: true, sticky: false })
-  assert.match(mainSidebarCollapsed, /pl-3 pr-4 pb-4 pt-20/)
+  for (const token of ['pl-3', 'pr-4', 'pb-4', 'pt-20']) {
+    assert.match(mainSidebarCollapsed, new RegExp(`\\b${token}\\b`))
+  }
   assert.doesNotMatch(mainSidebarCollapsed, /pb-24/)
 
   const mainDock = renderMain('/admin', { dock: true, collapsed: true, sticky: false })
@@ -275,6 +278,16 @@ test('DashboardMain and DashboardHeader adjust gutters and bottom clearance in d
   assert.match(mainDock, /lg:pb-28/)
   assert.match(mainDock, /px-4/)
   assert.doesNotMatch(mainDock, /pl-3 pr-4/)
+
+  const clientDestination = new URL('https://example.com/admin/leads')
+  const loadingClients = renderMain('/admin', { dock: true, destination: clientDestination })
+  assert.match(loadingClients, /Loading clients/)
+  assert.match(loadingClients, /class="hidden"><div>Body<\/div>/)
+
+  const settingsDestination = new URL('https://example.com/admin/settings?tab=appearance')
+  const loadingSettingsTab = renderMain('/admin/settings', { dock: true, destination: settingsDestination })
+  assert.match(loadingSettingsTab, /Loading page/)
+  assert.match(loadingSettingsTab, /class="contents"><div>Body<\/div>/)
 
   // Full-bleed routes (/admin/whatsapp and /admin/website) reserve bottom clearance for dock
   const waSidebar = renderMain('/admin/whatsapp', { dock: false })
@@ -313,9 +326,9 @@ test('the top blur watches the element that actually scrolls', () => {
   assert.match(header, /const MAIN_SCROLLER = '\[data-dashboard-scroll\]'/)
   assert.match(header, /container=\{MAIN_SCROLLER\}/)
 
-  // Both branches of the main container (full-bleed and standard) carry the hook.
-  const hooks = main.match(/data-dashboard-scroll/g) || []
-  assert.equal(hooks.length, 3, 'the attribute appears on both <main> variants plus the header comment')
+  // Full-bleed and standard routes share one scroll element.
+  const hooks = main.match(/<main\s+data-dashboard-scroll/g) || []
+  assert.equal(hooks.length, 1)
 })
 
 test('header drives the progressive top blur from scroll instead of a threshold fade', () => {

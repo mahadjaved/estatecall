@@ -1,10 +1,11 @@
 'use client'
 
+import { DashboardSkeleton } from '@/components/dashboard-skeleton'
 import { useState, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { createClient } from '@/lib/supabase/client'
 import { ChevronLeft, ChevronRight, Clock, CalendarDays, CalendarClock, Loader2, Plus, ArrowRight, X, User, Phone, Mail } from 'lucide-react'
-import Link from 'next/link'
+import { DashboardLink } from '@/components/dashboard-navigation-progress'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -213,14 +214,7 @@ export default function CalendarPage() {
   const selectedDayAppointments = getSelectedDayAppointments()
   const days = getDaysInMonth(currentDate)
 
-  if (loading) {
-    return (
-      <div className="flex flex-col items-center justify-center h-96 gap-4">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-        <p className="text-sm text-muted-foreground font-medium">Loading Schedule...</p>
-      </div>
-    )
-  }
+  if (loading) return <DashboardSkeleton pathname="/admin/calendar" />
 
   return (
     <div className="space-y-8 animate-in fade-in duration-500 pb-20">
@@ -329,9 +323,9 @@ export default function CalendarPage() {
                     <CalendarClock className="w-4 h-4 text-primary" />
                     Upcoming Appointments
                  </h3>
-                 <Link href="/admin/appointments" className="text-[11px] text-primary hover:underline flex items-center gap-1">
+                 <DashboardLink href="/admin/appointments" className="text-[11px] text-primary hover:underline flex items-center gap-1">
                     View all <ArrowRight className="w-3 h-3" />
-                 </Link>
+                 </DashboardLink>
               </div>
               <div className="p-3 space-y-2 max-h-[360px] overflow-y-auto">
                  {upcoming.length === 0 ? (

@@ -5,7 +5,7 @@ import DashboardDock from './dock'
 import DashboardHeader from './header'
 import FloatingNotifications from './floating-notifications'
 import DashboardMain from './main-container'
-import { DashboardAccessGate } from '@/components/dashboard-access-gate'
+import { DashboardNavigationProgress } from '@/components/dashboard-navigation-progress'
 import { AssistantWidget } from '@/components/assistant/assistant-widget'
 import { DashboardPreferencesSync } from '@/components/dashboard-preferences-sync'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -33,22 +33,24 @@ export default async function DashboardLayout({
       {/* Hosts the single AlertDialog that `useConfirm()` drives, replacing
           window.confirm across the dashboard. */}
       <ConfirmProvider>
-        <div className="flex h-screen overflow-hidden bg-background">
-          <DashboardPreferencesSync />
-          <DashboardSidebar user={user} />
-          {/* The header is a floating overlay (it renders its pills absolutely
-              positioned above the content), so <main> fills the whole column and
-              scrolls beneath it. */}
-          <div className="relative flex-1 flex flex-col overflow-hidden min-w-0">
-            <DashboardMain>{children}</DashboardMain>
-            <DashboardHeader />
-            <DashboardDock user={user} />
+        <DashboardNavigationProgress>
+          <div className="flex h-screen overflow-hidden bg-background">
+            <DashboardPreferencesSync />
+            <DashboardSidebar user={user} />
+            {/* The header is a floating overlay (it renders its pills absolutely
+                positioned above the content), so <main> fills the whole column and
+                scrolls beneath it. */}
+            <div className="relative flex-1 flex flex-col overflow-hidden min-w-0">
+              <DashboardMain>{children}</DashboardMain>
+              <DashboardHeader />
+              <DashboardDock user={user} />
+            </div>
+            <FloatingNotifications />
+            {/* The in-app assistant: an orb in the bottom-right corner and the
+                panel it opens. It decides for itself whether to render. */}
+            <AssistantWidget />
           </div>
-          <FloatingNotifications />
-          {/* The in-app assistant: an orb in the bottom-right corner and the
-              panel it opens. It decides for itself whether to render. */}
-          <AssistantWidget />
-        </div>
+        </DashboardNavigationProgress>
       </ConfirmProvider>
     </TooltipProvider>
   )
