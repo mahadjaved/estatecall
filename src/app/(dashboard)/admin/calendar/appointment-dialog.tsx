@@ -20,7 +20,7 @@ type Props = {
   businessId: string
   defaultDate?: Date
   origin?: 'schedule' | 'viewings' | 'whatsapp'
-  contact?: { id: string; name: string; email?: string | null; phone?: string | null }
+  contact?: { id: string; clientId?: string | null; name: string; email?: string | null; phone?: string | null }
   restoreFocus?: () => void
   appointment?: Appointment
   canEdit: boolean
@@ -33,6 +33,11 @@ export function AppointmentDialog({ businessId, defaultDate, appointment, canEdi
   const requestKeys = useRef(new Map<string, string>())
   const inFlight = useRef(false)
   const [clientId, setClientId] = useState('')
+  const [opportunityId, setOpportunityId] = useState('')
+  const [opportunityOptions, setOpportunityOptions] = useState<{
+    clientId: string
+    records: { id: string; title: string; intent: 'buyer' | 'seller' }[]
+  } | null>(null)
   const [listingId, setListingId] = useState('')
   const [kind, setKind] = useState<NonNullable<BookingCommand['kind']>>('showing')
   const [duration, setDuration] = useState<NonNullable<BookingCommand['durationMinutes']>>(45)
@@ -65,6 +70,35 @@ export function AppointmentDialog({ businessId, defaultDate, appointment, canEdi
     return () => controller.abort()
   }, [appointment, businessId, canEdit, hasContact])
 
+
+  const selectedClientId = contact?.clientId || clientId
+  const availableOpportunities = opportunityOptions?.clientId === selectedClientId ? opportunityOptions.records : []
+  const matchingOpportunities = availableOpportunities.filter((option) => kind === 'showing' || kind.startsWith(option.intent))
+
+  useEffect(() => {
+    if (!selectedClientId || appointment || !canEdit) return
+    const controller = new AbortController()
+    const client = selectedClientId
+    async function loadOpportunities() {
+      const records: NonNullable<typeof opportunityOptions>['records'] = []
+      let offset: number | null = 0
+      try {
+        while (offset !== null) {
+          const query = new URLSearchParams({ clientId: client, forBooking: '1', offset: String(offset) })
+          const response = await fetch('/api/crm/opportunities?' + query, { signal: controller.signal })
+          if (!response.ok) return
+          const page: { opportunities: typeof records; next: number | null } = await response.json()
+          records.push(...page.opportunities)
+          offset = page.next
+        }
+        if (!controller.signal.aborted) setOpportunityOptions({ clientId: client, records })
+      } catch {
+        // Booking can still proceed when opportunity access is unavailable.
+      }
+    }
+    void loadOpportunities()
+    return () => controller.abort()
+  }, [appointment, canEdit, selectedClientId])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -99,7 +133,7 @@ export function AppointmentDialog({ businessId, defaultDate, appointment, canEdi
         scheduledAt: !appointment || moved ? time.toISOString() : undefined,
         timezone: !appointment || moved ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined,
         notes: notes.trim() || null, clientId: clientId || undefined, contactId: contact?.id,
-        listingId: listingId || undefined, outcome: outcome.trim() || undefined,
+        listingId: listingId || undefined, opportunityId: opportunityId || undefined, outcome: outcome.trim() || undefined,
         kind: appointment ? undefined : kind, durationMinutes: appointment ? undefined : duration,
       }, (state) => {
         if (!appointment || ['reschedule', 'approve'].includes(command)) {
@@ -161,6 +195,7 @@ export function AppointmentDialog({ businessId, defaultDate, appointment, canEdi
                   value={clientId} onChange={(event) => {
                     const client = clients.find((item) => item.id === event.target.value)
                     setClientId(event.target.value)
+                    setOpportunityId('')
                     setName(client?.name ?? '')
                     setEmail(client?.email ?? '')
                     setPhone(client?.phone ?? '')
@@ -203,7 +238,10 @@ export function AppointmentDialog({ businessId, defaultDate, appointment, canEdi
                 <div className="space-y-1.5">
                   <Label htmlFor="calendar-viewing-kind">Appointment type</Label>
                   <select id="calendar-viewing-kind" className="h-9 w-full rounded-md border bg-background px-2 text-sm"
-                    value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}>
+                    value={kind} onChange={(event) => {
+                      setKind(event.target.value as typeof kind)
+                      setOpportunityId('')
+                    }}>
                     <option value="showing">Viewing</option>
                     <option value="buyer_consultation">Buyer consultation</option>
                     <option value="seller_consultation">Seller consultation</option>
@@ -216,6 +254,16 @@ export function AppointmentDialog({ businessId, defaultDate, appointment, canEdi
                     {[15, 30, 45, 60, 90, 120].map((minutes) => <option key={minutes} value={minutes}>{minutes} minutes</option>)}
                   </select>
                 </div>
+              </div>
+            )}
+            {!appointment && matchingOpportunities.length > 0 && (
+              <div className="space-y-1.5">
+                <Label htmlFor="calendar-opportunity-id">Opportunity</Label>
+                <select id="calendar-opportunity-id" className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                  value={opportunityId} onChange={(event) => setOpportunityId(event.target.value)}>
+                  <option value="">{kind === 'showing' ? 'Match a single arrange-viewing action when available' : 'No opportunity selected'}</option>
+                  {matchingOpportunities.map((option) => <option key={option.id} value={option.id}>{option.title}</option>)}
+                </select>
               </div>
             )}
             {appointment && (

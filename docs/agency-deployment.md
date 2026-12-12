@@ -66,6 +66,7 @@ migrations/add_crm_opportunities_and_tasks.sql
 migrations/add_crm_booking_contract.sql
 migrations/add_crm_booking_operations.sql
 migrations/add_crm_booking_constraints.sql
+migrations/link_crm_booking_tasks.sql
 ```
 <!-- fresh-migrations:end -->
 

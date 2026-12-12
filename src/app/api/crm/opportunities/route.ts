@@ -13,6 +13,18 @@ export async function GET(request: Request) {
   if ('response' in scope) return scope.response
   const { db, auth } = scope
 
+  if (url.searchParams.get('forBooking') === '1') {
+    if (!auth.isOwner && auth.permissions.clients !== 'full') {
+      return NextResponse.json({ opportunities: [], next: null })
+    }
+    let options = db.from('crm_opportunities').select('id, title, intent').eq('business_id', auth.businessId)
+      .eq('lead_id', clientId).eq('state', 'active')
+    if (!auth.isOwner) options = options.eq('owner_id', auth.userId)
+    const { data, error } = await options.order('title').order('id').range(offset, offset + 24)
+    if (error) return NextResponse.json({ error: 'Could not load booking opportunities.' }, { status: 503 })
+    return NextResponse.json({ opportunities: data ?? [], next: data?.length === 25 ? offset + 25 : null })
+  }
+
   const [opportunities, client, members] = await Promise.all([
     db.from('crm_opportunities').select('*, requirements:crm_requirements(*)')
       .eq('business_id', auth.businessId).eq('lead_id', clientId)

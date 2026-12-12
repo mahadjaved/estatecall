@@ -15,9 +15,21 @@ Open a client in Clients, then choose **Opportunities & consent**. The same acti
 
 Apply `supabase/migrations/add_crm_opportunities_and_tasks.sql` after Phase 3 and before deploying the application. The migration adds the work tables and server operations without changing legacy lead stages. Verify eligibility and consent on a restored or isolated agency before live use.
 
-The shared booking service from Phase 4 is absent from the implementation baseline. Until it is available, record viewing follow-ups and outcomes manually under the opportunity. The remaining Phase 5 integration must let shared booking operations finish the arrange-viewing action, create preparation or outcome work, and record cancellation or completion within the same booking transaction. Keep the existing viewing write paths during this rollout.
+### Bookings and next actions
 
-For rollback, retain opportunities, task history and consent records. Preserve the manual WhatsApp consent guard if rolling back only the work interface. Existing bookings and lead stages remain usable.
+A reserved viewing can finish its matching arrange-viewing action in the same transaction. Select the opportunity when booking for an existing client, or let EstateCall match a single active opportunity with an unambiguous arrange-viewing action for that canonical client. A pending voice request waits for approval. Consultations can be linked explicitly. Bookings can proceed independently of opportunity work when a match is unavailable.
+
+Booking creates preparation work due 30 minutes before the appointment and outcome work due when it ends. The preparation action becomes primary if booking completed the previous primary action. Existing unrelated primary actions keep their priority. Successful rescheduling updates the same open actions. Completion records the viewing outcome and creates a follow-up. Cancellation and no-show create an action to recover the viewing. Follow-up and recovery are due within 24 hours. Agents can open the exact appointment from the action. Paused opportunities receive no new automatic actions.
+
+After applying the Phase 4 booking migrations, apply `supabase/migrations/link_crm_booking_tasks.sql` to a restored staging copy. This migration adds the receipt trigger and task links. It leaves previously saved bookings and task history in place. Replaying an old booking receipt creates no tasks. A future command on an explicitly linked appointment can still advance its work. Existing Phase 4 migration files do not need to be rerun. After rehearsal, apply only the new migration to the existing EstateCall project and deploy the compatible application for the staff opportunity selector and task links.
+
+To pause automatic transitions or roll back the application, keep the work tables, booking links, and history. A database owner can run the following statement. Reapplying the new migration reenables future transitions. While transitions are paused, use the manual opportunity actions for viewing work.
+
+```sql
+DROP TRIGGER IF EXISTS crm_booking_tasks_on_receipt ON public.crm_booking_commands;
+```
+
+For a work interface rollback, preserve the manual WhatsApp consent guard and legacy lead stages.
 
 ## Staging checks
 
@@ -26,3 +38,5 @@ For rollback, retain opportunities, task history and consent records. Preserve t
 3. Pause the seller opportunity, verify its review date, then resume with a new primary action. Close it as lost and start another seller opportunity.
 4. Confirm an assigned agent can act and a view-only or out-of-agency user cannot mutate work. Reassign to an eligible owner and verify the active task assignee.
 5. Record a WhatsApp service opt-out and verify a manual send stops before calling the provider. Record a marketing-only opt-out separately and verify an approved Utility template can still follow the existing send rules.
+6. Book an opportunity-linked viewing, retry it, and verify the arrangement completes once. Confirm the due dates, owner, exact viewing link and one primary action. Try a conflicting reschedule and verify the booking and tasks keep their dates. Reschedule successfully and verify the same tasks move.
+7. Complete one viewing, cancel another, and mark another no-show. Verify outcome history and the follow-up or recovery action. Try a client with two matching opportunities, a paused opportunity, and a pending voice request before approval.

@@ -131,7 +131,7 @@ test('a committed client save reports a failed refresh separately', async () => 
 function viewingFixture({ canEdit = true, when = '2027-03-01T15:00', saveError, confirmation } = {}) {
   const events = []
   const bindings = {
-    canEdit, when, name: ' Sarah ', email: '', phone: '', notes: '', clientId: '', listingId: '', outcome: '',
+    canEdit, when, name: ' Sarah ', email: '', phone: '', notes: '', clientId: '', listingId: '', opportunityId: '', outcome: '',
     appointment: undefined, contact: undefined, origin: 'viewings', kind: 'showing', duration: 45,
     inFlight: { current: false }, requestKeys: { current: new Map() },
     format: require('date-fns').format,
