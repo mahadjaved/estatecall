@@ -14,7 +14,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'react'
-import Link from 'next/link'
+import { DashboardLink, useDashboardNavigation } from '@/components/dashboard-navigation-progress'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import {
   Bot,
@@ -122,8 +122,11 @@ function DashboardSidebarProvider({ user }: DashboardSidebarProps) {
 
 /** Split out so it can call `useSidebar()` from inside the provider. */
 function SidebarBody({ user }: DashboardSidebarProps) {
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const committedPathname = usePathname()
+  const committedSearchParams = useSearchParams()
+  const { destination, navigate } = useDashboardNavigation()
+  const pathname = destination?.pathname ?? committedPathname
+  const searchParams = destination?.searchParams ?? committedSearchParams
   const router = useRouter()
   const { can } = useBusinessAccess()
   const { websiteEnabled } = useWebsiteEnabled()
@@ -235,7 +238,7 @@ function SidebarBody({ user }: DashboardSidebarProps) {
         </div>
       </div>
       <DropdownMenuSeparator />
-      <DropdownMenuItem onClick={() => router.push('/admin/settings')}>
+      <DropdownMenuItem onClick={() => navigate('/admin/settings')}>
         <Settings className="size-4" />
         Settings
       </DropdownMenuItem>
@@ -352,7 +355,7 @@ function SidebarBody({ user }: DashboardSidebarProps) {
                                 'focus-visible:ring-2 focus-visible:ring-ring'
                               )}
                             >
-                              <Link
+                              <DashboardLink
                                 href={link.href}
                                 onClick={() => setOpenMobile(false)}
                                 aria-current={active ? 'page' : undefined}
@@ -363,7 +366,7 @@ function SidebarBody({ user }: DashboardSidebarProps) {
                                 {link.badge !== undefined && link.badge > 0 && (
                                   <SidebarMenuBadge>{link.badge > 99 ? '99+' : link.badge}</SidebarMenuBadge>
                                 )}
-                              </Link>
+                              </DashboardLink>
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -402,10 +405,10 @@ function SidebarBody({ user }: DashboardSidebarProps) {
                                         sticky && 'h-6 text-[12px] px-2'
                                       )}
                                     >
-                                      <Link href={sub.href} onClick={() => setOpenMobile(false)}>
+                                      <DashboardLink href={sub.href} onClick={() => setOpenMobile(false)} aria-current={subActive ? 'page' : undefined}>
                                         {SubIcon ? <SubIcon className="size-3.5" /> : <span className="size-3.5" />}
                                         <span className="truncate">{sub.label}</span>
-                                      </Link>
+                                      </DashboardLink>
                                     </SidebarMenuButton>
                                   )
                                 })}
@@ -423,7 +426,7 @@ function SidebarBody({ user }: DashboardSidebarProps) {
                             tooltip={link.label}
                             className={cn(sticky && 'h-8')}
                           >
-                            <Link
+                            <DashboardLink
                               href={link.href}
                               onClick={() => setOpenMobile(false)}
                               aria-current={active ? 'page' : undefined}
@@ -435,7 +438,7 @@ function SidebarBody({ user }: DashboardSidebarProps) {
                               {link.badge !== undefined && link.badge > 0 && (
                                 <SidebarMenuBadge>{link.badge > 99 ? '99+' : link.badge}</SidebarMenuBadge>
                               )}
-                            </Link>
+                            </DashboardLink>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
                       )

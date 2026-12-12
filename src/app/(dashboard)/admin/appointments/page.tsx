@@ -15,6 +15,7 @@ import {
   Tag,
 } from 'lucide-react'
 import { addToast } from '@/lib/toast-store'
+import { usePendingActions } from '@/hooks/use-pending-actions'
 import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
 import { requireWrittenRow } from '@/lib/crm/write-result'
@@ -70,7 +71,7 @@ export default function AppointmentsPage() {
   const [filter, setFilter] = useState('all')
   const [dialogOpen, setDialogOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const submitPending = useRef(false)
+  const { actions: rescheduling, run } = usePendingActions()
   const [expandedId, setExpandedId] = useState<string | null>(null)
 
   const {
@@ -355,37 +356,39 @@ export default function AppointmentsPage() {
 
   const handleReschedule = async (request: RescheduleRequest, approve: boolean) => {
     if (!canEdit) return
-    const supabase = createClient()
-    await supabase
-      .from('reschedule_requests')
-      .update({ status: approve ? 'approved' : 'denied' })
-      .eq('id', request.id)
-
-    if (approve) {
+    await run(request.id, approve ? 'approve' : 'deny', async () => {
+      const supabase = createClient()
       await supabase
-        .from('appointments')
-        .update({ scheduled_at: request.new_scheduled_at, status: 'scheduled' })
-        .eq('id', request.appointment_id)
-    }
+        .from('reschedule_requests')
+        .update({ status: approve ? 'approved' : 'denied' })
+        .eq('id', request.id)
 
-    const { data: { user } } = await supabase.auth.getUser()
-    if (user) {
-      const business = await getAccessibleBusiness(supabase, user, 'id')
-      if (business) {
-        await supabase.from('notifications').insert({
-          business_id: business.id,
-          type: 'reschedule',
-          title: approve ? 'Reschedule Approved' : 'Reschedule Denied',
-          description: `Reschedule request from ${request.client_name || request.client_email} was ${approve ? 'approved' : 'denied'}`,
-        })
+      if (approve) {
+        await supabase
+          .from('appointments')
+          .update({ scheduled_at: request.new_scheduled_at, status: 'scheduled' })
+          .eq('id', request.appointment_id)
       }
-    }
 
-    fetchData()
-    addToast({
-      title: approve ? 'Reschedule approved' : 'Reschedule denied',
-      type: approve ? 'success' : 'info',
-      variant: 'full',
+      const { data: { user } } = await supabase.auth.getUser()
+      if (user) {
+        const business = await getAccessibleBusiness(supabase, user, 'id')
+        if (business) {
+          await supabase.from('notifications').insert({
+            business_id: business.id,
+            type: 'reschedule',
+            title: approve ? 'Reschedule Approved' : 'Reschedule Denied',
+            description: `Reschedule request from ${request.client_name || request.client_email} was ${approve ? 'approved' : 'denied'}`,
+          })
+        }
+      }
+
+      await fetchData()
+      addToast({
+        title: approve ? 'Reschedule approved' : 'Reschedule denied',
+        type: approve ? 'success' : 'info',
+        variant: 'full',
+      })
     })
   }
 
@@ -444,20 +447,26 @@ export default function AppointmentsPage() {
                   <div className="flex items-center gap-2">
                     <Button
                       size="sm"
-                      disabled={!canEdit}
+                      disabled={!canEdit || rescheduling.has(request.id)}
+                      aria-busy={rescheduling.get(request.id) === 'approve'}
                       onClick={() => handleReschedule(request, true)}
                       className="gap-1.5"
                     >
-                      <CheckCircle2 className="size-3.5" /> Approve
+                      {rescheduling.get(request.id) === 'approve'
+                        ? <Loader2 className="size-3.5 motion-safe:animate-spin" />
+                        : <CheckCircle2 className="size-3.5" />} Approve
                     </Button>
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={!canEdit}
+                      disabled={!canEdit || rescheduling.has(request.id)}
+                      aria-busy={rescheduling.get(request.id) === 'deny'}
                       onClick={() => handleReschedule(request, false)}
                       className="gap-1.5"
                     >
-                      <XCircle className="size-3.5" /> Deny
+                      {rescheduling.get(request.id) === 'deny'
+                        ? <Loader2 className="size-3.5 motion-safe:animate-spin" />
+                        : <XCircle className="size-3.5" />} Deny
                     </Button>
                   </div>
                 </div>

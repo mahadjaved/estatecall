@@ -1,13 +1,16 @@
 'use client'
 
-import { useState, useEffect, useCallback, useRef } from 'react'
-import { useParams, useRouter } from 'next/navigation'
+import { DashboardSkeleton } from '@/components/dashboard-skeleton'
+import { useState, useEffect, useCallback } from 'react'
+import { useParams } from 'next/navigation'
+import { useDashboardNavigation } from '@/components/dashboard-navigation-progress'
 import { motion } from 'framer-motion'
 import {
   ArrowLeft,
   Pencil,
   Power,
   PowerOff,
+  Loader2,
   Trash2,
   MapPin,
   Bed,
@@ -32,13 +35,14 @@ import { requireWrittenRow } from '@/lib/crm/write-result'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { useConfirm } from '@/components/ui/confirm-dialog'
+import { usePendingActions } from '@/hooks/use-pending-actions'
 
 export default function ListingDetailPage() {
   const confirm = useConfirm()
-  const { canEdit, businessId } = useModuleAccess('listings')
-  const mutationPending = useRef(false)
+  const { actions, run } = usePendingActions()
+  const { canEdit } = useModuleAccess('listings')
   const params = useParams()
-  const router = useRouter()
+  const { navigate } = useDashboardNavigation()
   const listingId = params.id as string
 
   const [listing, setListing] = useState<Listing | null>(null)
@@ -133,20 +137,14 @@ export default function ListingDetailPage() {
     setTimeout(() => setCopied(false), 2000)
   }
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="w-8 h-8 border-2 border-[var(--teal-500)] border-t-transparent rounded-full animate-spin" />
-      </div>
-    )
-  }
+  if (loading) return <DashboardSkeleton pathname="/admin/listings/detail" />
 
   if (!listing) {
     return (
       <div className="text-center py-12">
         <Building2 className="w-12 h-12 mx-auto mb-3" style={{ color: 'var(--text-4)' }} />
         <p className="text-[14px] font-medium" style={{ color: 'var(--text-3)' }}>Listing not found</p>
-        <button onClick={() => router.push('/admin/listings')} className="btn-primary mt-4">
+        <button onClick={() => navigate('/admin/listings')} className="btn-primary mt-4">
           Back to Listings
         </button>
       </div>
@@ -166,7 +164,7 @@ export default function ListingDetailPage() {
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-4">
           <button
-            onClick={() => router.push('/admin/listings')}
+            onClick={() => navigate('/admin/listings')}
             className="flex items-center gap-2 text-[13px] font-medium hover:underline"
             style={{ color: 'var(--text-3)' }}
           >
@@ -182,26 +180,31 @@ export default function ListingDetailPage() {
           </div>
         </div>
         {canEdit ? <div className="flex items-center gap-2">
-          <button onClick={() => router.push('/admin/listings')} className="btn-secondary">
+          <button onClick={() => navigate('/admin/listings')} className="btn-secondary">
             <Pencil className="w-3.5 h-3.5" />
             Edit
           </button>
           <button
-            onClick={toggleActive}
+            onClick={() => void updateListing({ is_active: !listing.is_active }, 'active')}
+            disabled={Boolean(pending)}
+            aria-busy={pending === 'active'}
             className={`flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-medium transition-all ${
               listing.is_active
                 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
                 : 'bg-red-50 text-red-500 border border-red-200 hover:bg-red-100'
             }`}
           >
-            {listing.is_active ? <Power className="w-3.5 h-3.5" /> : <PowerOff className="w-3.5 h-3.5" />}
+            {pending === 'active' ? <Loader2 className="size-3.5 motion-safe:animate-spin" /> :
+              listing.is_active ? <Power className="size-3.5" /> : <PowerOff className="size-3.5" />}
             {listing.is_active ? 'Active' : 'Inactive'}
           </button>
           <button
             onClick={deleteListing}
+            disabled={Boolean(pending)}
+            aria-busy={pending === 'delete'}
             className="flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-medium bg-red-500 text-white hover:bg-red-600 transition-all"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            {pending === 'delete' ? <Loader2 className="size-3.5 motion-safe:animate-spin" /> : <Trash2 className="size-3.5" />}
             Delete
           </button>
         </div> : null}
@@ -376,8 +379,9 @@ export default function ListingDetailPage() {
               {LISTING_STATUSES.map((status) => (
                 <button
                   key={status.value}
-                  disabled={!canEdit}
-                  onClick={() => updateStatus(status.value)}
+                  disabled={!canEdit || Boolean(pending)}
+                  aria-busy={pending === status.value}
+                  onClick={() => void updateListing({ status: status.value }, status.value, 'Status updated')}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-all text-left ${
                     listing.status === status.value
                       ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
@@ -390,6 +394,7 @@ export default function ListingDetailPage() {
                     {listing.status === status.value && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
                   </div>
                   {status.label}
+                  {pending === status.value && <Loader2 className="ml-auto size-3.5 motion-safe:animate-spin" />}
                 </button>
               ))}
             </div>
@@ -405,8 +410,14 @@ export default function ListingDetailPage() {
                 </p>
               </div>
               <button
-                disabled={!canEdit}
-                onClick={toggleVisibleToAI}
+                disabled={!canEdit || Boolean(pending)}
+                aria-label="Visible to AI Agent"
+                aria-busy={pending === 'visibility'}
+                onClick={() => void updateListing(
+                  { is_visible_to_ai: !listing.is_visible_to_ai },
+                  'visibility',
+                  listing.is_visible_to_ai ? 'Hidden from AI' : 'Visible to AI'
+                )}
                 className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors ${
                     listing.is_visible_to_ai ? 'bg-emerald-500' : 'bg-slate-300'
                 }`}
@@ -417,6 +428,7 @@ export default function ListingDetailPage() {
                     left: listing.is_visible_to_ai ? 'calc(100% - 20px)' : '2px',
                   }}
                 />
+                {pending === 'visibility' && <Loader2 className="absolute inset-x-0 mx-auto size-3.5 text-foreground motion-safe:animate-spin" />}
               </button>
             </div>
           </div>
@@ -468,9 +480,10 @@ export default function ListingDetailPage() {
               Assign a dedicated AI agent to handle inquiries about this listing. If no agent is assigned, the default agent will respond.
             </p>
             <select
-              disabled={!canEdit}
+              disabled={!canEdit || Boolean(pending)}
+              aria-busy={pending === 'agent'}
               value={listing.agent_id || ''}
-              onChange={(e) => updateAgent(e.target.value || null)}
+              onChange={(event) => void updateListing({ agent_id: event.target.value || null }, 'agent', 'Agent assigned')}
               className="w-full px-3 py-2.5 rounded-lg text-[13px] border outline-none transition-all"
               style={{ borderColor: 'hsl(var(--divider))', color: 'var(--text-1)', background: 'var(--bg-surface)' }}
             >
@@ -480,7 +493,7 @@ export default function ListingDetailPage() {
               ))}
             </select>
             <p className="text-[11px] mt-2" style={{ color: 'var(--text-4)' }}>
-              {listing.is_visible_to_ai
+              {pending === 'agent' ? 'Assigning agent…' : listing.is_visible_to_ai
                 ? 'This listing is visible to AI. When clients ask about properties, the AI will include it in responses.'
                 : 'This listing is hidden from AI. It will not be included in AI responses.'}
             </p>

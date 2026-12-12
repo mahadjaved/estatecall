@@ -14,9 +14,10 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import Link from 'next/link'
+import { DashboardLink } from '@/components/dashboard-navigation-progress'
 import { useParams } from 'next/navigation'
-import { AlertCircle, Loader2 } from 'lucide-react'
+import { AlertCircle } from 'lucide-react'
+import { DashboardSkeleton } from '@/components/dashboard-skeleton'
 
 import { FlowEditorShell } from '@/components/flows/flow-editor-shell'
 import { createClient } from '@/lib/supabase/client'
@@ -68,22 +69,16 @@ export default function FlowEditorPage() {
     void load()
   }, [load])
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-24">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
-      </div>
-    )
-  }
+  if (loading) return <DashboardSkeleton pathname="/admin/flows/editor" />
 
   if (error || !flow) {
     return (
       <div className="mx-auto max-w-md rounded-xl border border-dashed p-12 text-center">
         <AlertCircle className="mx-auto mb-3 h-8 w-8 text-muted-foreground/50" />
         <p className="text-sm font-medium">{error || 'Flow not found'}</p>
-        <Link href="/admin/flows" className="btn-secondary mt-5 inline-flex">
+        <DashboardLink href="/admin/flows" className="btn-secondary mt-5 inline-flex">
           Back to flows
-        </Link>
+        </DashboardLink>
       </div>
     )
   }

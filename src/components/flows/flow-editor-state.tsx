@@ -32,6 +32,7 @@
  * shouldn't silently leave a graph full of dangling arrows.
  */
 
+import { useDashboardNavigation } from '@/components/dashboard-navigation-progress'
 import {
   createContext,
   useCallback,
@@ -42,7 +43,6 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { useRouter } from 'next/navigation'
 
 import { addToast } from '@/lib/toast-store'
 import { unlinkNodeReferences, type BuilderNode } from '@/lib/flows/edges'
@@ -152,7 +152,7 @@ export function FlowEditorProvider({
   canEdit: boolean
   children: ReactNode
 }) {
-  const router = useRouter()
+  const { navigate } = useDashboardNavigation()
 
   const [state, setStateRaw] = useState<BuilderState>(() => ({
     name: flow.name ?? '',
@@ -386,7 +386,7 @@ export function FlowEditorProvider({
       addToast({ title: 'Flow deleted', type: 'success', variant: 'compact' })
       // Clear the guard before navigating, or the router push trips it.
       setDirty(false)
-      router.push('/admin/flows')
+      navigate('/admin/flows')
     } catch (err) {
       addToast({
         title: err instanceof Error ? err.message : 'Could not delete the flow',
@@ -394,7 +394,7 @@ export function FlowEditorProvider({
         variant: 'compact',
       })
     }
-  }, [flow.id, router])
+  }, [flow.id, navigate])
 
   const focusNode = useCallback((key: string) => {
     setFocusedNodeKey(key)

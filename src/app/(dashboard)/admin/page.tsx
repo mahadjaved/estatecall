@@ -33,7 +33,7 @@ import {
   eachDayOfInterval,
 } from 'date-fns'
 import { type Listing, type Lead } from '@/types'
-import Link from 'next/link'
+import { DashboardLink } from '@/components/dashboard-navigation-progress'
 import { cn, formatPrice } from '@/lib/utils'
 import { useBusinessCurrency } from '@/hooks/use-business-currency'
 import { getAccessibleBusiness } from '@/lib/business/access'
@@ -573,9 +573,9 @@ export default function DashboardPage() {
           <CardHeader className="border-b bg-muted/20 flex flex-row items-center justify-between space-y-0">
             <CardTitle className="text-base">Recent Appointments</CardTitle>
             <Button variant="ghost" size="sm" asChild className="h-7 text-xs gap-1">
-              <Link href="/admin/calendar">
+              <DashboardLink href="/admin/calendar">
                 View Calendar <ArrowUpRight className="w-3 h-3" />
-              </Link>
+              </DashboardLink>
             </Button>
           </CardHeader>
           <CardContent className="p-0">
@@ -622,9 +622,9 @@ export default function DashboardPage() {
           <CardHeader className="border-b bg-muted/20 flex flex-row items-center justify-between space-y-0">
             <CardTitle className="text-base">Chat Logs</CardTitle>
             <Button variant="ghost" size="sm" asChild className="h-7 text-xs gap-1">
-              <Link href="/admin/logs">
+              <DashboardLink href="/admin/logs">
                 Full History <ArrowUpRight className="w-3 h-3" />
-              </Link>
+              </DashboardLink>
             </Button>
           </CardHeader>
           <CardContent className="p-0">
@@ -672,7 +672,7 @@ export default function DashboardPage() {
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <CardTitle className="text-base flex items-center gap-2"><Building2 className="w-4 h-4" /> Listings</CardTitle>
             <Button variant="link" size="sm" asChild className="h-7 text-xs p-0">
-              <Link href="/admin/listings">Manage</Link>
+              <DashboardLink href="/admin/listings">Manage</DashboardLink>
             </Button>
           </CardHeader>
           <CardContent>

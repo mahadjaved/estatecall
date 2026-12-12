@@ -3,6 +3,7 @@
 import { Suspense } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { useDashboardDestination } from '@/components/dashboard-navigation-progress'
 import {
   Bot,
   Bell,
@@ -61,7 +62,7 @@ const PAGE_INFO: Record<string, PageInfo> = {
     icon: Calendar,
   },
   '/admin/leads': {
-    label: 'Leads',
+    label: 'Clients',
     description: 'Monitor and organize your database of potential clients.',
     icon: Users,
   },
@@ -134,7 +135,9 @@ function getPageInfo(pathname: string): PageInfo {
 }
 
 export default function DashboardHeader() {
-  const pathname = usePathname()
+  const committedPathname = usePathname()
+  const destination = useDashboardDestination()
+  const pathname = destination?.pathname ?? committedPathname
   const collapsed = useSidebarCollapsed()
   const sticky = useStickySidebar()
   const dock = useDockMode()

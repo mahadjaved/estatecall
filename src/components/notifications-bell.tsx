@@ -1,8 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
-import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { DashboardLink, useDashboardNavigation } from '@/components/dashboard-navigation-progress'
 import {
   Bell,
   MessageSquare,
@@ -74,7 +73,7 @@ const PAGE_SIZE = 15
 export function NotificationsBell({ className }: { className?: string }) {
   const unreadCount = useUnreadNotifications()
   const { canEdit } = useModuleAccess('notifications')
-  const router = useRouter()
+  const { navigate } = useDashboardNavigation()
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState<AppNotification[]>([])
   const [loading, setLoading] = useState(false)
@@ -193,11 +192,13 @@ export function NotificationsBell({ className }: { className?: string }) {
     announceUnreadNotificationsChanged()
   }
 
-  const openNotification = async (n: AppNotification) => {
+  const openNotification = (n: AppNotification) => {
     setOpen(false)
-    if (!n.is_read) await markRead(n.id)
     const href = hrefForNotification(n)
-    if (href) router.push(href)
+    if (href) navigate(href)
+    if (!n.is_read) {
+      void markRead(n.id).catch((error) => console.error('Could not mark notification as read', error))
+    }
   }
 
   return (
@@ -293,7 +294,7 @@ export function NotificationsBell({ className }: { className?: string }) {
         {!loading && !exhausted && (
           <div className="border-t p-2">
             <Button asChild variant="ghost" className="w-full text-sm">
-              <Link href="/admin/notifications">View all</Link>
+              <DashboardLink href="/admin/notifications">View all</DashboardLink>
             </Button>
           </div>
         )}

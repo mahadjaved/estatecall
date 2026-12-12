@@ -1,8 +1,7 @@
 'use client'
 
-import { useState, useEffect, useCallback, useRef } from 'react'
-import { useRouter } from 'next/navigation'
-import Link from 'next/link'
+import { useState, useEffect, useCallback } from 'react'
+import { DashboardLink, useDashboardNavigation } from '@/components/dashboard-navigation-progress'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Plus,
@@ -43,12 +42,13 @@ import { useModuleAccess } from '@/hooks/use-business-access'
 import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useConfirm } from '@/components/ui/confirm-dialog'
+import { usePendingActions } from '@/hooks/use-pending-actions'
 
 export default function ListingsPage() {
   const confirm = useConfirm()
-  const { canEdit, businessId } = useModuleAccess('listings')
-  const pendingListings = useRef(new Set<string>())
-  const router = useRouter()
+  const { actions, run } = usePendingActions()
+  const { canEdit } = useModuleAccess('listings')
+  const { navigate } = useDashboardNavigation()
   const { currency } = useBusinessCurrency()
   const { websiteEnabled, loading: websiteStateLoading } = useWebsiteEnabled()
   const [listings, setListings] = useState<Listing[]>([])
@@ -346,7 +346,7 @@ export default function ListingsPage() {
                           <Tooltip>
                             <TooltipTrigger asChild>
                               <button
-                                onClick={() => router.push(`/admin/listings/${listing.id}`)}
+                                onClick={() => navigate(`/admin/listings/${listing.id}`)}
                                 className="p-2 hover:bg-muted rounded-lg transition-colors text-muted-foreground hover:text-primary"
                               >
                                  <Eye className="w-5 h-5" />
@@ -360,6 +360,7 @@ export default function ListingsPage() {
                                 <TooltipTrigger asChild>
                                   <button
                                     onClick={() => openEdit(listing)}
+                                    disabled={actions.has(listing.id)}
                                     className="p-2 hover:bg-muted rounded-lg transition-colors text-muted-foreground hover:text-foreground"
                                   >
                                     <Pencil className="w-5 h-5" />
@@ -372,9 +373,13 @@ export default function ListingsPage() {
                                 <TooltipTrigger asChild>
                                   <button
                                     onClick={() => toggleActive(listing)}
+                                    disabled={actions.has(listing.id)}
+                                    aria-busy={actions.get(listing.id) === 'active'}
                                     className={cn("p-2 rounded-lg transition-colors", listing.is_active ? "text-emerald-500 hover:bg-emerald-50" : "text-muted-foreground hover:bg-muted")}
                                   >
-                                    {listing.is_active ? <Power className="w-5 h-5" /> : <PowerOff className="w-5 h-5" />}
+                                    {actions.get(listing.id) === 'active'
+                                      ? <Loader2 className="w-5 h-5 motion-safe:animate-spin" />
+                                      : listing.is_active ? <Power className="w-5 h-5" /> : <PowerOff className="w-5 h-5" />}
                                   </button>
                                 </TooltipTrigger>
                                 <TooltipContent>{listing.is_active ? "Active" : "Inactive"}</TooltipContent>
@@ -383,9 +388,13 @@ export default function ListingsPage() {
                                 <TooltipTrigger asChild>
                                   <button
                                     onClick={() => deleteListing(listing.id)}
+                                    disabled={actions.has(listing.id)}
+                                    aria-busy={actions.get(listing.id) === 'delete'}
                                     className="p-2 hover:bg-destructive/10 rounded-lg transition-colors text-muted-foreground hover:text-destructive"
                                   >
-                                    <Trash2 className="w-5 h-5" />
+                                    {actions.get(listing.id) === 'delete'
+                                      ? <Loader2 className="w-5 h-5 motion-safe:animate-spin" />
+                                      : <Trash2 className="w-5 h-5" />}
                                   </button>
                                 </TooltipTrigger>
                                 <TooltipContent>Delete</TooltipContent>
@@ -440,19 +449,19 @@ function ListingsDisabledState() {
           website.
         </p>
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mt-6">
-          <Link
+          <DashboardLink
             href={`/admin/agents?${TAB_PARAM}=website-import`}
             className="btn-primary h-10 px-5 inline-flex items-center"
           >
             <Globe2 className="w-4 h-4 mr-2" />
             Open Website Knowledge Import
-          </Link>
-          <Link
+          </DashboardLink>
+          <DashboardLink
             href="/admin/website"
             className="h-10 px-5 inline-flex items-center rounded-lg border text-sm font-medium hover:bg-muted transition-colors"
           >
             Re-enable the website builder
-          </Link>
+          </DashboardLink>
         </div>
       </div>
     </div>

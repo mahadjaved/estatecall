@@ -1,5 +1,6 @@
 'use client'
 
+import { DashboardSkeleton } from '@/components/dashboard-skeleton'
 import { useState, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
@@ -196,7 +197,7 @@ export default function WebsiteBuilderPage() {
     update('testimonials', items)
   }
 
-  if (loading) return <div className="flex items-center justify-center h-64"><Loader2 className="w-6 h-6 animate-spin" style={{ color: 'var(--teal-600)' }} /></div>
+  if (loading) return <DashboardSkeleton pathname="/admin/website" />
   if (!website || !business) return <div className="text-center py-20 text-[14px]" style={{ color: 'var(--text-3)' }}>Complete your business setup first.</div>
 
   const previewUrl = '/'

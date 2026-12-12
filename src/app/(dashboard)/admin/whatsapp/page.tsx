@@ -1,5 +1,6 @@
 'use client'
 
+import { DashboardSkeleton, LoadingRows, LoadingThread } from '@/components/dashboard-skeleton'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { useTheme } from 'next-themes'
@@ -123,7 +124,7 @@ export default function WhatsAppPage() {
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null)
   const [listCursor, setListCursor] = useState<string | null>(null)
   const [listError, setListError] = useState(false)
-  const [loadingList, setLoadingList] = useState(false)
+  const [loadingList, setLoadingList] = useState(true)
   const listRequest = useRef<AbortController | null>(null)
   const listDepth = useRef(1)
   const listCursorRef = useRef<string | null>(null)
@@ -268,6 +269,8 @@ export default function WhatsAppPage() {
     listCursorRef.current = null
     setListCursor(null)
     setConversations([])
+    setLoadingList(true)
+    setListError(false)
     const timer = setTimeout(() => { void loadConversations(false, listFilters) }, 200)
     return () => {
       clearTimeout(timer)
@@ -909,13 +912,7 @@ export default function WhatsAppPage() {
   const messagesByProviderId = useMemo(() => new Map(threadMessages.filter(message => message.wa_message_id)
     .map(message => [message.wa_message_id, message])), [threadMessages])
 
-  if (loading) {
-    return (
-      <div className="h-[calc(100vh-8rem)] flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin" style={{ color: WA.green }} />
-      </div>
-    )
-  }
+  if (loading) return <DashboardSkeleton pathname="/admin/whatsapp" />
 
   if (showSettings && config) {
     return (
@@ -1088,7 +1085,7 @@ export default function WhatsAppPage() {
           {/* Conversation rows */}
           <div ref={chatListRef} className="flex-1 overflow-y-auto">
             {loadingList && filtered.length === 0 ? (
-              <div role="status" className="px-4 py-6 text-center text-sm">Loading conversations</div>
+              <LoadingRows label="Loading conversations…" avatars />
             ) : listError && filtered.length === 0 ? null : filtered.length === 0 ? (
               <div className="px-8 py-16 text-center">
                 <p className="text-[14px]" style={{ color: theme.textSecondary }}>
@@ -1261,9 +1258,7 @@ export default function WhatsAppPage() {
                   </div>
                 )}
                 {loadingThread ? (
-                  <div className="h-full flex items-center justify-center">
-                    <Loader2 className="w-6 h-6 animate-spin" style={{ color: theme.textSecondary }} />
-                  </div>
+                  <LoadingThread />
                 ) : groups.length === 0 ? (
                   <div className="h-full flex items-center justify-center px-8">
                     <p

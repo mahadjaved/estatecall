@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { addDays, addMonths, format, isSameDay, isSameMonth, startOfDay, startOfMonth, startOfWeek } from 'date-fns'
 import { CalendarDays, ChevronLeft, ChevronRight, List, Loader2, Plus, SlidersHorizontal } from 'lucide-react'
-import Link from 'next/link'
+import { DashboardLink } from '@/components/dashboard-navigation-progress'
+import { DashboardSkeleton } from '@/components/dashboard-skeleton'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -180,7 +181,7 @@ export default function CalendarPage() {
   const filterCount = Number(filters.status !== 'all') + Number(filters.assignment !== 'all') + Number(Boolean(filters.search.trim()))
 
   if (!timeZone) {
-    return <p role="status" className="p-4 text-sm text-muted-foreground">Loading calendar</p>
+    return <div className="p-4"><DashboardSkeleton pathname="/admin/calendar" /></div>
   }
 
   return (
@@ -248,7 +249,7 @@ export default function CalendarPage() {
               </Sheet>
               {can('viewings') && (
                 <Button asChild variant="outline" size="sm">
-                  <Link href="/admin/appointments"><List /> Appointments</Link>
+                  <DashboardLink href="/admin/appointments"><List /> Appointments</DashboardLink>
                 </Button>
               )}
               {canEdit && businessId && (

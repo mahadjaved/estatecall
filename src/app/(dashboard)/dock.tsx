@@ -16,6 +16,7 @@ import { useWebsiteEnabled } from '@/hooks/use-website-enabled'
 import { createClient } from '@/lib/supabase/client'
 import { deriveAccentTokens, shouldUseMonochromeForHex } from '@/lib/themes'
 import { cn } from '@/lib/utils'
+import { useDashboardNavigation } from '@/components/dashboard-navigation-progress'
 import { getDashboardSections, isRouteActive, isSubRouteActive } from './navigation'
 
 interface DashboardDockProps {
@@ -33,8 +34,11 @@ export default function DashboardDock({ user }: DashboardDockProps) {
 }
 
 function DashboardDockInner({ user }: DashboardDockProps) {
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const committedPathname = usePathname()
+  const committedSearchParams = useSearchParams()
+  const { destination, navigate } = useDashboardNavigation()
+  const pathname = destination?.pathname ?? committedPathname
+  const searchParams = destination?.searchParams ?? committedSearchParams
   const router = useRouter()
   const { can } = useBusinessAccess()
   const { websiteEnabled } = useWebsiteEnabled()
@@ -111,7 +115,7 @@ function DashboardDockInner({ user }: DashboardDockProps) {
               label: sub.label,
               icon: SubIcon ? <SubIcon className="size-3.5" /> : undefined,
               checked: isSubRouteActive(pathname, searchParams, sub.href),
-              onClick: () => router.push(sub.href),
+              onClick: () => navigate(sub.href),
             }
           })
         : undefined
@@ -121,7 +125,7 @@ function DashboardDockInner({ user }: DashboardDockProps) {
         icon: <Icon className={cn('size-[1em]', active && 'text-primary')} />,
         active,
         badge: link.badge && link.badge > 0 ? (link.badge > 99 ? '99+' : link.badge) : undefined,
-        onClick: () => router.push(link.href),
+        onClick: () => navigate(link.href),
         menu,
       })
     })
@@ -159,7 +163,7 @@ function DashboardDockInner({ user }: DashboardDockProps) {
       {
         label: 'Settings',
         icon: <Settings className="size-3.5" />,
-        onClick: () => router.push('/admin/settings'),
+        onClick: () => navigate('/admin/settings'),
       },
       {
         label: 'Back to site',
