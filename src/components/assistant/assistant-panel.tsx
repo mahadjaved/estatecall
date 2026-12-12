@@ -16,9 +16,9 @@ const TABS: Array<{ value: AssistantTab; label: string; icon: LucideIcon; ownerO
   { value: 'settings', label: 'Settings', icon: Settings, ownerOnly: true },
 ]
 
-/** The blur-fade: opacity, a 12px blur, a small scale and a 12px rise, from the orb's corner. */
+/** The blur-fade: opacity, a 12px blur, a small scale and a 12px offset from the header. */
 const BLUR_FADE = {
-  hidden: { opacity: 0, y: 12, scale: 0.96, filter: 'blur(12px)' },
+  hidden: { opacity: 0, y: -12, scale: 0.96, filter: 'blur(12px)' },
   // `filter: none` at rest, so the panel is not left on a filtered layer
   // (which softens text) once it has arrived.
   visible: { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)', transitionEnd: { filter: 'none' } },
@@ -42,7 +42,7 @@ interface AssistantPanelProps {
 }
 
 /**
- * The menu the orb opens: the tabs-10 pill bar above a card that holds the
+ * The menu the assistant button opens: the tabs-10 pill bar above a card that holds the
  * active tab. It is a non-modal dialog; the page behind stays usable.
  */
 export default function AssistantPanel({ id, isOwner, openCount, onClose }: AssistantPanelProps) {
@@ -80,8 +80,8 @@ export default function AssistantPanel({ id, isOwner, openCount, onClose }: Assi
       animate="visible"
       exit="hidden"
       transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-      style={{ originX: 1, originY: 1 }}
-      className="pointer-events-auto flex max-h-[calc(100dvh-var(--assistant-bottom)-5.25rem)] w-[min(23rem,calc(100vw-2rem))] flex-col outline-none"
+      style={{ originX: 1, originY: 0 }}
+      className="pointer-events-auto flex max-h-[calc(100dvh-4.5rem)] w-[min(23rem,calc(100vw-2rem))] flex-col outline-none"
     >
       <Tabs
         value={tab}

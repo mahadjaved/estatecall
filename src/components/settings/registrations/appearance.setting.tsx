@@ -1,21 +1,12 @@
 'use client'
 
-/**
- * Settings → Appearance — light/dark mode + accent color picker.
- *
- * Mode is a simple Light / Dark choice. Monochrome is NOT a mode; it is an
- * accent option living alongside Teal and the custom color picker. Selecting
- * Monochrome forces a grayscale palette (no accent color) while still
- * following the chosen light/dark base.
- */
-
 import { Check, Moon, Palette, Sun, SunMoon, Contrast, Type } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { useEffect, useState } from 'react'
 
 import { useAccentTheme } from '@/hooks/use-accent-theme'
 import { useInterfaceFont } from '@/hooks/use-interface-font'
-import { ACCENT_PRESETS, shouldUseMonochromeForHex } from '@/lib/themes'
+import { ACCENT_PRESETS, deriveAccentTokens, shouldUseMonochromeForHex } from '@/lib/themes'
 import { FONT_OPTIONS, DEFAULT_FONT_ID, fontOption, type FontId } from '@/lib/fonts'
 import { SelectMenu } from '@/components/ui/select-menu'
 import { cn } from '@/lib/utils'
@@ -25,7 +16,6 @@ import type { SettingRegistration } from '@/lib/settings-registry'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Label } from '@/components/ui/label'
-import { ColorPicker } from '@/components/ui/color-picker'
 
 export const setting: SettingRegistration = {
   category: CATEGORY.appearance,
@@ -42,13 +32,12 @@ const THEMES: ThemeOption[] = [
 
 export default function AppearanceSetting() {
   const { theme, setTheme, resolvedTheme } = useTheme()
-  const { accent, hex, setPreset, setCustomHex, setMonochrome } = useAccentTheme()
+  const { accent, hex, setPreset, setMonochrome } = useAccentTheme()
   const { font, setFont } = useInterfaceFont()
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
 
   const currentTheme = mounted ? (theme || resolvedTheme || 'light') : 'light'
-  const isCustom = accent.kind === 'custom'
   const isMono = accent.kind === 'monochrome'
   const isAutomaticMonochrome = accent.kind !== 'monochrome' && shouldUseMonochromeForHex(hex)
   const usesMonochrome = isMono || isAutomaticMonochrome
@@ -65,8 +54,7 @@ export default function AppearanceSetting() {
           <SunMoon className="size-4 text-muted-foreground" /> Appearance
         </CardTitle>
         <CardDescription>
-          Choose a light or dark theme and an interface font. Pick an accent color — or go
-          monochrome for a clean grayscale look.
+          Choose a color mode, interface font, and accent.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -141,15 +129,15 @@ export default function AppearanceSetting() {
               <Palette className="size-4 text-muted-foreground" /> Accent color
             </h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              Used for buttons, highlights, and charts. It is deepened in light mode and softened
-              and lifted in dark mode for contrast. Very light, dark, or neutral colors use
-              monochrome automatically.
+              Accent shades adapt to your color mode.
             </p>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {ACCENT_PRESETS.map((preset) => {
               const actuallyActive = accent.kind === 'preset' && accent.id === preset.id
+              const tokens = deriveAccentTokens(preset.hex)
+              const preview = mounted && resolvedTheme === 'dark' ? tokens.dark : tokens.light
               return (
                 <button
                   key={preset.id}
@@ -164,7 +152,7 @@ export default function AppearanceSetting() {
                   <span
                     aria-hidden
                     className="size-9 shrink-0 rounded-full shadow-inner ring-1 ring-black/10"
-                    style={{ background: preset.hex }}
+                    style={{ background: 'hsl(' + preview.primary + ')' }}
                   />
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-semibold">{preset.name}</span>
@@ -197,7 +185,7 @@ export default function AppearanceSetting() {
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold">Monochrome</span>
                 <span className="mt-0.5 block text-xs text-muted-foreground">
-                  Grayscale only — no accent color
+                  Grayscale
                 </span>
               </span>
               {isMono && (
@@ -212,40 +200,6 @@ export default function AppearanceSetting() {
               )}
             </button>
 
-            <div
-              className={cn(
-                'flex flex-col gap-3 rounded-lg border bg-card p-4 transition-colors sm:col-span-2',
-                isCustom ? 'border-primary/60 ring-2 ring-primary/30' : ''
-              )}
-            >
-              <div className="flex items-center gap-3">
-                <ColorPicker value={hex} onChange={setCustomHex} />
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold">Custom</div>
-                  <div className="mt-0.5 text-xs text-muted-foreground">
-                    {isAutomaticMonochrome
-                      ? 'This near-neutral color is using monochrome automatically.'
-                      : 'Any color — adapted for both modes'}
-                  </div>
-                </div>
-                {isCustom && (
-                  <Badge className="gap-1">
-                    <Check className="size-3" /> Active
-                  </Badge>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2 rounded-md border bg-muted/30 p-2">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Preview</span>
-                <span className="h-6 flex-1 rounded-md" style={{ background: 'hsl(var(--primary))' }} />
-                <span
-                  className="inline-flex h-6 items-center rounded-md px-2 text-[10px] font-semibold"
-                  style={{ background: 'hsl(var(--primary))', color: 'hsl(var(--primary-foreground))' }}
-                >
-                  Button
-                </span>
-              </div>
-            </div>
           </div>
         </div>
       </CardContent>
