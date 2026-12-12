@@ -19,6 +19,8 @@ import { format } from 'date-fns'
 import { AppointmentDialog } from '../calendar/appointment-dialog'
 import { saveViewing } from '@/lib/crm/booking/client'
 import { statusCommand } from '@/lib/crm/booking/contract'
+import { LIVE_VIEWING_STATUSES, viewingRange } from '@/lib/dashboard/widgets'
+import { readFilteredRows } from '@/lib/dashboard/read-filtered-rows'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
@@ -57,6 +59,10 @@ export default function AppointmentsPage() {
 function Appointments() {
   const searchParams = useSearchParams()
   const linkedId = searchParams.get('id')
+  const range = viewingRange(searchParams)
+  const from = range?.from
+  const to = range?.to
+  const changesOnly = Boolean(range && searchParams.get('changes') === '1')
   const pathname = usePathname()
   const router = useRouter()
   const [linkedResult, setLinkedResult] = useState<{ id: string; appointment?: Appointment; error?: string } | null>(null)
@@ -94,12 +100,13 @@ function Appointments() {
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [rescheduleRequests, setRescheduleRequests] = useState<RescheduleRequest[]>([])
   const [loading, setLoading] = useState(true)
+  const [linkedLoadFailed, setLinkedLoadFailed] = useState(false)
   const [filter, setFilter] = useState('all')
   const [dialogOpen, setDialogOpen] = useState(false)
   const { actions: rescheduling, run } = usePendingActions()
   const [expandedId, setExpandedId] = useState<string | null>(null)
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (signal?: AbortSignal) => {
     try {
       const supabase = createClient()
       const { data: { user } } = await supabase.auth.getUser()
@@ -111,40 +118,89 @@ function Appointments() {
         return false
       }
 
-      let query = supabase
-        .from('appointments')
-        .select('*')
-        .eq('business_id', business.id)
-        .order('scheduled_at', { ascending: false })
-
-      if (filter !== 'all') {
-        query = query.eq('status', filter)
+      const buildAppointments = () => {
+        let query = supabase.from('appointments').select('*').eq('business_id', business.id)
+        if (from && to) {
+          query = query.gte('scheduled_at', from).lt('scheduled_at', to).in('status', [...LIVE_VIEWING_STATUSES])
+          if (!business.isOwner) query = query.eq('assigned_to', user.id)
+        }
+        if (filter !== 'all') query = query.eq('status', filter)
+        return signal ? query.abortSignal(signal) : query
       }
 
-      const { data, error } = await query
-      if (error) return false
-      setAppointments(data ?? [])
+      if (from && to) {
+        const [viewings, requests] = await Promise.all([
+          readFilteredRows<Appointment>((after, limit) => {
+            const query = buildAppointments().order('id').limit(limit)
+            return after ? query.gt('id', after) : query
+          }),
+          readFilteredRows<RescheduleRequest>((after, limit) => {
+            let query = supabase.from('reschedule_requests')
+              .select('*, viewing:appointments!appointment_id!inner(id)')
+              .eq('business_id', business.id).eq('status', 'pending')
+              .eq('viewing.business_id', business.id)
+              .in('viewing.status', [...LIVE_VIEWING_STATUSES])
+              .gte('viewing.scheduled_at', from).lt('viewing.scheduled_at', to)
+              .order('id').limit(limit)
+            if (!business.isOwner) query = query.eq('viewing.assigned_to', user.id)
+            if (filter !== 'all') query = query.eq('viewing.status', filter)
+            if (after) query = query.gt('id', after)
+            return signal ? query.abortSignal(signal) : query
+          }),
+        ])
+        if (signal?.aborted) return false
+        viewings.sort((a, b) => Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at))
+        const byId = new Map(viewings.map((row, index) => [row.id, index]))
+        const matching = requests.filter((request) => byId.has(request.appointment_id))
+          .sort((a, b) => (byId.get(a.appointment_id) ?? 0) - (byId.get(b.appointment_id) ?? 0))
+        setAppointments(viewings)
+        setRescheduleRequests(matching)
+      } else {
+        const { data, error } = await buildAppointments().order('scheduled_at', { ascending: false })
+        if (error || signal?.aborted) return false
+        setAppointments(data ?? [])
 
-      const { data: requests, error: requestsError } = await supabase
-        .from('reschedule_requests')
-        .select('*')
-        .eq('business_id', business.id)
-        .eq('status', 'pending')
-        .order('created_at', { ascending: false })
-
-      if (requestsError) return false
-      setRescheduleRequests((requests ?? []) as RescheduleRequest[])
+        const requestsQuery = supabase.from('reschedule_requests').select('*')
+          .eq('business_id', business.id).eq('status', 'pending')
+          .order('created_at', { ascending: false })
+        const { data: requests, error: requestsError } = await (signal ? requestsQuery.abortSignal(signal) : requestsQuery)
+        if (requestsError || signal?.aborted) return false
+        setRescheduleRequests((requests ?? []) as RescheduleRequest[])
+      }
       return true
     } catch {
       return false
     } finally {
-      setLoading(false)
+      if (!signal?.aborted) setLoading(false)
     }
-  }, [filter])
+  }, [filter, from, to])
 
   useEffect(() => {
-    fetchData()
-  }, [fetchData])
+    const controller = new AbortController()
+    void fetchData(controller.signal).then((loaded) => {
+      if (!controller.signal.aborted) setLinkedLoadFailed(Boolean(from && to) && !loaded)
+    })
+    return () => controller.abort()
+  }, [fetchData, from, to])
+
+  useEffect(() => {
+    if (!loading && changesOnly && window.location.hash === '#pending-reschedules') {
+      document.getElementById('pending-reschedules')?.scrollIntoView({ block: 'start' })
+    }
+  }, [loading, changesOnly])
+
+  const matchingViewings = useMemo(() => {
+    if (linkedLoadFailed) return []
+    if (!changesOnly) return appointments
+    const changed = new Set(rescheduleRequests.map((request) => request.appointment_id))
+    return appointments.filter((appointment) => changed.has(appointment.id))
+  }, [appointments, changesOnly, linkedLoadFailed, rescheduleRequests])
+
+  function clearDashboardRange() {
+    const params = new URLSearchParams(searchParams)
+    for (const key of ['from', 'to', 'changes']) params.delete(key)
+    router.replace(params.size ? pathname + '?' + params : pathname, { scroll: false })
+  }
 
   const saveStatus = useCallback(async (appointment: Appointment, status: string) => {
     const command = statusCommand(appointment.status, status)
@@ -303,8 +359,23 @@ function Appointments() {
         ) : null}
       </div>
 
-      {rescheduleRequests.length > 0 && (
-        <Card>
+      {range && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-muted px-3 py-1 text-sm">{changesOnly ? 'Upcoming viewings with change requests' : 'Remaining viewings'}</span>
+          <span className="text-sm text-muted-foreground">
+            {format(new Date(range.from), 'MMM d, h:mm a')} to {format(new Date(range.to), 'MMM d, h:mm a')}
+          </span>
+          <Button variant="ghost" size="sm" onClick={clearDashboardRange}>Clear time filter</Button>
+        </div>
+      )}
+      {range && linkedLoadFailed && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+          Couldn’t load filtered viewings.
+          <Button size="sm" variant="outline" onClick={() => void fetchData().then((loaded) => setLinkedLoadFailed(!loaded))}>Retry</Button>
+        </div>
+      )}
+      {!linkedLoadFailed && (rescheduleRequests.length > 0 || (changesOnly && !loading)) && (
+        <Card id="pending-reschedules" className="scroll-mt-24">
           <CardHeader className="py-4">
             <CardTitle className="flex items-center gap-2 text-base">
               <Clock className="size-4 text-muted-foreground" />
@@ -313,6 +384,7 @@ function Appointments() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 pb-4">
+            {rescheduleRequests.length === 0 && <p className="text-sm text-muted-foreground">No pending changes for these viewings.</p>}
             {rescheduleRequests.map((request) => {
               const appointment = appointments.find((item) => item.id === request.appointment_id)
               return (
@@ -368,7 +440,7 @@ function Appointments() {
 
       <DataTable
         columns={columns}
-        data={appointments}
+        data={matchingViewings}
         loading={loading}
         searchKeys={['lead_name', 'lead_email', 'lead_phone']}
         searchPlaceholder="Search lead, email, or phone…"

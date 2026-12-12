@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, Suspense } from 'react'
 import { LayoutGrid, List, Loader2, MoreHorizontal, Pencil, Plus, Power, Search, Star, Trash2 } from 'lucide-react'
 import { DashboardLink } from '@/components/dashboard-navigation-progress'
 import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
@@ -15,6 +15,8 @@ import { useBusinessCurrency } from '@/hooks/use-business-currency'
 import { useDeepLinkAction } from '@/hooks/use-deep-link-action'
 import { usePendingActions } from '@/hooks/use-pending-actions'
 import { useWebsiteEnabled } from '@/hooks/use-website-enabled'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { readFilteredRows } from '@/lib/dashboard/read-filtered-rows'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { requireWrittenRow } from '@/lib/crm/write-result'
 import { TAB_PARAM } from '@/lib/search/registry'
@@ -26,6 +28,21 @@ import { ListingImage, ListingPrice, ListingStatusBadge, listingAddress } from '
 import ListingFormModal from './listing-form-modal'
 
 export default function ListingsPage() {
+  return <Suspense fallback={null}><Listings /></Suspense>
+}
+
+function Listings() {
+  const params = useSearchParams()
+  const router = useRouter()
+  const pathname = usePathname()
+  const status = params.get('status')
+  const linkedStatus = LISTING_STATUSES.find(({ value }) => value === status)?.value
+  const type = params.get('type')
+  const listingType = type === 'for_sale' || type === 'for_rent' || type === 'other' ? type : null
+  const publication = params.get('published')
+  const published = publication === 'true' ? true : publication === 'false' ? false : null
+  const mineOnly = params.get('assignment') === 'mine'
+  const dashboardFilter = Boolean(linkedStatus || listingType || published !== null || mineOnly)
   const confirm = useConfirm()
   const { actions, run } = usePendingActions()
   const { canEdit, businessId, isOwner } = useModuleAccess('listings')
@@ -47,12 +64,22 @@ export default function ListingsPage() {
   const [modalOpen, setModalOpen] = useState(false)
   const [editingListing, setEditingListing] = useState<Listing | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
-  const [statusFilter, setStatusFilter] = useState<ListingStatus | 'all'>('all')
+  const [localStatus, setLocalStatus] = useState<ListingStatus | 'all'>('all')
+  const statusFilter = linkedStatus ?? localStatus
+
+  function setStatusFilter(value: ListingStatus | 'all') {
+    setLocalStatus(value)
+    if (!linkedStatus) return
+    const next = new URLSearchParams(params)
+    if (value === 'all') next.delete('status')
+    else next.set('status', value)
+    router.replace(next.size ? pathname + '?' + next : pathname, { scroll: false })
+  }
   const [typeFilter, setTypeFilter] = useState<PropertyType | 'all'>('all')
   const [agents, setAgents] = useState<{ id: string; name: string }[]>([])
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc')
 
-  const fetchListings = useCallback(async () => {
+  const fetchListings = useCallback(async (signal?: AbortSignal) => {
     try {
       const supabase = createClient()
       const { data: { user } } = await supabase.auth.getUser()
@@ -70,39 +97,55 @@ export default function ListingsPage() {
         .eq('business_id', business.id)
         .eq('is_active', true)
 
+      if (signal?.aborted) return false
       setAgents(agentsData ?? [])
 
-      const { data, error } = await supabase
-        .from('listings')
-        .select('*')
-        .eq('business_id', business.id)
-        .order('is_featured', { ascending: false })
-        .order('created_at', { ascending: false })
-
-      if (error) return false
-      setListings(data ?? [])
+      const buildQuery = () => {
+        let query = supabase.from('listings').select('*').eq('business_id', business.id)
+        if (linkedStatus) query = query.eq('status', linkedStatus)
+        if (listingType === 'other') query = query.or('listing_type.is.null,listing_type.not.in.(for_sale,for_rent)')
+        else if (listingType) query = query.eq('listing_type', listingType)
+        if (published !== null) query = query.eq('is_active', published)
+        if (mineOnly) query = query.eq('assigned_to', user.id)
+        return signal ? query.abortSignal(signal) : query
+      }
+      if (dashboardFilter) {
+        const rows = await readFilteredRows<Listing>((after, limit) => {
+          const query = buildQuery().order('id').limit(limit)
+          return after ? query.gt('id', after) : query
+        })
+        if (!signal?.aborted) setListings(rows)
+      } else {
+        const { data, error } = await buildQuery().order('is_featured', { ascending: false }).order('created_at', { ascending: false })
+        if (error) return false
+        if (!signal?.aborted) setListings(data ?? [])
+      }
       return true
     } catch {
       return false
     } finally {
-      setLoading(false)
+      if (!signal?.aborted) setLoading(false)
     }
-  }, [])
+  }, [dashboardFilter, linkedStatus, listingType, published, mineOnly])
 
-  const loadListings = useCallback(async () => {
-    setLoadFailed(!await fetchListings())
+  const loadListings = useCallback(async (signal?: AbortSignal) => {
+    const loaded = await fetchListings(signal)
+    if (!signal?.aborted) setLoadFailed(!loaded)
   }, [fetchListings])
 
   useEffect(() => {
-    void loadListings()
+    const controller = new AbortController()
+    void loadListings(controller.signal)
+    return () => controller.abort()
   }, [loadListings])
 
   const query = searchQuery.trim().toLowerCase()
-  const hasFilters = Boolean(query) || statusFilter !== 'all' || typeFilter !== 'all'
+  const hasFilters = dashboardFilter || Boolean(query) || statusFilter !== 'all' || typeFilter !== 'all'
   const filteredListings = listings.filter((listing) => (
     (!query || listing.title.toLowerCase().includes(query) || listingAddress(listing).toLowerCase().includes(query)) &&
     (statusFilter === 'all' || listing.status === statusFilter) &&
-    (typeFilter === 'all' || listing.property_type === typeFilter)
+    (typeFilter === 'all' || listing.property_type === typeFilter) &&
+    (published === null || listing.is_active === published)
   )).sort((a, b) => (
     Number(b.is_featured) - Number(a.is_featured) ||
     (new Date(b.created_at).getTime() - new Date(a.created_at).getTime()) * (sortOrder === 'desc' ? 1 : -1)
@@ -180,7 +223,12 @@ export default function ListingsPage() {
 
   const clearFilters = () => {
     setSearchQuery('')
-    setStatusFilter('all')
+    setLocalStatus('all')
+    if (dashboardFilter) {
+      const next = new URLSearchParams(params)
+      for (const key of ['status', 'type', 'published', 'assignment']) next.delete(key)
+      router.replace(next.size ? pathname + '?' + next : pathname, { scroll: false })
+    }
     setTypeFilter('all')
   }
 
@@ -244,6 +292,14 @@ export default function ListingsPage() {
         </div>
       </div>
 
+      {dashboardFilter && (
+        <div className="flex flex-wrap items-center gap-2">
+          {listingType && <span className="rounded-full bg-muted px-3 py-1 text-sm">{listingType === 'other' ? 'Other type' : LISTING_TYPES.find(({ value }) => value === listingType)?.label}</span>}
+          {published !== null && <span className="rounded-full bg-muted px-3 py-1 text-sm">{published ? 'Published' : 'Unpublished'}</span>}
+          {mineOnly && <span className="rounded-full bg-muted px-3 py-1 text-sm">Assigned to me</span>}
+          <Button variant="ghost" size="sm" onClick={clearFilters}>Clear dashboard filters</Button>
+        </div>
+      )}
       <section aria-label="Listing results" aria-busy={isLoading}>
         {!isLoading && !loadFailed && listings.length > 0 && (
           <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-3">
@@ -252,7 +308,7 @@ export default function ListingsPage() {
                 {filteredListings.length} {filteredListings.length === 1 ? 'listing' : 'listings'}
                 {hasFilters && ` of ${listings.length}`}
               </p>
-              {hasFilters && <Button variant="ghost" size="sm" className="h-8" onClick={clearFilters}>Clear filters</Button>}
+              {hasFilters && !dashboardFilter && <Button variant="ghost" size="sm" className="h-8" onClick={clearFilters}>Clear filters</Button>}
             </div>
             <Select value={sortOrder} onValueChange={(value) => setSortOrder(value === 'asc' ? 'asc' : 'desc')}>
               <SelectTrigger aria-label="Sort by date added" className="h-8 w-auto gap-2 border-0 bg-transparent px-2">

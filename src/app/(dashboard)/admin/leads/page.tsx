@@ -1,7 +1,10 @@
 'use client'
 
 import { LoadingRows } from '@/components/dashboard-skeleton'
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
+import { useState, useRef, useEffect, useCallback, useMemo, Suspense } from 'react'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { readFilteredRows } from '@/lib/dashboard/read-filtered-rows'
+import { OPEN_STAGES } from '@/lib/dashboard/widgets'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -68,11 +71,44 @@ const STATUS_OPTIONS = [
 ]
 
 export default function LeadsPage() {
+  return <Suspense fallback={null}><Leads /></Suspense>
+}
+
+function Leads() {
+  const params = useSearchParams()
+  const pathname = usePathname()
+  const router = useRouter()
+  const linkedStatus = STATUS_OPTIONS.some(({ value }) => value === params.get('status')) || params.get('status') === 'open'
+    ? params.get('status') : null
+  const linkedAssignment = params.get('assignment')
+  const unassignedOnly = linkedAssignment === 'unassigned'
+  const mineOnly = linkedAssignment === 'mine'
+  const dashboardFilter = Boolean(linkedStatus || unassignedOnly || mineOnly)
   const confirm = useConfirm()
-  const { canEdit, can, businessId, isOwner } = useModuleAccess('clients')
+  const { canEdit, can, businessId, isOwner, userId } = useModuleAccess('clients')
   const [leads, setLeads] = useState<Lead[]>([])
   const [loading, setLoading] = useState(true)
-  const [filter, setFilter] = useState('all')
+  const [linkedLoadFailed, setLinkedLoadFailed] = useState(false)
+  const [localFilter, setLocalFilter] = useState('all')
+  const filter = linkedStatus ?? localFilter
+
+  function setFilter(status: string) {
+    if (!dashboardFilter) {
+      setLocalFilter(status)
+      return
+    }
+    const next = new URLSearchParams(params)
+    next.set('status', status)
+    router.replace(pathname + '?' + next, { scroll: false })
+  }
+
+  function clearDashboardFilters() {
+    setLocalFilter('all')
+    const next = new URLSearchParams(params)
+    next.delete('status')
+    next.delete('assignment')
+    router.replace(next.size ? pathname + '?' + next : pathname, { scroll: false })
+  }
   const [dialogOpen, setDialogOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const submitPending = useRef(false)
@@ -99,7 +135,7 @@ export default function LeadsPage() {
 
   const sourceValue = watch('source')
 
-  const fetchLeads = useCallback(async () => {
+  const fetchLeads = useCallback(async (signal?: AbortSignal) => {
     try {
       const supabase = createClient()
       const { data: { user } } = await supabase.auth.getUser()
@@ -111,30 +147,42 @@ export default function LeadsPage() {
         return false
       }
 
-      let query = supabase
-        .from('leads')
-        .select('*')
-        .eq('business_id', business.id)
-        .order('created_at', { ascending: false })
-
-      if (filter !== 'all') {
-        query = query.eq('status', filter)
+      const buildQuery = () => {
+        let query = supabase.from('leads').select('*').eq('business_id', business.id)
+        if (filter === 'open') query = query.in('status', [...OPEN_STAGES])
+        else if (filter !== 'all') query = query.eq('status', filter)
+        if (mineOnly) query = query.eq('assigned_to', user.id)
+        if (unassignedOnly) query = query.is('assigned_to', null)
+        return signal ? query.abortSignal(signal) : query
       }
 
-      const { data, error } = await query
-      if (error) return false
-      setLeads(data ?? [])
+      if (dashboardFilter) {
+        const rows = await readFilteredRows<Lead>((after, limit) => {
+          const query = buildQuery().order('id').limit(limit)
+          return after ? query.gt('id', after) : query
+        })
+        rows.sort((a, b) => (Date.parse(a.created_at) - Date.parse(b.created_at)) * (unassignedOnly ? 1 : -1))
+        if (!signal?.aborted) setLeads(rows)
+      } else {
+        const { data, error } = await buildQuery().order('created_at', { ascending: false })
+        if (error) return false
+        if (!signal?.aborted) setLeads(data ?? [])
+      }
       return true
     } catch {
       return false
     } finally {
-      setLoading(false)
+      if (!signal?.aborted) setLoading(false)
     }
-  }, [filter])
+  }, [filter, dashboardFilter, mineOnly, unassignedOnly])
 
   useEffect(() => {
-    fetchLeads()
-  }, [fetchLeads])
+    const controller = new AbortController()
+    void fetchLeads(controller.signal).then((loaded) => {
+      if (!controller.signal.aborted) setLinkedLoadFailed(dashboardFilter && !loaded)
+    })
+    return () => controller.abort()
+  }, [dashboardFilter, fetchLeads])
 
   /** The field catalogue drives one editable table column each. */
   const fetchCustomFields = useCallback(async () => {
@@ -468,6 +516,16 @@ export default function LeadsPage() {
     [activityVersion, businessId, canEdit, openTranscript, saveNotes]
   )
 
+  const visibleLeads = useMemo(() => {
+    if (!dashboardFilter) return leads
+    if (linkedLoadFailed) return []
+    return leads.filter((lead) => (
+      (!unassignedOnly || !lead.assigned_to) &&
+      (!mineOnly || lead.assigned_to === userId) &&
+      (filter === 'all' || (filter === 'open' ? OPEN_STAGES.some((stage) => stage === lead.status) : lead.status === filter))
+    ))
+  }, [dashboardFilter, linkedLoadFailed, leads, unassignedOnly, mineOnly, userId, filter])
+
   return (
     <div className="space-y-6 animate-in fade-in duration-500 pb-20">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
@@ -492,13 +550,26 @@ export default function LeadsPage() {
         </div>
       </div>
 
+      {dashboardFilter && (
+        <div className="flex flex-wrap items-center gap-2">
+          {linkedStatus && linkedStatus !== 'all' && <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">{linkedStatus === 'open' ? 'Open leads' : linkedStatus}</span>}
+          {(unassignedOnly || mineOnly) && <span className="rounded-full bg-muted px-3 py-1 text-sm">{unassignedOnly ? 'Unassigned' : 'Assigned to me'}</span>}
+          <Button variant="ghost" size="sm" onClick={clearDashboardFilters}>Clear dashboard filters</Button>
+        </div>
+      )}
+      {dashboardFilter && linkedLoadFailed && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+          Couldn’t load filtered clients.
+          <Button size="sm" variant="outline" onClick={() => void fetchLeads().then((loaded) => setLinkedLoadFailed(!loaded))}>Retry</Button>
+        </div>
+      )}
       <DataTable
         columns={columns}
-        data={leads}
+        data={visibleLeads}
         loading={loading}
         searchKeys={['name', 'email', 'phone']}
         searchPlaceholder="Search name, email, or phone…"
-        filterOptions={STATUS_OPTIONS}
+        filterOptions={filter === 'open' ? [...STATUS_OPTIONS, { value: 'open', label: 'Open leads' }] : STATUS_OPTIONS}
         filterValue={filter}
         onFilterChange={setFilter}
         filterLabel="Filter by status"
