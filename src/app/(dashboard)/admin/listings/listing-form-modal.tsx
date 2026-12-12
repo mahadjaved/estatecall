@@ -14,6 +14,8 @@ import {
   AVAILABLE_FEATURES,
   type Listing,
 } from '@/types'
+import { requireWrittenRow } from '@/lib/crm/write-result'
+import { useModuleAccess } from '@/hooks/use-business-access'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import {
   Dialog,
@@ -26,7 +28,7 @@ interface Props {
   listing: Listing | null
   agents: { id: string; name: string }[]
   onClose: () => void
-  onSaved: () => void
+  onSaved: (saved: Listing) => void
 }
 
 async function compressImage(file: File, max_size_mb = 5): Promise<File> {
@@ -62,6 +64,8 @@ async function compressImage(file: File, max_size_mb = 5): Promise<File> {
 }
 
 export default function ListingFormModal({ listing, agents, onClose, onSaved }: Props) {
+  const { canEdit } = useModuleAccess('listings')
+  const submitPending = useRef(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [selectedFeatures, setSelectedFeatures] = useState<string[]>(listing?.features || [])
@@ -150,16 +154,18 @@ export default function ListingFormModal({ listing, agents, onClose, onSaved }: 
   }
 
   const onSubmit = async (data: ListingFormData) => {
+    if (!canEdit || submitPending.current) return
+    submitPending.current = true
     setSubmitting(true)
     setError(null)
     try {
       const supabase = createClient()
       const { data: { user } } = await supabase.auth.getUser()
-      if (!user) { setError('Not authenticated'); setSubmitting(false); return }
+      if (!user) throw new Error('Sign in again to continue.')
 
       const business = await getAccessibleBusiness(supabase, user, 'id')
 
-      if (!business) { setError('No business found.'); setSubmitting(false); return }
+      if (!business) throw new Error('No accessible agency was found.')
 
       const payload = {
         business_id: business.id,
@@ -186,28 +192,23 @@ export default function ListingFormModal({ listing, agents, onClose, onSaved }: 
         is_featured: data.is_featured,
       }
 
-      let result
-      if (listing) {
-        result = await supabase.from('listings').update(payload).eq('id', listing.id)
-      } else {
-        result = await supabase.from('listings').insert(payload)
-      }
+      const query = listing
+        ? supabase.from('listings').update(payload).eq('id', listing.id).eq('business_id', business.id)
+        : supabase.from('listings').insert(payload)
+      const saved = requireWrittenRow<Listing>(await query.select('*').maybeSingle(),
+        'Could not confirm the listing save. Refresh the list before retrying.')
 
-      if (result.error) {
-        setError(result.error.message)
-        setSubmitting(false)
-        return
-      }
-
-      onSaved()
+      onSaved(saved)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong')
+      setError(err instanceof Error ? err.message : 'Could not confirm the listing save.')
+    } finally {
+      submitPending.current = false
+      setSubmitting(false)
     }
-    setSubmitting(false)
   }
 
   return (
-    <Dialog open onOpenChange={(next) => !next && onClose()}>
+    <Dialog open onOpenChange={(next) => !next && !submitPending.current && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{listing ? 'Edit Listing' : 'New Listing'}</DialogTitle>
@@ -475,7 +476,7 @@ export default function ListingFormModal({ listing, agents, onClose, onSaved }: 
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t" style={{ borderColor: 'hsl(var(--divider))' }}>
-                <button type="button" onClick={onClose} className="btn-secondary">
+                <button type="button" onClick={onClose} disabled={submitting} className="btn-secondary">
                   Cancel
                 </button>
                 <button type="submit" disabled={submitting} className="btn-primary">

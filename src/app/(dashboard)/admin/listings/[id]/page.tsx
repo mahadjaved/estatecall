@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
 import {
@@ -28,13 +28,15 @@ import { addToast } from '@/lib/toast-store'
 import { createClient } from '@/lib/supabase/client'
 import { type Listing, PROPERTY_TYPES, LISTING_TYPES, LISTING_STATUSES } from '@/types'
 import PhotoLightbox from '../photo-lightbox'
+import { requireWrittenRow } from '@/lib/crm/write-result'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { useConfirm } from '@/components/ui/confirm-dialog'
 
 export default function ListingDetailPage() {
   const confirm = useConfirm()
-  const { canEdit } = useModuleAccess('listings')
+  const { canEdit, businessId } = useModuleAccess('listings')
+  const mutationPending = useRef(false)
   const params = useParams()
   const router = useRouter()
   const listingId = params.id as string
@@ -73,58 +75,56 @@ export default function ListingDetailPage() {
     fetchListing()
   }, [fetchListing])
 
-  const toggleActive = async () => {
-    if (!listing || !canEdit) return
-    const supabase = createClient()
-    await supabase.from('listings').update({ is_active: !listing.is_active }).eq('id', listing.id)
-    setListing({ ...listing, is_active: !listing.is_active })
+  const mutateListing = async (
+    changes?: Partial<Pick<Listing, 'is_active' | 'is_visible_to_ai' | 'is_featured' | 'status' | 'agent_id'>>,
+    successTitle?: (saved: Listing) => string,
+  ) => {
+    if (!listing || !canEdit || !businessId || mutationPending.current) return
+    mutationPending.current = true
+
+    try {
+      if (!changes) {
+        const ok = await confirm({
+          title: 'Delete this listing?',
+          description: 'The listing and its photos will be permanently removed.',
+          confirmLabel: 'Delete listing',
+          destructive: true,
+        })
+        if (!ok) return
+
+        requireWrittenRow(await createClient().from('listings').delete()
+          .eq('id', listing.id).eq('business_id', businessId).select('id').maybeSingle(),
+        'Could not confirm listing deletion. Refresh before retrying.')
+        addToast({ title: 'Listing deleted', type: 'success', variant: 'full' })
+        router.push('/admin/listings')
+        return
+      }
+
+      const saved = requireWrittenRow<Listing>(await createClient().from('listings').update(changes)
+        .eq('id', listing.id).eq('business_id', businessId).select('*').maybeSingle(),
+      'Could not confirm the listing update. Refresh before retrying.')
+      setListing(saved)
+      if (successTitle) addToast({ title: successTitle(saved), type: 'success', variant: 'compact' })
+    } catch (error) {
+      addToast({
+        title: error instanceof Error ? error.message : 'Could not confirm the listing change. Refresh before retrying.',
+        type: 'error',
+        variant: 'compact',
+      })
+    } finally {
+      mutationPending.current = false
+    }
   }
 
-  const toggleVisibleToAI = async () => {
-    if (!listing || !canEdit) return
-    const supabase = createClient()
-    await supabase.from('listings').update({ is_visible_to_ai: !listing.is_visible_to_ai }).eq('id', listing.id)
-    setListing({ ...listing, is_visible_to_ai: !listing.is_visible_to_ai })
-    addToast({ title: listing.is_visible_to_ai ? 'Visible to AI' : 'Hidden from AI', type: 'success', variant: 'compact' })
-  }
-
-  const toggleFeatured = async () => {
-    if (!listing || !canEdit) return
-    const supabase = createClient()
-    await supabase.from('listings').update({ is_featured: !listing.is_featured }).eq('id', listing.id)
-    setListing({ ...listing, is_featured: !listing.is_featured })
-  }
-
-  const updateStatus = async (status: string) => {
-    if (!listing || !canEdit) return
-    const supabase = createClient()
-    await supabase.from('listings').update({ status }).eq('id', listing.id)
-    setListing({ ...listing, status: status as Listing['status'] })
-    addToast({ title: 'Status updated', type: 'success', variant: 'compact' })
-  }
-
-  const updateAgent = async (agentId: string | null) => {
-    if (!listing || !canEdit) return
-    const supabase = createClient()
-    await supabase.from('listings').update({ agent_id: agentId }).eq('id', listing.id)
-    setListing({ ...listing, agent_id: agentId })
-    addToast({ title: 'Agent assigned', type: 'success', variant: 'compact' })
-  }
-
-  const deleteListing = async () => {
-    if (!listing || !canEdit) return
-    const ok = await confirm({
-      title: 'Delete this listing?',
-      description: 'The listing and its photos will be permanently removed.',
-      confirmLabel: 'Delete listing',
-      destructive: true,
-    })
-    if (!ok) return
-    const supabase = createClient()
-    await supabase.from('listings').delete().eq('id', listing.id)
-    addToast({ title: 'Listing deleted', type: 'success', variant: 'full' })
-    router.push('/admin/listings')
-  }
+  const toggleActive = () => listing && mutateListing({ is_active: !listing.is_active })
+  const toggleVisibleToAI = () => listing && mutateListing(
+    { is_visible_to_ai: !listing.is_visible_to_ai },
+    (saved) => saved.is_visible_to_ai ? 'Visible to AI' : 'Hidden from AI',
+  )
+  const toggleFeatured = () => listing && mutateListing({ is_featured: !listing.is_featured })
+  const updateStatus = (status: Listing['status']) => mutateListing({ status }, () => 'Status updated')
+  const updateAgent = (agentId: string | null) => mutateListing({ agent_id: agentId }, () => 'Agent assigned')
+  const deleteListing = () => mutateListing()
 
   const copyId = () => {
     if (!listing) return

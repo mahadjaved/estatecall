@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -37,6 +37,7 @@ import { useBusinessCurrency } from '@/hooks/use-business-currency'
 import { useWebsiteEnabled } from '@/hooks/use-website-enabled'
 import { TAB_PARAM } from '@/lib/search/registry'
 import { cn, formatPrice } from '@/lib/utils'
+import { requireWrittenRow } from '@/lib/crm/write-result'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
@@ -45,7 +46,8 @@ import { useConfirm } from '@/components/ui/confirm-dialog'
 
 export default function ListingsPage() {
   const confirm = useConfirm()
-  const { canEdit } = useModuleAccess('listings')
+  const { canEdit, businessId } = useModuleAccess('listings')
+  const pendingListings = useRef(new Set<string>())
   const router = useRouter()
   const { currency } = useBusinessCurrency()
   const { websiteEnabled, loading: websiteStateLoading } = useWebsiteEnabled()
@@ -60,34 +62,40 @@ export default function ListingsPage() {
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc')
 
   const fetchListings = useCallback(async () => {
-    const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return
+    try {
+      const supabase = createClient()
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return false
 
-    const business = await getAccessibleBusiness(supabase, user, 'id')
+      const business = await getAccessibleBusiness(supabase, user, 'id')
 
-    if (!business) {
+      if (!business) {
+        return false
+      }
+
+      const { data: agentsData } = await supabase
+        .from('agents')
+        .select('id, name')
+        .eq('business_id', business.id)
+        .eq('is_active', true)
+
+      setAgents(agentsData ?? [])
+
+      const { data, error } = await supabase
+        .from('listings')
+        .select('*')
+        .eq('business_id', business.id)
+        .order('is_featured', { ascending: false })
+        .order('created_at', { ascending: sortOrder === 'asc' })
+
+      if (error) return false
+      setListings(data ?? [])
+      return true
+    } catch {
+      return false
+    } finally {
       setLoading(false)
-      return
     }
-
-    const { data: agentsData } = await supabase
-      .from('agents')
-      .select('id, name')
-      .eq('business_id', business.id)
-      .eq('is_active', true)
-
-    setAgents(agentsData ?? [])
-
-    const { data } = await supabase
-      .from('listings')
-      .select('*')
-      .eq('business_id', business.id)
-      .order('is_featured', { ascending: false })
-      .order('created_at', { ascending: sortOrder === 'asc' })
-
-    setListings(data ?? [])
-    setLoading(false)
   }, [sortOrder])
 
   useEffect(() => {
@@ -118,37 +126,68 @@ export default function ListingsPage() {
     setModalOpen(true)
   }
 
-  const handleSaved = () => {
+  const refreshAfterSave = async () => {
+    if (!await fetchListings()) {
+      addToast({ title: 'Listing change saved. Refresh the page to see the latest records.', type: 'info', variant: 'compact' })
+    }
+  }
+
+  const handleSaved = (saved: Listing) => {
     setModalOpen(false)
     setEditingListing(null)
-    fetchListings()
-    addToast({ title: 'Listing updated', type: 'success', variant: 'compact' })
+    setListings((current) => current.some((listing) => listing.id === saved.id)
+      ? current.map((listing) => listing.id === saved.id ? saved : listing)
+      : [saved, ...current])
+    addToast({ title: 'Listing saved', type: 'success', variant: 'compact' })
+    void refreshAfterSave()
   }
 
-  const deleteListing = async (id: string) => {
-    const ok = await confirm({
-      title: 'Delete this listing?',
-      description: 'The listing and its photos will be permanently removed.',
-      confirmLabel: 'Delete listing',
-      destructive: true,
-    })
-    if (!ok) return
-    const supabase = createClient()
-    await supabase.from('listings').delete().eq('id', id)
-    fetchListings()
-    addToast({ title: 'Listing deleted', type: 'success', variant: 'compact' })
+  const mutateListing = async (id: string, changes?: Partial<Pick<Listing, 'is_featured' | 'is_active'>>) => {
+    if (!canEdit || !businessId || pendingListings.current.has(id)) return
+    pendingListings.current.add(id)
+
+    try {
+      if (!changes) {
+        const ok = await confirm({
+          title: 'Delete this listing?',
+          description: 'The listing and its photos will be permanently removed.',
+          confirmLabel: 'Delete listing',
+          destructive: true,
+        })
+        if (!ok) return
+
+        requireWrittenRow(await createClient().from('listings').delete()
+          .eq('id', id).eq('business_id', businessId).select('id').maybeSingle(),
+        'Could not confirm listing deletion. Refresh before retrying.')
+        setListings((current) => current.filter((listing) => listing.id !== id))
+        addToast({ title: 'Listing deleted', type: 'success', variant: 'compact' })
+      } else {
+        const saved = requireWrittenRow<Listing>(await createClient().from('listings').update(changes)
+          .eq('id', id).eq('business_id', businessId).select('*').maybeSingle(),
+        'Could not confirm the listing update. Refresh before retrying.')
+        setListings((current) => current.map((listing) => listing.id === id ? saved : listing))
+      }
+
+      await refreshAfterSave()
+    } catch (error) {
+      addToast({
+        title: error instanceof Error ? error.message : 'Could not confirm the listing change. Refresh before retrying.',
+        type: 'error',
+        variant: 'compact',
+      })
+    } finally {
+      pendingListings.current.delete(id)
+    }
   }
 
-  const toggleFeatured = async (listing: Listing) => {
-    const supabase = createClient()
-    await supabase.from('listings').update({ is_featured: !listing.is_featured }).eq('id', listing.id)
-    fetchListings()
-  }
+  const deleteListing = (id: string) => mutateListing(id)
+  const toggleFeatured = (listing: Listing) => mutateListing(listing.id, { is_featured: !listing.is_featured })
+  const toggleActive = (listing: Listing) => mutateListing(listing.id, { is_active: !listing.is_active })
 
-  const toggleActive = async (listing: Listing) => {
-    const supabase = createClient()
-    await supabase.from('listings').update({ is_active: !listing.is_active }).eq('id', listing.id)
-    fetchListings()
+  const clearFilters = () => {
+    setSearchQuery('')
+    setStatusFilter('all')
+    setTypeFilter('all')
   }
 
   // Listing management is fused with the built-in website builder. When the
@@ -232,7 +271,7 @@ export default function ListingsPage() {
           <div className="bg-card border border-dashed rounded-2xl py-24 text-center">
              <Building2 className="w-12 h-12 text-muted/20 mx-auto mb-4" />
              <p className="text-muted-foreground font-medium">No properties found.</p>
-             <button onClick={() => {setSearchQuery(''); setStatusFilter('all')}} className="text-primary text-sm hover:underline mt-2">Clear filters</button>
+             <button onClick={clearFilters} className="text-primary text-sm hover:underline mt-2">Clear filters</button>
           </div>
         ) : (
           <div className="grid gap-4">
