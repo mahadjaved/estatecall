@@ -21,6 +21,7 @@ import {
   Workflow,
   type LucideIcon,
 } from 'lucide-react'
+import { AssistantWidget } from '@/components/assistant/assistant-widget'
 import { ModeToggle } from '@/components/mode-toggle'
 import { GlobalSearch } from '@/components/global-search'
 import { NotificationsBell } from '@/components/notifications-bell'
@@ -89,6 +90,11 @@ const PAGE_INFO: Record<string, PageInfo> = {
     description: 'Build and customize your public website.',
     icon: Globe,
   },
+  '/admin/whatsapp': {
+    label: 'WhatsApp',
+    description: 'Manage your WhatsApp conversations.',
+    icon: MessageSquare,
+  },
   '/admin/tickets': {
     label: 'Tickets',
     description: 'Manage support conversations.',
@@ -111,8 +117,6 @@ const PAGE_INFO: Record<string, PageInfo> = {
   },
 }
 
-const EXCLUDED_PREFIXES = ['/admin/whatsapp']
-
 /**
  * The dashboard's scroll container — see scrollport in
  * `src/app/(dashboard)/main-container.tsx`. Selected by attribute rather than
@@ -134,10 +138,6 @@ export default function DashboardHeader() {
   const collapsed = useSidebarCollapsed()
   const sticky = useStickySidebar()
   const dock = useDockMode()
-
-  if (EXCLUDED_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
-    return null
-  }
 
   const page = getPageInfo(pathname)
   const PageIcon = page.icon
@@ -239,6 +239,7 @@ export default function DashboardHeader() {
               <TooltipContent>Return to public site</TooltipContent>
             </Tooltip>
           </TooltipProvider>
+          <AssistantWidget />
           <NotificationsBell />
           <ModeToggle />
         </div>

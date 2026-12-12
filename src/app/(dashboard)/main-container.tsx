@@ -1,63 +1,30 @@
 'use client'
 
 import { usePathname } from 'next/navigation'
-import {
-  getAssistantAnchor,
-  reservesOrbClearance,
-  type AssistantAnchor,
-} from '@/components/assistant/placement'
-import { useIsMobile } from '@/components/ui/sidebar'
-import { useAssistantAccess } from '@/hooks/use-assistant-access'
 import { useDockMode } from '@/hooks/use-dock-mode'
 import { useSidebarCollapsed } from '@/hooks/use-sidebar-collapsed'
 import { useStickySidebar } from '@/hooks/use-sticky-sidebar'
 import { cn } from '@/lib/utils'
 
-/**
- * Routes that render their own full-viewport chrome and must not sit inside
- * the centred, padded dashboard container.
- *
- * The WhatsApp inbox is a faithful WhatsApp Web clone — it needs edge-to-edge
- * width and its own internal panel borders, so the standard page gutter would
- * make it look like a cramped card instead of an app.
- */
-const FULL_BLEED_ROUTES = ['/admin/whatsapp', '/admin/website']
-
-/**
- * Routes where the floating header pills are not rendered at all — so no top
- * space is reserved for them either.
- */
-const NO_HEADER_ROUTES = ['/admin/whatsapp']
-
-/**
- * Bottom padding that lets the last row of a scrolling page clear the
- * assistant's orb: the orb's distance from the edge (`ANCHOR_BOTTOM_REM`), its
- * own 3.5rem, and 0.5rem of air. It does not count on a page having bottom
- * padding of its own, because not every page does.
- */
-const ORB_CLEARANCE_PADDING: Record<AssistantAnchor, string> = {
-  corner: 'pb-[5.5rem]',
-  'above-nav-button': 'pb-[9.25rem]',
-  'above-dock': 'pb-[9.5rem]',
-}
+// These pages handle their own viewport layout inside the dashboard shell.
+const FULL_BLEED_ROUTES = ['/admin/whatsapp', '/admin/website', '/admin/calendar']
 
 export default function DashboardMain({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const collapsed = useSidebarCollapsed()
   const sticky = useStickySidebar()
   const dock = useDockMode()
-  const navButton = useIsMobile() && !dock
-  const assistant = useAssistantAccess()
+  const calendar = pathname === '/admin/calendar'
   const fullBleed = FULL_BLEED_ROUTES.some((route) => pathname.startsWith(route))
-  const headerless = NO_HEADER_ROUTES.some((route) => pathname.startsWith(route))
 
   if (fullBleed) {
     return (
       <main
         data-dashboard-scroll
         className={cn(
-          'flex-1 min-h-0 overflow-hidden flex flex-col',
-          !headerless && 'pt-16',
+          'flex-1 min-h-0 overflow-hidden flex flex-col pt-16',
+          // Keep sticky calendar rows below the dashboard header and its search results.
+          calendar && 'isolate',
           dock && 'pb-[5.25rem]'
         )}
       >
@@ -85,29 +52,13 @@ export default function DashboardMain({ children }: { children: React.ReactNode 
   // and generous bottom padding keeps scrolled content clear of the dock.
   const useFloatingGutter = !dock && collapsed && !sticky
 
-  // The assistant's orb floats over the bottom-right corner, which is where
-  // every table keeps its Previous / Next buttons. Scrolling pages leave room
-  // below their content so the last row can be scrolled clear of it. Pages
-  // sized to the viewport opt out and the orb moves instead (see placement.ts).
-  // Without the orb (the assistant is off for this person, or access is still
-  // loading) the classes below are exactly what they were before it existed.
-  const orbClearance =
-    assistant.available && reservesOrbClearance(pathname)
-      ? ORB_CLEARANCE_PADDING[getAssistantAnchor({ dock, navButton })]
-      : null
-
   return (
     // `data-dashboard-scroll` is the hook the header's progressive blur watches
     // for its reveal — it is the element that actually scrolls.
     <main data-dashboard-scroll className="flex-1 overflow-y-auto">
       {useFloatingGutter ? (
         <div
-          className={cn(
-            'w-full max-w-[1400px] mx-auto pl-3 pr-4',
-            orbClearance ?? 'pb-4',
-            'pt-20 lg:pr-8',
-            !orbClearance && 'lg:pb-8'
-          )}
+          className="mx-auto w-full max-w-[1400px] pb-4 pl-3 pr-4 pt-20 lg:pb-8 lg:pr-8"
         >
           {children}
         </div>
@@ -115,7 +66,7 @@ export default function DashboardMain({ children }: { children: React.ReactNode 
         <div
           className={cn(
             'container mx-auto px-4 pt-20 lg:px-8',
-            orbClearance ?? (dock ? 'pb-24 lg:pb-28' : 'pb-4 lg:pb-8')
+            dock ? 'pb-24 lg:pb-28' : 'pb-4 lg:pb-8'
           )}
         >
           {children}

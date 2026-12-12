@@ -1,20 +1,18 @@
 'use client'
 
 import dynamic from 'next/dynamic'
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Sparkles } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { AnimatePresence, MotionConfig } from 'framer-motion'
-import { useIsMobile } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAssistantAccess } from '@/hooks/use-assistant-access'
-import { useDockMode } from '@/hooks/use-dock-mode'
 import { useAssistantStore } from '@/store/assistant'
 import { cn } from '@/lib/utils'
-import { AssistantOrb, type AssistantOrbState } from './assistant-orb'
-import { ANCHOR_BOTTOM_REM, getAssistantAnchor } from './placement'
-import { useOrbPosition } from './use-orb-position'
 
-// The panel is only needed once the orb is used, so it loads on demand (and
-// is warmed up as soon as the pointer or focus reaches the orb).
+// The panel is only needed once the trigger is used, so it loads on demand (and
+// is warmed up as soon as the pointer or focus reaches the trigger).
 const loadPanel = () => import('./assistant-panel')
 const AssistantPanel = dynamic(loadPanel, { ssr: false })
 
@@ -33,20 +31,16 @@ function isShortcut(event: KeyboardEvent): boolean {
 }
 
 /**
- * Whether a click on the orb would reach it. It would not while something
+ * Whether a click on the trigger would reach it. It would not while something
  * modal is laid over the page: a dialog, a confirmation, the phone navigation.
  */
-function isReachable(orb: HTMLElement | null): boolean {
-  if (!orb) return false
-  const box = orb.getBoundingClientRect()
+function isReachable(trigger: HTMLElement | null): boolean {
+  if (!trigger) return false
+  const box = trigger.getBoundingClientRect()
   const topmost = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
-  return topmost !== null && orb.contains(topmost)
+  return topmost !== null && trigger.contains(topmost)
 }
 
-/**
- * The in-app assistant: an orb in the bottom-right corner of every dashboard
- * page, and the panel it opens. Mounted once in the dashboard layout.
- */
 export function AssistantWidget() {
   const { available, isOwner } = useAssistantAccess()
   if (!available) return null
@@ -54,19 +48,16 @@ export function AssistantWidget() {
 }
 
 function AssistantLauncher({ isOwner }: { isOwner: boolean }) {
-  const dock = useDockMode()
-  // Phones get a floating navigation button in this corner instead of a sidebar.
-  const navButton = useIsMobile() && !dock
   const open = useAssistantStore((state) => state.open)
   const thinking = useAssistantStore((state) => state.thinking)
   const listening = useAssistantStore((state) => state.listening)
   const setOpen = useAssistantStore((state) => state.setOpen)
 
   const rootRef = useRef<HTMLDivElement>(null)
-  const orbRef = useRef<HTMLButtonElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   /** What had focus when the panel opened, so closing can hand it back. */
   const returnFocusRef = useRef<HTMLElement | null>(null)
-  /** Set while the orb holds focus it was handed, so that does not raise its tooltip. */
+  /** Set while the trigger holds focus it was handed, so that does not raise its tooltip. */
   const quietFocusRef = useRef(false)
   const [openCount, setOpenCount] = useState(0)
   const [hint, setHint] = useState(false)
@@ -83,16 +74,16 @@ function AssistantLauncher({ isOwner }: { isOwner: boolean }) {
     function onKeyDown(event: KeyboardEvent) {
       const state = useAssistantStore.getState()
       if (isShortcut(event)) {
-        event.preventDefault()
-        // The shortcut does what a click on the orb would. Under a dialog it
-        // does nothing, rather than opening the panel where it cannot be used.
-        if (isReachable(orbRef.current)) state.setOpen(!state.open)
+        if (isReachable(triggerRef.current)) {
+          event.preventDefault()
+          state.setOpen(!state.open)
+        }
         return
       }
       if (
         event.key === 'Escape' &&
         state.open &&
-        rootRef.current?.contains(document.activeElement)
+        (rootRef.current?.contains(document.activeElement) || document.activeElement === triggerRef.current)
       ) {
         state.setOpen(false)
       }
@@ -120,7 +111,7 @@ function AssistantLauncher({ isOwner }: { isOwner: boolean }) {
   )
 
   // Closing hands focus back, to that element if it is still on the page and
-  // otherwise to the orb — unless the user had already moved on to something
+  // otherwise to the trigger — unless the user had already moved on to something
   // outside the assistant.
   useEffect(() => {
     if (open) {
@@ -128,85 +119,68 @@ function AssistantLauncher({ isOwner }: { isOwner: boolean }) {
       return
     }
     const active = document.activeElement
-    if (!rootRef.current?.contains(active) || active === orbRef.current) return
+    if (!rootRef.current?.contains(active) || active === triggerRef.current) return
     const previous = returnFocusRef.current
-    const target = previous?.isConnected ? previous : orbRef.current
-    quietFocusRef.current = target === orbRef.current
+    const target = previous?.isConnected ? previous : triggerRef.current
+    quietFocusRef.current = target === triggerRef.current
     target?.focus({ preventScroll: true })
   }, [open])
 
-  // The orb rests at its anchor unless the page has a control row there, in
-  // which case it sits just above that row.
-  const anchor = getAssistantAnchor({ dock, navButton })
-  const measuredBottom = useOrbPosition(orbRef, anchor)
-  const bottom = measuredBottom === null ? `${ANCHOR_BOTTOM_REM[anchor]}rem` : `${measuredBottom}px`
-  const orbState: AssistantOrbState = thinking
-    ? 'thinking'
-    : listening
-      ? 'listening'
-      : open
-        ? 'open'
-        : 'idle'
-
   return (
-    // Transform animations inside the assistant stop for people who ask their
-    // system for reduced motion; fades stay.
     <MotionConfig reducedMotion="user">
-      <div
-        ref={rootRef}
-        data-assistant-root
-        // Below dialogs, sheets and the phone navigation button (z-50); above
-        // the dock (z-30) and the page.
-        // `--assistant-bottom` is also what the panel sizes itself against on
-        // short screens.
-        className="pointer-events-none fixed bottom-[var(--assistant-bottom)] right-4 z-40 flex flex-col items-end gap-3 transition-[bottom] duration-200 ease-out motion-reduce:transition-none lg:right-6"
-        style={{ '--assistant-bottom': bottom } as CSSProperties}
+      <Tooltip
+        open={hint && !open}
+        onOpenChange={(next) => setHint(next && !quietFocusRef.current)}
       >
-        <AnimatePresence>
-          {open && (
-            <AssistantPanel
-              key="panel"
-              id={PANEL_ID}
-              isOwner={isOwner}
-              openCount={openCount}
-              onClose={() => setOpen(false)}
-            />
-          )}
-        </AnimatePresence>
+        <TooltipTrigger asChild>
+          <Button
+            ref={triggerRef}
+            type="button"
+            variant="outline"
+            size="icon"
+            className={cn('glass-pill relative size-9 shrink-0 rounded-full', open && 'text-primary')}
+            aria-label="AI assistant"
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            aria-controls={open ? PANEL_ID : undefined}
+            onClick={() => setOpen(!open)}
+            onPointerEnter={() => {
+              quietFocusRef.current = false
+              void loadPanel()
+            }}
+            onFocus={() => void loadPanel()}
+            onBlur={() => {
+              quietFocusRef.current = false
+            }}
+          >
+            <Sparkles />
+            {(thinking || listening) && <span aria-hidden className="absolute right-1 top-1 size-1.5 rounded-full bg-primary" />}
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent className="flex items-center gap-2 text-xs">
+          AI assistant
+          <kbd className="rounded border border-border bg-muted px-1 py-px font-sans text-[10px] font-medium text-muted-foreground">
+            {modifier} J
+          </kbd>
+        </TooltipContent>
+      </Tooltip>
 
-        <Tooltip
-          open={hint && !open}
-          onOpenChange={(next) => setHint(next && !quietFocusRef.current)}
-        >
-          <TooltipTrigger asChild>
-            <AssistantOrb
-              ref={orbRef}
-              state={orbState}
-              aria-label="Assistant"
-              aria-haspopup="dialog"
-              aria-expanded={open}
-              aria-controls={open ? PANEL_ID : undefined}
-              onClick={() => setOpen(!open)}
-              onPointerEnter={() => {
-                quietFocusRef.current = false
-                void loadPanel()
-              }}
-              onFocus={() => void loadPanel()}
-              onBlur={() => {
-                quietFocusRef.current = false
-              }}
-              // Centred over the phone navigation button, which is 0.5rem narrower.
-              className={cn(navButton && 'mr-1')}
-            />
-          </TooltipTrigger>
-          <TooltipContent side="left" sideOffset={10} className="flex items-center gap-2 text-xs">
-            Assistant
-            <kbd className="rounded border border-border bg-muted px-1 py-px font-sans text-[10px] font-medium text-muted-foreground">
-              {modifier} J
-            </kbd>
-          </TooltipContent>
-        </Tooltip>
-      </div>
+      {typeof document !== 'undefined' && createPortal(
+        <div ref={rootRef} data-assistant-root className="pointer-events-none fixed right-4 top-14 z-40 lg:right-8">
+          <AnimatePresence>
+            {open && (
+              <AssistantPanel
+                key="panel"
+                id={PANEL_ID}
+                isOwner={isOwner}
+                openCount={openCount}
+                onClose={() => setOpen(false)}
+              />
+            )}
+          </AnimatePresence>
+        </div>,
+        document.body
+      )}
     </MotionConfig>
   )
 }

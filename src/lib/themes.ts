@@ -2,8 +2,8 @@
  * Accent color theme — single source of truth for Settings → Appearance.
  *
  * Supports:
- *   - the built-in Teal preset (the app default)
- *   - any custom hex the admin picks (stored as `custom:<hex>`)
+ *   - named presets, including Teal as the default
+ *   - previously saved custom colors and monochrome
  *
  * Light/dark adaptation is handled at apply-time by deriving HSL triples
  * with different luminance so contrast stays readable in both modes.
@@ -13,7 +13,7 @@ export const ACCENT_STORAGE_KEY = 'estatecall.accent'
 export const DEFAULT_ACCENT_HEX = '#0d7377'
 export const DEFAULT_ACCENT_ID = 'teal'
 
-/** Built-in presets shown as chips. Only Teal is kept as a named preset. */
+/** Built-in presets shown in Appearance. */
 export interface AccentPreset {
   id: string
   name: string
@@ -25,9 +25,14 @@ export const ACCENT_PRESETS: ReadonlyArray<AccentPreset> = [
   {
     id: 'teal',
     name: 'Teal',
-    tagline: "The app's default — calm, professional.",
+    tagline: 'Default accent',
     hex: DEFAULT_ACCENT_HEX,
   },
+  { id: 'green', name: 'Green', tagline: '#15bd0f', hex: '#15bd0f' },
+  { id: 'blue', name: 'Blue', tagline: '#0f69bd', hex: '#0f69bd' },
+  { id: 'purple', name: 'Purple', tagline: '#771cbd', hex: '#771cbd' },
+  { id: 'yellow', name: 'Yellow', tagline: '#d1c000', hex: '#d1c000' },
+  { id: 'red', name: 'Red', tagline: '#d10000', hex: '#d10000' },
 ]
 
 export type AccentValue =
@@ -37,37 +42,21 @@ export type AccentValue =
 
 /** Parse a stored accent string into a structured value. */
 export function parseAccent(raw: string | null | undefined): AccentValue {
-  if (!raw) return { kind: 'preset', id: DEFAULT_ACCENT_ID, hex: DEFAULT_ACCENT_HEX }
-
   if (raw === 'monochrome') return { kind: 'monochrome' }
 
-  if (raw.startsWith('custom:')) {
-    const hex = normalizeHex(raw.slice('custom:'.length))
-    if (hex) return { kind: 'custom', hex }
-    return { kind: 'preset', id: DEFAULT_ACCENT_ID, hex: DEFAULT_ACCENT_HEX }
-  }
+  const named = ACCENT_PRESETS.find(({ id }) => id === raw)
+  if (named) return { kind: 'preset', id: named.id, hex: named.hex }
 
-  // Legacy hard-coded ids (violet/emerald/amber/rose) → treat as custom hex
-  // so existing localStorage values keep working after the picker redesign.
   const legacy: Record<string, string> = {
-    teal: DEFAULT_ACCENT_HEX,
     violet: '#7c3aed',
     emerald: '#059669',
     amber: '#d97706',
     rose: '#e11d48',
   }
-  if (legacy[raw]) {
-    if (raw === 'teal') return { kind: 'preset', id: 'teal', hex: DEFAULT_ACCENT_HEX }
-    return { kind: 'custom', hex: legacy[raw] }
-  }
-
-  // Bare hex stored directly
-  const hex = normalizeHex(raw)
+  const hex = raw ? normalizeHex(raw.startsWith('custom:') ? raw.slice(7) : legacy[raw] ?? raw) : null
   if (hex) {
-    if (hex.toLowerCase() === DEFAULT_ACCENT_HEX.toLowerCase()) {
-      return { kind: 'preset', id: 'teal', hex: DEFAULT_ACCENT_HEX }
-    }
-    return { kind: 'custom', hex }
+    const matching = ACCENT_PRESETS.find((preset) => preset.hex === hex)
+    return matching ? { kind: 'preset', id: matching.id, hex } : { kind: 'custom', hex }
   }
 
   return { kind: 'preset', id: DEFAULT_ACCENT_ID, hex: DEFAULT_ACCENT_HEX }
@@ -152,9 +141,9 @@ export function foregroundForHex(hex: string): string {
   // luminance threshold is unreliable for saturated colours, especially when
   // a theme-adjusted shade no longer has the luminance of the picked hex.
   const luminance = relativeLuminance(hex)
-  const blackContrast = (luminance + 0.05) / 0.05
+  const darkContrast = (luminance + 0.05) / (relativeLuminance('#1a1a1a') + 0.05)
   const whiteContrast = 1.05 / (luminance + 0.05)
-  return blackContrast >= whiteContrast ? '0 0% 10%' : '0 0% 100%'
+  return darkContrast >= whiteContrast ? '0 0% 10%' : '0 0% 100%'
 }
 
 /**
@@ -188,9 +177,13 @@ export function deriveAccentTokens(hex: string): {
   }
 
   const lightS = Math.min(94, Math.max(48, s + 8))
-  const lightL = Math.min(44, Math.max(26, l - 8))
+  let lightL = Math.min(44, Math.max(26, l - 8))
   const darkS = Math.min(82, Math.max(36, s - 10))
-  const darkL = Math.min(68, Math.max(52, l + 14))
+  let darkL = Math.min(68, Math.max(52, l + 14))
+
+  // Leave headroom for translucent hover backgrounds and accent-tinted cards.
+  while (contrastRatio(hslToApproxHex(h, lightS, lightL), '#f2f3f4') < 6) lightL--
+  while (contrastRatio(hslToApproxHex(h, darkS, darkL), '#242424') < 6) darkL++
 
   const lightPrimary = `${h} ${lightS}% ${lightL}%`
   const darkPrimary = `${h} ${darkS}% ${darkL}%`
@@ -207,29 +200,27 @@ export function deriveAccentTokens(hex: string): {
   }
 }
 
-function hslToApproxHex(h: number, s: number, l: number): string {
-  const ss = s / 100
-  const ll = l / 100
-  const c = (1 - Math.abs(2 * ll - 1)) * ss
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1))
-  const m = ll - c / 2
-  let rp = 0
-  let gp = 0
-  let bp = 0
-  if (h < 60) [rp, gp, bp] = [c, x, 0]
-  else if (h < 120) [rp, gp, bp] = [x, c, 0]
-  else if (h < 180) [rp, gp, bp] = [0, c, x]
-  else if (h < 240) [rp, gp, bp] = [0, x, c]
-  else if (h < 300) [rp, gp, bp] = [x, 0, c]
-  else [rp, gp, bp] = [c, 0, x]
-  const to = (n: number) =>
-    Math.round((n + m) * 255)
-      .toString(16)
-      .padStart(2, '0')
-  return `#${to(rp)}${to(gp)}${to(bp)}`
+function contrastRatio(a: string, b: string): number {
+  const first = relativeLuminance(a)
+  const second = relativeLuminance(b)
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05)
 }
 
-/** Apply accent CSS variables on <html>. Safe to call on the server (no-op). 
+function hslToApproxHex(h: number, s: number, l: number): string {
+  const saturation = s / 100
+  const lightness = l / 100
+  const amplitude = saturation * Math.min(lightness, 1 - lightness)
+
+  function channel(offset: number) {
+    const hue = (offset + h / 30) % 12
+    const value = lightness - amplitude * Math.max(Math.min(hue - 3, 9 - hue, 1), -1)
+    return Math.round(255 * value).toString(16).padStart(2, '0')
+  }
+
+  return '#' + channel(0) + channel(8) + channel(4)
+}
+
+/** Apply accent CSS variables on <html>. Safe to call on the server (no-op).
  * Respects monochrome — when monochrome class is present, accent changes are ignored to keep grayscale.
  */
 export function applyAccentToDocument(value: AccentValue) {
@@ -246,8 +237,8 @@ export function applyAccentToDocument(value: AccentValue) {
     root.style.removeProperty('--primary')
     root.style.removeProperty('--primary-foreground')
     root.style.removeProperty('--ring')
-    const tag = document.getElementById('estatecall-accent-style')
-    if (tag) tag.remove()
+    root.style.removeProperty('--estatecall-dark-primary')
+    root.style.removeProperty('--estatecall-dark-primary-foreground')
     root.setAttribute('data-accent', 'monochrome')
     root.setAttribute('data-accent-hex', value.kind === 'monochrome' ? '' : value.hex)
     return
@@ -256,24 +247,11 @@ export function applyAccentToDocument(value: AccentValue) {
   // Colored accent (preset or custom): drop grayscale and apply the hue.
   root.classList.remove('monochrome')
   const tokens = deriveAccentTokens(value.hex)
-  root.style.setProperty('--primary', tokens.light.primary)
-  root.style.setProperty('--primary-foreground', tokens.light.foreground)
-  root.style.setProperty('--ring', tokens.light.ring)
-  // Dark overrides live on a style tag so `.dark` class still wins without
-  // needing a data-accent attribute for every possible hex.
-  let tag = document.getElementById('estatecall-accent-style') as HTMLStyleElement | null
-  if (!tag) {
-    tag = document.createElement('style')
-    tag.id = 'estatecall-accent-style'
-    document.head.appendChild(tag)
-  }
-  tag.textContent = `
-    .dark {
-      --primary: ${tokens.dark.primary};
-      --primary-foreground: ${tokens.dark.foreground};
-      --ring: ${tokens.dark.ring};
-    }
-  `
+  root.style.setProperty('--primary', `var(--estatecall-mode-primary, ${tokens.light.primary})`)
+  root.style.setProperty('--primary-foreground', `var(--estatecall-mode-primary-foreground, ${tokens.light.foreground})`)
+  root.style.setProperty('--ring', 'var(--primary)')
+  root.style.setProperty('--estatecall-dark-primary', tokens.dark.primary)
+  root.style.setProperty('--estatecall-dark-primary-foreground', tokens.dark.foreground)
   root.setAttribute('data-accent', value.kind === 'preset' ? value.id : 'custom')
   root.setAttribute('data-accent-hex', value.hex)
 }
