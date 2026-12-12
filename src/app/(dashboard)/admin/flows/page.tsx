@@ -99,7 +99,7 @@ export default function FlowsPage() {
         setCreating(null)
       }
     },
-    [router]
+    [navigate]
   )
 
   // Global search's "Create new flow" result lands here with
