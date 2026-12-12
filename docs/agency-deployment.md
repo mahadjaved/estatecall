@@ -62,6 +62,7 @@ migrations/zz_private_crm_public_access.sql
 migrations/add_crm_client_identity.sql
 migrations/add_crm_client_operations.sql
 migrations/add_crm_client_timeline.sql
+migrations/add_crm_opportunities_and_tasks.sql
 ```
 <!-- fresh-migrations:end -->
 

@@ -171,6 +171,7 @@ export async function sendTemplateMessage(
 }
 
 export interface ApprovedTemplate {
+  category?: string
   id: string
   name: string
   language: string
@@ -203,7 +204,7 @@ export interface TemplateSendComponent {
 
 export async function fetchApprovedTemplates(wabaId: string, accessToken: string, after?: string, name?: string) {
   const query = new URLSearchParams({
-    fields: 'id,name,language,status,components',
+    fields: 'id,name,language,status,components,category',
     status: 'APPROVED',
     limit: '100',
   })

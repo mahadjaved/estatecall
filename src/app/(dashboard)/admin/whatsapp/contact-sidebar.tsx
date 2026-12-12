@@ -15,6 +15,8 @@ import {
   X,
 } from 'lucide-react'
 import { ORB_CLEARANCE, useOrbClearance } from '@/hooks/use-assistant-corner'
+import { ClientWorkDialog } from '@/components/crm/client-work-dialog'
+import { useModuleAccess } from '@/hooks/use-business-access'
 import { Avatar, WA, contactAddress } from './ui'
 import type { Conversation, ContactNote, LeadRef, Tag } from './types'
 
@@ -29,6 +31,7 @@ const SWATCHES = ['#25D366', '#2563eb', '#f59e0b', '#ef4444', '#8b5cf6', '#0891b
 
 export default function ContactSidebar({ conversation, readOnly = false, onClose, onUpdated }: Props) {
   const scrollRef = useOrbClearance()
+  const { canView: canViewClients } = useModuleAccess('clients')
   const [loading, setLoading] = useState(true)
   const [tags, setTags] = useState<Tag[]>([])
   const [allTags, setAllTags] = useState<Tag[]>([])
@@ -202,6 +205,7 @@ export default function ContactSidebar({ conversation, readOnly = false, onClose
           gap: '20px',
         }}
       >
+        {!loading && lead && canViewClients && <ClientWorkDialog key={lead.id} clientId={lead.id} clientName={lead.name} />}
         {loading ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: '30px' }}>
             <Loader2 className="w-5 h-5 animate-spin" style={{ color: WA.icon }} />

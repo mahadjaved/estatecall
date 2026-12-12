@@ -411,3 +411,175 @@ async function testNativeVoiceClientLinks(db) {
   assert.equal(result.rows.length,1)
   assert.equal(result.rows[0].lead_id,result.rows[0].booked_lead)
 }
+
+test('Phase 5 keeps buyer and seller work independent and completes next actions once', async (t) => {
+  const db = await createFixture()
+  t.after(() => db.close())
+  await replay(db, manifest)
+  await seedAgencyRows(db)
+  const { rows: assigned } = await db.query("SELECT id,status FROM leads WHERE business_id=$1 AND name='A assigned'", [agencyA])
+  const clientId = assigned[0].id
+  const { randomUUID } = require('node:crypto')
+  const dueAt = new Date(Date.now() + 86_400_000).toISOString()
+  const nextAction = { title: 'Call the client', kind: 'call', dueAt, timezone: 'Asia/Karachi' }
+  const makeOpportunity = (intent, overrides = {}) => ({
+    intent, title: 'Client ' + intent, stage: intent === 'buyer' ? 'active_search' : 'listing_preparation',
+    nextAction, requirements: {
+      currency: 'PKR', budgetMin: 100000, budgetMax: 150000, bedrooms: 3, details: { areas: ['Gulberg'] },
+    },
+    ...overrides,
+  })
+  const command = (action, payload, { requestId = randomUUID(), actor = ownerA, agency = agencyA } = {}) =>
+    asRole(db, 'service_role', null, async (tx) => {
+      const { rows } = await tx.query('SELECT crm_work_command($1,$2,$3,$4,$5,$6) AS result',
+        [agency, actor, clientId, requestId, action, JSON.stringify(payload)])
+      return rows[0].result
+    })
+
+  const buyerRequest = randomUUID()
+  const buyer = await command('create', makeOpportunity('buyer', { ownerId: agent }), { requestId: buyerRequest })
+  assert.deepEqual(await command('create', makeOpportunity('buyer', { ownerId: agent }), { requestId: buyerRequest }), buyer)
+  await assert.rejects(command('create', makeOpportunity('seller'), { requestId: buyerRequest }), /request_mismatch/)
+  const seller = await command('create', makeOpportunity('seller'))
+  assert.notEqual(buyer.opportunityId, seller.opportunityId)
+  assert.notEqual(buyer.taskId, seller.taskId)
+  assert.equal((await db.query('SELECT status FROM leads WHERE id=$1', [clientId])).rows[0].status, assigned[0].status)
+  assert.equal((await db.query('SELECT count(*) FROM crm_requirements')).rows[0].count, 2)
+
+  await assert.rejects(command('create', makeOpportunity('buyer', { ownerId: viewer })), /ineligible_owner/)
+  await assert.rejects(command('create', makeOpportunity('buyer'), { actor: ownerB, agency: agencyB }), /client_unavailable/)
+  await assert.rejects(command('create', makeOpportunity('buyer'), { actor: viewer }), /client_unavailable/)
+  await assert.rejects(command('create', makeOpportunity('seller', { stage: 'active_search' })), { code: '23514' })
+  await assert.rejects(command('create', makeOpportunity('seller', {
+    requirements: { currency: 'PKR', budgetMin: 200, budgetMax: 100 },
+  })), { code: '23514' })
+  await assert.rejects(asRole(db, 'service_role', null, (tx) =>
+    tx.query('UPDATE crm_tasks SET is_primary=false WHERE id=$1',[buyer.taskId])), /primary_action_required/)
+
+  await command('task_defer', { taskId: buyer.taskId, version: 1, dueAt, timezone: 'Asia/Karachi' }, { actor: agent })
+  const snoozed = await db.query('SELECT state,due_at,timezone,version FROM crm_tasks WHERE id=$1',[buyer.taskId])
+  assert.deepEqual(snoozed.rows.map((row) => [row.state,row.timezone,row.version]), [['snoozed','Asia/Karachi',2]])
+  assert.equal(new Date(snoozed.rows[0].due_at).toISOString(), dueAt)
+
+  await assert.rejects(command('task_complete', { taskId: buyer.taskId, version: 2, outcome: 'no_answer' }, { actor: agent }), /primary_action_required/)
+  await assert.rejects(command('task_complete', { taskId: buyer.taskId, version: 2, nextAction }, { actor: agent }), /call_outcome_required/)
+  const complete = { taskId: buyer.taskId, version: 2, outcome: 'left_voicemail', stage: 'viewing',
+    notes: 'Requested a callback.', nextAction: { ...nextAction, title: 'Arrange viewing', kind: 'arrange_viewing' } }
+  const completeId = randomUUID()
+  const first = await command('task_complete', complete, { actor: agent, requestId: completeId })
+  assert.deepEqual(await command('task_complete', complete, { actor: agent, requestId: completeId }), first)
+  await assert.rejects(command('task_complete', complete, { actor: agent }), /stale_work/)
+  const { rows: tasks } = await db.query('SELECT title,state,is_primary,outcome FROM crm_tasks WHERE opportunity_id=$1 ORDER BY state', [buyer.opportunityId])
+  assert.deepEqual(tasks, [
+    { title: 'Call the client', state: 'completed', is_primary: true, outcome: 'left_voicemail' },
+    { title: 'Arrange viewing', state: 'open', is_primary: true, outcome: null },
+  ])
+  assert.equal((await db.query("SELECT count(*) FROM crm_activities WHERE kind='call_logged'")).rows[0].count,1)
+  assert.equal((await db.query('SELECT stage FROM crm_opportunities WHERE id=$1', [buyer.opportunityId])).rows[0].stage,'viewing')
+
+  await command('pause', { opportunityId: seller.opportunityId, version: 1, reason: 'Waiting for listing documents', reviewAt: dueAt, timezone: 'Asia/Karachi' })
+  const savedPause = await db.query('SELECT state,review_at FROM crm_opportunities WHERE id=$1',[seller.opportunityId])
+  assert.equal(savedPause.rows[0].state,'paused')
+  assert.equal(new Date(savedPause.rows[0].review_at).toISOString(),dueAt)
+  await command('reopen', { opportunityId: seller.opportunityId, version: 2, nextAction })
+  await command('reassign', { opportunityId: seller.opportunityId, version: 3, ownerId: agent })
+  const moved = await db.query("SELECT assigned_to FROM crm_tasks WHERE opportunity_id=$1 AND state='open'",[seller.opportunityId])
+  assert.deepEqual(moved.rows,[{ assigned_to: agent }])
+  await command('close', { opportunityId: seller.opportunityId, version: 4, state: 'lost', reason: 'Client paused sale indefinitely' }, { actor: agent })
+  assert.equal((await db.query('SELECT state FROM crm_opportunities WHERE id=$1',[seller.opportunityId])).rows[0].state,'lost')
+  const newSeller = await command('create', makeOpportunity('seller'))
+  assert.notEqual(newSeller.opportunityId,seller.opportunityId)
+
+  const optOut = { channel: 'whatsapp', purpose: 'marketing', status: 'opted_out', evidence: 'Client asked to stop marketing' }
+  const consentRequest = randomUUID()
+  await command('consent', optOut, { requestId: consentRequest })
+  await command('consent', optOut, { requestId: consentRequest })
+  await command('consent', { ...optOut, purpose: 'service', status: 'opted_in', evidence: 'Client confirmed viewing messages' })
+  await asRole(db, 'service_role', null, async (tx) => {
+    const { rows } = await tx.query("SELECT purpose,status FROM crm_current_consent($1,$2,'whatsapp')",[agencyA,clientId])
+    assert.deepEqual(rows,[{purpose:'marketing',status:'opted_out'},{purpose:'service',status:'opted_in'}])
+    const { rows: events } = await tx.query('SELECT count(*) FROM crm_consent_events')
+    assert.equal(events[0].count,2)
+  })
+})
+
+test('next-action dates use the selected timezone and reject ambiguous clock times', () => {
+  const { dueInstant, quickDueDate } = loadModule('src/lib/crm/work-dates.ts')
+  assert.equal(dueInstant('2027-01-02T09:00', 'Asia/Karachi'), '2027-01-02T04:00:00.000Z')
+  assert.equal(quickDueDate('Asia/Karachi', 1, Date.parse('2027-01-02T21:00:00Z')), '2027-01-04T09:00')
+  assert.throws(() => dueInstant('2027-03-14T02:30', 'America/New_York'), /does not exist/)
+  assert.throws(() => dueInstant('2027-11-07T01:30', 'America/New_York'), /occurs twice/)
+})
+
+test('WhatsApp consent keeps service and marketing decisions separate', async () => {
+  const { whatsappConsent, isBlockedTemplate } = loadModule('src/lib/crm/consent.ts')
+  const db = { rpc: async (name, input) => {
+    assert.equal(name, 'crm_current_consent')
+    assert.equal(input.p_channel, 'whatsapp')
+    return { data: [{ purpose: 'marketing', status: 'opted_out' }, { purpose: 'service', status: 'opted_in' }], error: null }
+  } }
+  assert.deepEqual(await whatsappConsent(db, agencyA, 'client'), { serviceBlocked: false, marketingBlocked: true })
+  assert.equal(isBlockedTemplate(true, 'MARKETING'), true)
+  assert.equal(isBlockedTemplate(true, undefined), true)
+  assert.equal(isBlockedTemplate(true, 'UTILITY'), false)
+  assert.equal(isBlockedTemplate(false, 'MARKETING'), false)
+  assert.equal(await whatsappConsent({ rpc: async () => ({ error: { message: 'unavailable' } }) }, agencyA, 'client'), null)
+})
+
+test('manual WhatsApp rejects an explicit opt-out before sending', async () => {
+  const contact = { id: 'contact-1', phone_number: '15550000000', lead_id: 'client-1', last_inbound_at: new Date().toISOString() }
+  const consent = loadModule('src/lib/crm/consent.ts')
+  let serviceBlocked = true
+  let templateLookups = 0
+  const db = {
+    from(table) {
+      assert.equal(table, 'contacts', 'opt-outs should stop before a send claim or write')
+      const query = {
+        select: () => query, eq: () => query, limit: () => query,
+        maybeSingle: async () => ({ data: contact }),
+      }
+      return query
+    },
+    rpc: async () => ({ data: [{ status: 'opted_out', purpose: serviceBlocked ? 'service' : 'marketing' }], error: null }),
+  }
+  const { POST } = loadModule('src/app/api/whatsapp/send/route.ts', {
+    '@/lib/business/require-role': {
+      requirePermission: async () => ({ isOwner: true, businessId: agencyA, userId: ownerA }), isDenied: () => false,
+    },
+    '@/lib/whatsapp/config': {
+      ensureConfigRow: async () => ({ phone_number_id: 'example-phone', access_token: 'example-key', waba_id: 'example-waba' }),
+      getWebhookUrl: () => 'https://agency.example/api/whatsapp/webhook',
+    },
+    '@/lib/whatsapp/graph': {
+      fetchApprovedTemplates: async () => {
+        templateLookups++
+        return { ok: true, data: { data: [{ id: 'template-1', name: 'newsletter', language: 'en', status: 'APPROVED', category: 'MARKETING' }] } }
+      },
+    },
+    '@/lib/whatsapp/interactive': { interactiveMessage: { safeParse: () => ({ success: false }) } },
+    '@/lib/whatsapp/templates': { templateComponents: () => [], renderTemplate: () => 'News' },
+    '@/lib/whatsapp/outbound': {
+      sendAndRecordText: async () => assert.fail('Service opt-out reached provider'),
+      sendAndRecordTemplate: async () => assert.fail('Marketing opt-out reached provider'),
+    },
+    '@/lib/whatsapp/media': {},
+    '@/lib/whatsapp/supabase': { createServiceClient: () => db },
+    '@/lib/crm/consent': consent,
+    '@/lib/crm/identity': {},
+    '@/lib/whatsapp/store': {},
+    '@/lib/flows/engine': {},
+  })
+  const send = (body) => POST({
+    json: async () => ({ contactId: contact.id, ...body }),
+    nextUrl: { origin: 'https://agency.example' },
+  })
+  const service = await send({ content: 'Your viewing is on Friday.' })
+  assert.equal(service.status, 403)
+  assert.match((await service.json()).error, /opted out of WhatsApp messages/)
+  assert.equal(templateLookups, 0)
+  serviceBlocked = false
+  const marketing = await send({ templateName: 'newsletter', templateId: 'template-1', templateLanguage: 'en' })
+  assert.equal(marketing.status, 403)
+  assert.match((await marketing.json()).error, /opted out of WhatsApp marketing/)
+  assert.equal(templateLookups, 1)
+})
