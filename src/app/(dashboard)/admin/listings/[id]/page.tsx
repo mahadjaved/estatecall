@@ -23,7 +23,7 @@ import { formatDate } from '@/lib/utils'
 import { LISTING_STATUSES, LISTING_TYPES, PROPERTY_TYPES, type Listing, type ListingStatus } from '@/types'
 import { ListingImage, ListingPrice, ListingStatusBadge, listingAddress } from '../listing-display'
 import ListingFormModal from '../listing-form-modal'
-import PhotoLightbox from '../photo-lightbox'
+import ListingPhotoDialog from '../listing-photo-dialog'
 
 export default function ListingDetailRoute() {
   const { id } = useParams<{ id: string }>()
@@ -369,7 +369,7 @@ function ListingDetailPage({ listingId }: { listingId: string }) {
       </div>
 
       {lightboxIndex !== null && photos.length > 0 && (
-        <PhotoLightbox photos={photos} initialIndex={lightboxIndex} returnFocus={galleryTrigger} onClose={() => setLightboxIndex(null)} />
+        <ListingPhotoDialog photos={photos} initialIndex={lightboxIndex} returnFocus={galleryTrigger} onClose={() => setLightboxIndex(null)} />
       )}
       {canEdit && editor && (
         <ListingFormModal
