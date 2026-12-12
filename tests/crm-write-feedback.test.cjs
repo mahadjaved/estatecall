@@ -25,9 +25,10 @@ function handlers(path, component, names, bindings) {
   const file = ts.createSourceFile(path, readSource(path), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
   const declaration = file.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === component)
   const definitions = declaration.body.statements
-    .flatMap((node) => ts.isVariableStatement(node) ? [...node.declarationList.declarations] : [])
+    .flatMap((node) => ts.isVariableStatement(node) ? [...node.declarationList.declarations]
+      : ts.isFunctionDeclaration(node) && node.name ? [node] : [])
     .filter((node) => names.includes(node.name.getText(file)))
-    .map((node) => 'const ' + node.getText(file))
+    .map((node) => ts.isFunctionDeclaration(node) ? node.getText(file) : 'const ' + node.getText(file))
   assert.equal(definitions.length, names.length)
   const factory = new Function(...Object.keys(bindings), toJavaScript(
     definitions.join('\n') + '\nreturn { ' + names.join(', ') + ' }',
@@ -88,9 +89,7 @@ function fixture({ result = { data: { id: 'saved-id' }, error: null }, user = { 
 }
 
 const clientForm = { name: ' Sarah ', email: 'sarah@example.test' }
-const viewingForm = { lead_name: 'Sarah', scheduled_at: '2027-01-01T15:00:00Z' }
 const clientSubmit = (f) => handlers(admin + '/leads/page.tsx', 'LeadsPage', ['onSubmit'], f.bindings).onSubmit
-const viewingSubmit = (f) => handlers(admin + '/appointments/page.tsx', 'AppointmentsPage', ['onSubmit'], f.bindings).onSubmit
 const hasSuccess = (f) => f.events.some((event) => event.toast?.type === 'success')
 
 test('client creation guards simultaneous submissions and confirms the returned row', async () => {
@@ -129,28 +128,50 @@ test('a committed client save reports a failed refresh separately', async () => 
   assert.ok(f.events.some((event) => event.toast?.type === 'info'))
 })
 
-test('failed viewing creation never creates a notification or resets the form', async () => {
-  const f = fixture({ result: { data: null, error: { message: 'denied' } } })
-  await viewingSubmit(f)(viewingForm)
-  assert.equal(f.events.some((event) => event.table === 'notifications' || event.reset), false)
-  assert.equal(hasSuccess(f), false)
+function viewingFixture({ canEdit = true, when = '2027-03-01T15:00', saveError, confirmation } = {}) {
+  const events = []
+  const bindings = {
+    canEdit, when, name: ' Sarah ', email: '', phone: '', notes: '', clientId: '', listingId: '', outcome: '',
+    appointment: undefined, contact: undefined, origin: 'viewings', kind: 'showing', duration: 45,
+    inFlight: { current: false }, requestKeys: { current: new Map() },
+    format: require('date-fns').format,
+    setSaving: (saving) => events.push({ saving }),
+    setError: (error) => events.push({ error }),
+    addToast: (toast) => events.push({ toast }),
+    onSaved: (saved) => events.push({ saved }),
+    bookingFeedback: (state) => state === 'failed' ? 'Confirmation could not be sent.' : '',
+    saveViewing: async (_keys, payload, feedback) => {
+      events.push({ payload })
+      if (saveError) throw new Error(saveError)
+      feedback(confirmation)
+      return { id: 'saved-viewing' }
+    },
+  }
+  const { submit } = handlers(admin + '/calendar/appointment-dialog.tsx', 'AppointmentDialog', ['submit'], bindings)
+  return { events, submit: () => submit({ preventDefault() {} }) }
+}
+
+test('failed viewing creation keeps the form open and releases the pending guard', async () => {
+  const f = viewingFixture({ saveError: 'Slot already taken' })
+  await f.submit()
+  assert.ok(f.events.some((event) => event.error === 'Slot already taken'))
+  assert.equal(f.events.some((event) => event.saved || event.toast), false)
+  assert.deepEqual(f.events.at(-1), { saving: false })
 })
 
 test('invalid viewing dates fail before any write', async () => {
-  const f = fixture()
-  await viewingSubmit(f)({ ...viewingForm, scheduled_at: 'invalid' })
-  assert.equal(f.events.some((event) => event.table), false)
-  assert.ok(f.events.some((event) => event.toast?.type === 'error'))
+  const f = viewingFixture({ when: 'invalid' })
+  await f.submit()
+  assert.equal(f.events.some((event) => event.payload), false)
+  assert.ok(f.events.some((event) => event.error))
 })
 
-test('viewing notification failure keeps the booking and references the saved viewing', async () => {
-  const f = fixture({ notificationError: { message: 'notifications unavailable' } })
-  await viewingSubmit(f)(viewingForm)
-  const writes = f.events.filter((event) => event.table)
-  assert.deepEqual(writes.map((write) => write.table), ['appointments', 'notifications'])
-  assert.equal(writes[1].payload.ref_id, 'saved-id')
-  assert.ok(hasSuccess(f))
-  assert.ok(f.events.some((event) => event.open === false))
+test('viewing notification failure keeps the saved viewing and reports delivery separately', async () => {
+  const f = viewingFixture({ confirmation: 'failed' })
+  await Promise.all([f.submit(), f.submit()])
+  assert.equal(f.events.filter((event) => event.payload).length, 1)
+  assert.equal(f.events.find((event) => event.saved).saved.id, 'saved-viewing')
+  assert.ok(f.events.some((event) => event.toast?.type === 'success'))
   assert.ok(f.events.some((event) => event.toast?.type === 'info'))
 })
 
@@ -194,8 +215,10 @@ test('listing deletion navigates only after a confirmed write', async () => {
 
 test('read-only permissions prevent writes', async () => {
   const f = fixture({ canEdit: false })
-  await Promise.all([clientSubmit(f)(clientForm), viewingSubmit(f)(viewingForm), listingDetail(f).deleteListing()])
+  const viewing = viewingFixture({ canEdit: false })
+  await Promise.all([clientSubmit(f)(clientForm), viewing.submit(), listingDetail(f).deleteListing()])
   assert.deepEqual(f.events, [])
+  assert.deepEqual(viewing.events, [])
 })
 
 test('clear filters resets listing search, status and type together', () => {

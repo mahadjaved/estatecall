@@ -86,16 +86,10 @@ function parseBookingData(text: string): { cleanText: string; bookingData: Booki
       )) {
         lead_phone = ''
       }
-      let preferred_time = typeof raw.preferred_time === 'string' ? raw.preferred_time : typeof raw.scheduled_at === 'string' ? raw.scheduled_at : typeof raw.time === 'string' ? raw.time : typeof raw.datetime === 'string' ? raw.datetime : ''
-
-      if (!preferred_time && typeof raw.date === 'string' && typeof raw.time === 'string') {
-        try {
-          preferred_time = new Date(`${raw.date} ${raw.time}`).toISOString()
-        } catch {}
-      }
+      const preferred_time = typeof raw.preferred_time === 'string' ? raw.preferred_time : typeof raw.scheduled_at === 'string' ? raw.scheduled_at : typeof raw.time === 'string' ? raw.time : typeof raw.datetime === 'string' ? raw.datetime : ''
 
       const cleanText = text.replace(bookingRegex, '').trim()
-      if (!lead_name || !preferred_time) {
+      if (!lead_name || !/(Z|[+-]\d{2}:\d{2})$/.test(preferred_time) || !Number.isFinite(Date.parse(preferred_time))) {
         return { cleanText, bookingData: null }
       }
 

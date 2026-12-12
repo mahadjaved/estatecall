@@ -58,7 +58,7 @@ function hrefForNotification(n: AppNotification): string | null {
       return n.ref_id ? `/admin/tickets?id=${n.ref_id}` : '/admin/tickets'
     case 'appointment':
     case 'reschedule':
-      return '/admin/appointments'
+      return n.ref_id ? '/admin/appointments?id=' + encodeURIComponent(n.ref_id) : '/admin/appointments'
     case 'whatsapp':
     case 'message':
       return n.ref_id ? `/admin/whatsapp?contact=${n.ref_id}` : '/admin/whatsapp'

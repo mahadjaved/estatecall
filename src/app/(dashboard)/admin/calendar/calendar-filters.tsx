@@ -10,13 +10,13 @@ import { SelectMenu } from '@/components/ui/select-menu'
 import { APPOINTMENT_STATUSES, type Appointment } from '../appointments/columns'
 
 const OPEN_STATUSES = ['pending', 'scheduled', 'confirmed']
-const CLOSED_STATUSES = ['completed', 'cancelled']
+const CLOSED_STATUSES = ['completed', 'cancelled', 'no_show']
 const STATUS_OPTIONS = [
   { value: 'all', label: 'All statuses' },
   { value: 'open', label: 'Open' },
   ...APPOINTMENT_STATUSES.map((status) => ({
     value: status,
-    label: status.charAt(0).toUpperCase() + status.slice(1),
+    label: status === 'no_show' ? 'No-show' : status.charAt(0).toUpperCase() + status.slice(1),
   })),
 ]
 

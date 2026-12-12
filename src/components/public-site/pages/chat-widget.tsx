@@ -1,5 +1,7 @@
 'use client'
 
+import { bookingFeedback, bookingRequestId } from '@/lib/crm/booking/client'
+
 import VoiceWidget from '@/components/voice/voice-widget'
 
 import { useState, useEffect, useRef } from 'react'
@@ -245,6 +247,9 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
   )
   const [input, setInput] = useState('')
   const [bookingSuccess, setBookingSuccess] = useState(false)
+  const [confirmation, setConfirmation] = useState('')
+  const bookingKeys = useRef(new Map<string, string>())
+  const bookingPending = useRef(false)
   const [bookingSubmitting, setBookingSubmitting] = useState(false)
   const [bookingError, setBookingError] = useState('')
   const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -282,17 +287,19 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
   }
 
   async function handleBookingConfirm() {
-    if (!bookingData) return
+    if (!bookingData || bookingPending.current) return
+    bookingPending.current = true
     setBookingSubmitting(true)
     setBookingError('')
     try {
       const res = await fetch('/api/book-appointment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...bookingData, business_slug: businessSlug, businessSlug }),
+        body: JSON.stringify({ ...bookingData, business_slug: businessSlug, businessSlug, requestId: bookingRequestId(bookingKeys.current, bookingData) }),
       })
       const body = await res.json()
       if (res.ok) {
+        setConfirmation(bookingFeedback(body.confirmation))
         setBookingSuccess(true)
         clearBookingData()
         setTimeout(() => setBookingSuccess(false), 3500)
@@ -302,6 +309,7 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
     } catch {
       setBookingError('Network error. Please try again.')
     }
+    bookingPending.current = false
     setBookingSubmitting(false)
   }
 
@@ -437,7 +445,7 @@ export default function ChatWidget({ businessName, businessSlug, primaryColor, s
                   <div style={{ borderRadius: '2px', padding: '12px 14px', maxWidth: '82%', background: chrome.panelBg, border: `1px solid ${chrome.accent}55` }}>
                     <p style={{ fontSize: '12.5px', color: chrome.text, margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <CheckCircle2 size={14} strokeWidth={1.5} color={chrome.accent} />
-                      Your viewing is arranged. A confirmation has been sent to your email.
+                      Your viewing is booked. {confirmation}
                     </p>
                   </div>
                 )}

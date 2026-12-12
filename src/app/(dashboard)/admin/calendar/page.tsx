@@ -27,7 +27,7 @@ const VIEWS = [
 
 type View = (typeof VIEWS)[number]['value']
 
-const APPOINTMENT_FIELDS = 'id, lead_name, lead_email, lead_phone, scheduled_at, status, notes, assigned_to'
+const APPOINTMENT_FIELDS = 'id, lead_name, lead_email, lead_phone, scheduled_at, status, notes, assigned_to, booking_version, ends_at'
 const PAGE_SIZE = 500
 
 function rangeFor(date: Date, view: View) {
@@ -99,7 +99,7 @@ export default function CalendarPage() {
             .order('scheduled_at')
             .order('id')
             .range(offset, offset + PAGE_SIZE - 1)
-          if (upcoming) request = request.not('status', 'in', '("cancelled","completed")')
+          if (upcoming) request = request.in('status', ['scheduled', 'confirmed', 'pending'])
 
           const { data, error } = await request.abortSignal(controller.signal)
           if (controller.signal.aborted) return
@@ -141,7 +141,7 @@ export default function CalendarPage() {
   function changeView(next: View) {
     if (next === 'upcoming') {
       setDate(new Date())
-      setFilters((current) => current.status === 'cancelled' || current.status === 'completed'
+      setFilters((current) => ['cancelled', 'completed', 'no_show'].includes(current.status)
         ? { ...current, status: 'all' }
         : current)
     }

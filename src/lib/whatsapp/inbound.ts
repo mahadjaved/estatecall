@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto'
+import { BookingError, mutateAppointment } from '@/lib/crm/booking/service'
+import { dispatchBookings } from '@/lib/crm/booking/outbox'
 import { resolveClient } from '@/lib/crm/identity'
 /**
  * Inbound webhook processing.
@@ -199,14 +202,9 @@ function formatAppointmentDetails(data: Record<string, unknown>, customerPhone: 
   try {
     if (preferred) {
       const d = new Date(preferred)
-      dateStr = d.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
-      timeStr = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
-      // Ensure top of hour formatting like 3:00 PM
-      const hours = d.getHours()
-      const minutes = d.getMinutes()
-      if (minutes === 0) {
-        timeStr = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
-      }
+      const timeZone = typeof data.timezone === 'string' ? data.timezone : 'UTC'
+      dateStr = d.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone })
+      timeStr = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone, timeZoneName: 'short' })
     }
   } catch {}
   const notes = (data.notes as string) || ''
@@ -252,41 +250,6 @@ async function getLatestDraft(businessId: string, contactId: string): Promise<Dr
   }
 }
 
-async function hasRecentAppointment(
-  businessId: string,
-  customerPhone: string,
-  preferredTime: string
-): Promise<boolean> {
-  const supabase = createServiceClient()
-  if (!supabase || !preferredTime) return false
-  try {
-    const target = new Date(preferredTime)
-    if (isNaN(target.getTime())) return false
-    const start = new Date(target.getTime() - 45 * 60 * 1000).toISOString()
-    const end = new Date(target.getTime() + 45 * 60 * 1000).toISOString()
-    const normalizedPhone = normalizePhone(customerPhone)
-    // Check for recent appointment with same phone and overlapping time
-    const { data } = await supabase
-      .from('appointments')
-      .select('id, created_at')
-      .eq('business_id', businessId)
-      .eq('lead_phone', normalizedPhone)
-      .gte('scheduled_at', start)
-      .lte('scheduled_at', end)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-    if (!data) return false
-    const row = data as { created_at: string }
-    const createdAt = new Date(row.created_at).getTime()
-    const now = Date.now()
-    // If appointment created within last 10 minutes, consider it recent duplicate
-    return now - createdAt < 10 * 60 * 1000
-  } catch {
-    return false
-  }
-}
-
 async function storeDraft(
   businessId: string,
   contactId: string,
@@ -320,150 +283,25 @@ async function storeDraft(
   }
 }
 
-async function deleteDrafts(businessId: string, contactId: string): Promise<void> {
-  const supabase = createServiceClient()
-  if (!supabase) return
-  await supabase.from('whatsapp_appointment_drafts').delete().eq('business_id', businessId).eq('contact_id', contactId)
+async function deleteDraft(businessId: string, contactId: string, token: string) {
+  const db = createServiceClient()
+  if (!db) return false
+  const { data, error } = await db.from('whatsapp_appointment_drafts').delete()
+    .eq('business_id', businessId).eq('contact_id', contactId)
+    .eq('data->>bookingToken', token).select('id').maybeSingle()
+  return !error && Boolean(data)
 }
 
-async function createAppointmentFromDraft(
-  businessId: string,
-  contactId: string,
-  customerPhone: string,
-  draft: Record<string, unknown>,
-  agentId: string | null
-): Promise<{ ok: boolean; error?: string }> {
-  const supabase = createServiceClient()
-  if (!supabase) return { ok: false, error: 'DB not configured' }
-
-  const lead_name = typeof draft.lead_name === 'string' && draft.lead_name.trim() ? draft.lead_name.trim() : typeof draft.name === 'string' && draft.name.trim() ? draft.name.trim() : 'WhatsApp Lead'
-  let lead_email = typeof draft.lead_email === 'string' ? draft.lead_email.trim() : typeof draft.email === 'string' ? draft.email.trim() : null
-  if (lead_email && (
-    lead_email.toLowerCase() === 'optional@email.com' ||
-    lead_email.toLowerCase() === 'n/a' ||
-    lead_email.toLowerCase() === 'none' ||
-    lead_email.toLowerCase() === 'null' ||
-    !lead_email.includes('@')
-  )) {
-    lead_email = null
-  }
-  let lead_phone = typeof draft.lead_phone === 'string' ? draft.lead_phone.trim() : typeof draft.phone === 'string' ? draft.phone.trim() : customerPhone
-  if (lead_phone && (
-    lead_phone.toLowerCase() === 'customer_phone_captured' ||
-    lead_phone.toLowerCase() === 'n/a' ||
-    lead_phone.toLowerCase() === 'none' ||
-    lead_phone.toLowerCase() === 'null'
-  )) {
-    lead_phone = customerPhone
-  }
-  lead_phone = normalizePhone(lead_phone || customerPhone)
-  if (!lead_phone) {
-    lead_phone = normalizePhone(customerPhone)
-  }
-
-  // Validate and normalize time to top of hour
-  const preferred = (draft.preferred_time as string) || (draft.scheduled_at as string) || (draft.time as string) || ''
-  let scheduledAtDate = new Date()
-  if (preferred) {
-    try {
-      const d = new Date(preferred)
-      if (!isNaN(d.getTime())) {
-        // Ensure top of hour - zero minutes, seconds, ms using UTC to be consistent regardless of server TZ
-        d.setUTCMinutes(0, 0, 0)
-        d.setMinutes(0, 0, 0)
-        scheduledAtDate = d
-      }
-    } catch (e) {
-      console.warn('[whatsapp] invalid preferred_time in draft:', preferred, e)
-    }
-  }
-  // If no preferred or parsing failed, default to next top of hour
-  if (isNaN(scheduledAtDate.getTime()) || !preferred) {
-    const now = new Date()
-    now.setMinutes(0, 0, 0)
-    now.setHours(now.getHours() + 1)
-    scheduledAtDate = now
-  }
-
-  // Ensure scheduled time is not in the past (move to next hour if past by more than 5 minutes)
-  const now = new Date()
-  if (scheduledAtDate.getTime() < now.getTime() - 5 * 60 * 1000) {
-    // If the scheduled time is in the past, assume user meant same time tomorrow? For safety, use next hour logic only if same day
-    // For now, we keep the time as is but log warning - the AI should handle future dates, but we prevent booking in distant past
-    console.warn('[whatsapp] scheduled time is in the past:', scheduledAtDate.toISOString())
-  }
-
-  const scheduledAt = scheduledAtDate.toISOString()
-
-  // Check for 45-min window conflict
-  const start = new Date(scheduledAt)
-  const windowStart = new Date(start.getTime() - 45 * 60 * 1000).toISOString()
-  const windowEnd = new Date(start.getTime() + 45 * 60 * 1000).toISOString()
-
-  try {
-    const { data: conflicting, error: conflictError } = await supabase
-      .from('appointments')
-      .select('id')
-      .eq('business_id', businessId)
-      .neq('status', 'cancelled')
-      .gte('scheduled_at', windowStart)
-      .lte('scheduled_at', windowEnd)
-      .limit(1)
-
-    if (conflictError) {
-      console.error('[whatsapp] conflict check error:', conflictError.message)
-      // Continue anyway - better to try insert than block on check failure
-    } else if (conflicting && conflicting.length > 0) {
-      return { ok: false, error: 'This time slot conflicts with an existing appointment. Each appointment has a 45-minute window. Please choose a different time.' }
-    }
-  } catch (err) {
-    console.error('[whatsapp] conflict check exception:', err)
-  }
-
-  const payload: Record<string, unknown> = {
-    business_id: businessId,
-    crm_contact_id: contactId,
-    lead_name,
-    lead_email,
-    lead_phone,
-    scheduled_at: scheduledAt,
-    notes: typeof draft.notes === 'string' ? draft.notes : null,
-    status: 'scheduled',
-  }
-  if (agentId) payload.agent_id = agentId
-  // Handle optional timezone from draft if present
-  const tz = (draft as any).timezone || (draft as any).timeZone
-  if (typeof tz === 'string' && tz.trim()) {
-    payload.timezone = tz.trim()
-  }
-
-  try {
-    const { error } = await supabase.from('appointments').insert(payload)
-    if (error) {
-      console.error('[whatsapp] createAppointmentFromDraft insert error:', error.message, error.details, error.hint)
-      return { ok: false, error: error.message }
-    }
-  } catch (err) {
-    console.error('[whatsapp] createAppointmentFromDraft exception:', err)
-    const msg = err instanceof Error ? err.message : 'Failed to create appointment'
-    return { ok: false, error: msg }
-  }
-
-  // Also create notification - non-critical
-  try {
-    await supabase.from('notifications').insert({
-      business_id: businessId,
-      type: 'appointment',
-      title: 'New Appointment',
-      description: `${lead_name} booked an appointment via WhatsApp`,
-      is_read: false,
-    })
-  } catch (e) {
-    console.warn('[whatsapp] notification insert failed:', e)
-  }
-
-  console.log('[whatsapp] appointment created successfully for', lead_phone, 'at', scheduledAt)
-  return { ok: true }
+async function createAppointmentFromDraft(businessId: string, contactId: string, draft: Record<string, unknown>) {
+  const db = createServiceClient()
+  if (!db) throw new BookingError(503, 'temporarily_unavailable', 'Booking is temporarily unavailable.')
+  const email = typeof draft.lead_email === 'string' && draft.lead_email.includes('@')
+    && draft.lead_email.toLowerCase() !== 'optional@email.com' ? draft.lead_email : undefined
+  return mutateAppointment(db, { businessId, source: 'whatsapp' }, {
+    command: 'create', requestId: draft.bookingToken, contactId,
+    name: draft.lead_name, email, scheduledAt: draft.preferred_time,
+    timezone: draft.timezone || 'UTC', notes: draft.notes,
+  })
 }
 
 async function handleStatuses(businessId: string, statuses: WebhookStatus[], summary: ProcessSummary) {
@@ -615,133 +453,58 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
   if (!customerPhone) return
 
   // ------------------------------------------------------------------
-  // Appointment confirmation via YES/NO buttons or natural text replies (WhatsApp flow)
-  // ------------------------------------------------------------------
-  const draftLookup = await getLatestDraft(config.business_id, contact.id)
-  const draft = draftLookup.draft
-  if (draft) {
-    const cleanedText = text.trim().toLowerCase()
-    const normalizedText = cleanedText.replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim()
-    const isYesButton = interactiveReplyId === APPOINTMENT_YES
-    const isNoButton = interactiveReplyId === APPOINTMENT_NO
-
-    const affirmativeExact = new Set([
-      'yes', 'y', 'yep', 'yeah', 'yup', 'ok', 'okay', 'sure', 'confirm', 'confirmed',
-      'correct', 'yes please', 'yes confirm', 'confirm appointment', 'that works',
-      'looks good', 'looks great', 'looks perfect', 'perfect', 'great'
-    ])
-    const negativeExact = new Set([
-      'no', 'nope', 'nah', 'n', 'cancel', 'stop', 'not right', 'change', 'incorrect', 'wrong'
-    ])
-
-    const startsWithAffirmative = /^(yes|yep|yeah|yup|confirm|confirmed|ok|okay|sure|looks good|looks great|looks perfect|correct|that works|perfect|great|yes please|yes confirm|y)\b/i.test(cleanedText)
-    const startsWithNegative = /^(no|nope|nah|cancel|not right|change|incorrect|wrong|n|stop)\b/i.test(cleanedText)
-
-    // For short messages, check if they contain affirmative/negative anywhere
-    const isShort = cleanedText.length <= 25
-    const containsAffirmative = isShort && (
-      normalizedText.includes('yes') ||
-      normalizedText === 'y' ||
-      /\b(confirm|correct|ok|okay|sure)\b/.test(normalizedText)
-    )
-    const containsNegative = isShort && (
-      normalizedText.includes(' no ') ||
-      normalizedText === 'no' ||
-      normalizedText === 'n' ||
-      /\b(cancel|change|wrong|incorrect)\b/.test(normalizedText)
-    )
-
-    const isAffirmative = isYesButton ||
-      affirmativeExact.has(cleanedText) ||
-      affirmativeExact.has(normalizedText) ||
-      startsWithAffirmative ||
-      containsAffirmative
-
-    const isNegative = isNoButton ||
-      negativeExact.has(cleanedText) ||
-      negativeExact.has(normalizedText) ||
-      startsWithNegative ||
-      containsNegative
-
-    if (isAffirmative || isNegative) {
-      const normalized = isAffirmative ? 'yes' : 'no'
-      if (normalized === 'yes') {
-        let agentIdForAppointment: string | null = null
-        try {
-          const supabase = createServiceClient()
-          if (supabase) {
-            const { data: cfg } = await supabase
-              .from('whatsapp_config')
-              .select('ai_agent_id')
-              .eq('business_id', config.business_id)
-              .limit(1)
-              .maybeSingle()
-            agentIdForAppointment = ((cfg as { ai_agent_id?: string | null } | null)?.ai_agent_id) ?? null
-          }
-        } catch {}
-        const result = await createAppointmentFromDraft(config.business_id, contact.id, customerPhone, draft.data, agentIdForAppointment)
-        if (result.ok) {
-          await deleteDrafts(config.business_id, contact.id)
-          const confirmMsg = `✅ Your appointment has been booked!\n\n${formatAppointmentDetails(draft.data, customerPhone)}\n\nWe look forward to seeing you!`
-          const sent = await sendAndRecordText(config, {
-            contactId: contact.id,
-            to: customerPhone,
-            content: confirmMsg,
-            sender: 'bot',
-            replyToMessageId: message.id,
-          })
-          if (sent.ok) summary.replies += 1
-          else summary.errors.push(sent.error || 'Failed to send confirmation')
+  // The preview binds each button and text confirmation to an immutable
+  // token. An old reply can only find its own receipt or expire.
+  const buttonAction = interactiveReplyId?.match(/^appointment_confirm_(yes|no):([\w-]{36})$/)
+  const textAction = text.trim().match(/^(yes|no)\s+([\w-]{36})$/i)
+  const action = buttonAction || textAction
+  if (action || interactiveReplyId?.startsWith('appointment_confirm_') || /^(yes|no)$/i.test(text.trim())) {
+    const { draft, error } = await getLatestDraft(config.business_id, contact.id)
+    if (action || draft || error || interactiveReplyId?.startsWith('appointment_confirm_')) {
+      let response: string | undefined
+      const token = action?.[2]
+      if (token && draft?.data.bookingToken === token) {
+        if (action?.[1].toLowerCase() === 'no') {
+          response = await deleteDraft(config.business_id, contact.id, token)
+            ? 'The viewing draft was cancelled. Tell me what you would like to change.'
+            : 'This viewing preview is no longer current.'
         } else {
-          const errMsg = result.error || 'Could not book appointment.'
-          const sent = await sendAndRecordText(config, {
-            contactId: contact.id,
-            to: customerPhone,
-            content: `⚠️ ${errMsg}\n\nPlease choose a different date or time.`,
-            sender: 'bot',
-            replyToMessageId: message.id,
-          })
-          if (sent.ok) summary.replies += 1
-          if (!errMsg.includes('conflicts')) {
-            await deleteDrafts(config.business_id, contact.id)
+          try {
+            const result = await createAppointmentFromDraft(config.business_id, contact.id, draft.data)
+            await deleteDraft(config.business_id, contact.id, token)
+            if (result.confirmation === 'accepted') summary.replies += Number(!result.replayed)
+          } catch (failure) {
+            response = failure instanceof BookingError ? failure.message : 'The booking service is temporarily unavailable. Retry from the same preview.'
           }
         }
+      } else if (token && action?.[1].toLowerCase() === 'yes') {
+        const db = createServiceClient()
+        const receipt = await db?.from('crm_booking_commands').select('appointment_id')
+          .eq('business_id', config.business_id).eq('scope', 'whatsapp:' + contact.id)
+          .eq('request_id', token).maybeSingle()
+        if (receipt?.data?.appointment_id && db) {
+          await dispatchBookings(db, receipt.data.appointment_id).catch(() => undefined)
+        } else {
+          response = error || receipt?.error ? 'The booking service is temporarily unavailable. Try the same preview again.'
+            : 'This viewing preview has expired. Ask for a fresh preview.'
+        }
       } else {
-        await deleteDrafts(config.business_id, contact.id)
+        response = error ? 'The booking service is temporarily unavailable.'
+          : draft?.data.bookingToken ? 'Use the buttons or the reply code on the current viewing preview.'
+          : 'This viewing preview has expired. Ask for a fresh preview.'
+      }
+      if (response) {
         const sent = await sendAndRecordText(config, {
-          contactId: contact.id,
-          to: customerPhone,
-          content: `No problem! The draft has been cancelled.\n\nWhat would you like to change? You can tell me new date, time, or other details and I'll prepare a new draft.`,
-          sender: 'bot',
-          replyToMessageId: message.id,
+          contactId: contact.id, to: customerPhone, content: response, sender: 'bot', replyToMessageId: message.id,
         })
         if (sent.ok) summary.replies += 1
+        else summary.errors.push(sent.error || 'Could not send the viewing response')
       }
       if (config.phone_number_id && config.access_token && message.id) {
         void markMessageAsRead({ phoneNumberId: config.phone_number_id, accessToken: config.access_token }, message.id)
       }
       return
     }
-  }
-
-  // An appointment button must never reach the language model. If the
-  // persisted state is unavailable, the model only sees "YES"/"NO" plus the
-  // old transcript and can generate the same draft forever.
-  if (interactiveReplyId === APPOINTMENT_YES || interactiveReplyId === APPOINTMENT_NO) {
-    const reason = draftLookup.error ? 'the appointment service is temporarily unavailable' : 'this appointment draft has expired'
-    const sent = await sendAndRecordText(config, {
-      contactId: contact.id,
-      to: customerPhone,
-      content: `⚠️ I couldn't confirm that request because ${reason}. Please send the date and time you prefer again, and I'll prepare a fresh draft.`,
-      sender: 'bot',
-      replyToMessageId: message.id,
-    })
-    if (sent.ok) summary.replies += 1
-    else summary.errors.push(sent.error || 'Failed to report unavailable appointment draft')
-    if (config.phone_number_id && config.access_token && message.id) {
-      void markMessageAsRead({ phoneNumberId: config.phone_number_id, accessToken: config.access_token }, message.id)
-    }
-    return
   }
 
   // ------------------------------------------------------------------
@@ -839,28 +602,18 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
         notes: reply.bookingData.notes || null,
       }
 
-      const preferredTimeStr = bookingJson.preferred_time as string
-
-      // Prevent duplicate draft loop: if appointment already booked recently with same time/phone, don't create new draft
-      if (preferredTimeStr) {
-        const alreadyBooked = await hasRecentAppointment(config.business_id, customerPhone, preferredTimeStr)
-        if (alreadyBooked) {
-          console.log('[whatsapp] skipping duplicate draft - recent appointment exists for', customerPhone, preferredTimeStr)
-          const alreadyMsg = `✅ You already have an appointment booked for this time!\n\n${formatAppointmentDetails(bookingJson, customerPhone)}\n\nWe look forward to seeing you! If you'd like to change it, just tell me the new date or time.`
-          const sentAlready = await sendAndRecordText(config, {
-            contactId: contact.id,
-            to: customerPhone,
-            content: alreadyMsg,
-            sender: 'bot',
-            replyToMessageId: message.id,
-          })
-          if (sentAlready.ok) {
-            summary.replies += 1
-            await incrementAiReplyCount(contact.id)
-          }
-          return
-        }
+      const proposed = reply.bookingData.preferred_time
+      if (!/(Z|[+-]\d{2}:\d{2})$/.test(proposed) || !Number.isFinite(Date.parse(proposed))) {
+        const sent = await sendAndRecordText(config, {
+          contactId: contact.id, to: customerPhone, sender: 'bot', replyToMessageId: message.id,
+          content: 'Please send the date, time, and time zone for the viewing.',
+        })
+        if (sent.ok) summary.replies += 1
+        return
       }
+      const token = randomUUID()
+      bookingJson.bookingToken = token
+      bookingJson.timezone = reply.bookingData.timezone || 'UTC'
 
       // Also prevent resending same draft repeatedly within short window
       const existingDraft = (await getLatestDraft(config.business_id, contact.id)).draft
@@ -913,11 +666,7 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
         return
       }
 
-      // Use AI provided text if it already contains "Appointment Drafted", otherwise format
-      let draftText = reply.text
-      if (!draftText.toLowerCase().includes('appointment drafted')) {
-        draftText = formatDraftMessage(bookingJson, customerPhone)
-      }
+      const draftText = formatDraftMessage(bookingJson, customerPhone)
 
       // Try to send with YES/NO buttons, fallback to plain text if button send fails
       const buttonResult = await sendAndRecordButtons(config, {
@@ -925,8 +674,8 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
         to: customerPhone,
         bodyText: draftText,
         buttons: [
-          { id: APPOINTMENT_YES, title: 'YES' },
-          { id: APPOINTMENT_NO, title: 'NO' },
+          { id: APPOINTMENT_YES + ':' + token, title: 'YES' },
+          { id: APPOINTMENT_NO + ':' + token, title: 'NO' },
         ],
         footerText: 'Confirm appointment?',
       })
@@ -936,7 +685,7 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
         await incrementAiReplyCount(contact.id)
       } else {
         // Fallback to text if buttons fail (some numbers/templates restrictions)
-        const fallbackText = `${draftText}\n\nReply YES to confirm or NO to cancel.`
+        const fallbackText = `${draftText}\n\nReply YES ${token} to confirm or NO ${token} to cancel.`
         const sentFallback = await sendAndRecordText(config, {
           contactId: contact.id,
           to: customerPhone,

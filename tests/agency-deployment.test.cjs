@@ -5,6 +5,7 @@ const { test } = require('node:test')
 const { PGlite } = require('@electric-sql/pglite')
 const { uuid_ossp } = require('@electric-sql/pglite/contrib/uuid_ossp')
 const { pgcrypto } = require('@electric-sql/pglite/contrib/pgcrypto')
+const { btree_gist } = require('@electric-sql/pglite/contrib/btree_gist')
 
 const root = resolve(__dirname, '..')
 const read = (path) => readFileSync(resolve(root, path), 'utf8')
@@ -21,9 +22,7 @@ async function replay(db, files) {
   }
 }
 
-async function createFixture() {
-  const db = new PGlite({ extensions: { uuid_ossp, pgcrypto } })
-  await db.exec(`
+const fixtureSql = `
     CREATE ROLE anon;
     CREATE ROLE authenticated;
     CREATE ROLE service_role BYPASSRLS;
@@ -42,7 +41,11 @@ async function createFixture() {
     CREATE PUBLICATION supabase_realtime;
     GRANT USAGE ON SCHEMA public, auth, storage TO anon, authenticated, service_role;
     ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
-  `)
+  `
+
+async function createFixture() {
+  const db = new PGlite({ extensions: { uuid_ossp, pgcrypto, btree_gist } })
+  await db.exec(fixtureSql)
   return db
 }
 
@@ -113,7 +116,7 @@ test('Phase 2 upgrade preserves existing CRM rows and keeps private access scope
   assert.deepEqual(privateBucket.rows, [{ public: false }])
   const legacyBucketPolicies = await db.query("SELECT policyname FROM pg_policies WHERE schemaname = 'storage' AND policyname LIKE 'chat-media %'")
   assert.deepEqual(legacyBucketPolicies.rows, [])
-  const restored = new PGlite({ extensions: { uuid_ossp, pgcrypto }, loadDataDir: await db.dumpDataDir() })
+  const restored = new PGlite({ extensions: { uuid_ossp, pgcrypto, btree_gist }, loadDataDir: await db.dumpDataDir() })
   t.after(() => restored.close())
   assert.deepEqual((await snapshot(restored)).rows, before.rows)
 
@@ -240,12 +243,22 @@ test('valid public booking and transcript write use the verified agency', async 
     else process.env.ESTATECALL_BUSINESS_ID = previous
   })
   const db = fakeDb([agencies[0]])
+  db.rpc = async (_name, values) => {
+    db.writes.push({ table: 'booking_command', payload: { business_id: values.p_business } })
+    return { data: { appointment: { id: 'booked', lead_name: 'Sarah' }, replayed: false, confirmation: null } }
+  }
+  const contract = loadModule('src/lib/crm/booking/contract.ts')
+  const service = loadModule('src/lib/crm/booking/service.ts', {
+    './contract': contract, './outbox': { dispatchBookings: async () => null },
+  })
   const stubs = {
     '@/lib/business/deployment-context': resolver,
     '@/lib/crm/identity': loadModule('src/lib/crm/identity.ts'),
     '@/lib/whatsapp/supabase': { createServiceClient: () => db },
   }
-  const { POST } = loadModule('src/app/api/book-appointment/route.ts', stubs)
+  const publicBooking = loadModule('src/lib/crm/booking/public.ts', { ...stubs, './service': service })
+  const { POST } = loadModule('src/app/api/book-appointment/route.ts', { '@/lib/crm/booking/public': publicBooking })
+  const { POST: widget } = loadModule('src/app/api/widget/appointments/route.ts', { '@/lib/crm/booking/public': publicBooking })
   const request = (body, method = 'POST') => new Request('https://alpha.example/api', {
     method,
     headers: { 'Content-Type': 'application/json' },
@@ -254,7 +267,8 @@ test('valid public booking and transcript write use the verified agency', async 
   const time = '2027-01-01T15:00:00Z'
   assert.equal((await POST(request({ name: 'Sarah', time, businessSlug: 'alpha', business_id: agencyB }))).status, 404)
   assert.deepEqual(db.writes, [])
-  assert.equal((await POST(request({ name: 'Sarah', time, businessSlug: 'alpha' }))).status, 200)
+  assert.equal((await POST(request({ name: 'Sarah', time, businessSlug: 'alpha' }))).status, 201)
+  assert.equal((await widget(request({ name: 'Sarah', time, businessSlug: 'alpha' }))).status, 201)
   const { PUT } = loadModule('src/app/api/chat/route.ts', {
     ...stubs,
     '@/lib/ai/tool-chat': {},
@@ -271,7 +285,7 @@ test('valid public booking and transcript write use the verified agency', async 
   assert.equal((await PUT(request({ businessSlug: 'alpha', sessionId: 'legacy-session', messages }, 'PUT'))).status, 400)
   assert.equal((await PUT(request({ businessSlug: 'alpha', sessionId, messages }, 'PUT'))).status, 200)
   assert.deepEqual(db.writes.map(({ table, payload }) => [table, payload.business_id]),
-    [['appointments', agencyA], ['notifications', agencyA], ['chat_logs', agencyA]])
+    [['booking_command', agencyA], ['booking_command', agencyA], ['chat_logs', agencyA]])
 })
 
 test('Phase 3 preserves explicit identities, reviews uncertain matches, and scopes client history', async (t) => {
@@ -289,7 +303,7 @@ test('Phase 3 preserves explicit identities, reviews uncertain matches, and scop
   const contactId = contacts[0].id
   await db.query("UPDATE leads SET email='person@example.test' WHERE id=$1", [existing])
 
-  await replay(db, manifest.slice(start))
+  await replay(db, manifest.slice(start, manifest.indexOf('migrations/add_crm_booking_contract.sql')))
 
   const call = async (statement, args) => (await db.query(statement, args)).rows[0].result
   const capture = (agency, source, event, profile, contact = null, session = null) => call(
@@ -415,7 +429,7 @@ async function testNativeVoiceClientLinks(db) {
 test('Phase 5 keeps buyer and seller work independent and completes next actions once', async (t) => {
   const db = await createFixture()
   t.after(() => db.close())
-  await replay(db, manifest)
+  await replay(db, manifest.slice(0, manifest.indexOf('migrations/add_crm_booking_contract.sql')))
   await seedAgencyRows(db)
   const { rows: assigned } = await db.query("SELECT id,status FROM leads WHERE business_id=$1 AND name='A assigned'", [agencyA])
   const clientId = assigned[0].id
@@ -582,4 +596,202 @@ test('manual WhatsApp rejects an explicit opt-out before sending', async () => {
   assert.equal(marketing.status, 403)
   assert.match((await marketing.json()).error, /opted out of WhatsApp marketing/)
   assert.equal(templateLookups, 1)
+})
+
+const phase4Start = manifest.indexOf('migrations/add_crm_booking_contract.sql')
+const bookingFiles = manifest.slice(phase4Start)
+const nextSlot = (offset = 0) => new Date(Math.ceil((Date.now() + 86400000) / 900000) * 900000 + offset * 60000).toISOString()
+const bookingSql = 'SELECT crm_booking_mutate($1,$2,$3,$4,$5) AS result'
+const book = async (db, request, body, { agency = agencyA, actor = null, source = 'website' } = {}) =>
+  (await db.query(bookingSql, [agency, actor, source, request, JSON.stringify(body)])).rows[0].result
+
+test('Phase 4 upgrade preserves overlaps and IDs, checks scope, and applies transitions atomically', async (t) => {
+  const db = await createFixture()
+  t.after(() => db.close())
+  await replay(db, manifest.slice(0, phase4Start))
+  await seedAgencyRows(db)
+  const slot = nextSlot()
+  await db.query('UPDATE appointments SET scheduled_at=$1 WHERE business_id=$2', [slot, agencyA])
+  const snapshot = async () => (await db.query('SELECT id,lead_id,assigned_to,scheduled_at FROM appointments ORDER BY id')).rows
+  const before = await snapshot()
+
+  await replay(db, bookingFiles)
+  await replay(db, bookingFiles)
+  assert.deepEqual(await snapshot(), before)
+  const reviews = await db.query('SELECT missing_owner,has_overlap FROM crm_booking_legacy_review WHERE business_id=$1', [agencyA])
+  assert.equal(reviews.rows.length, 2)
+  assert.ok(reviews.rows.every((review) => review.has_overlap))
+  const create = { command: 'create', name: 'Public customer', email: 'customer@example.test', scheduledAt: slot }
+  await assert.rejects(book(db, 'legacy-collides', create), { code: '23P01' })
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM crm_booking_outbox')).rows[0].n, 0)
+
+  const options = { actor: ownerA, source: 'schedule' }
+  const reserved = await book(db, 'booking-first', { ...create, scheduledAt: nextSlot(45) }, options)
+  const id = reserved.appointment.id
+  assert.equal(reserved.confirmation, 'queued')
+  assert.ok(reserved.appointment.lead_id)
+  const repeat = await book(db, 'booking-first', { ...create, scheduledAt: nextSlot(45) }, options)
+  assert.equal(repeat.appointment.id, id)
+  assert.equal(repeat.replayed, true)
+  await assert.rejects(book(db, 'booking-first', { ...create, scheduledAt: nextSlot(60) }, options), { code: '23505' })
+  await assert.rejects(book(db, 'invalid-slot', { ...create, scheduledAt: nextSlot(46) }), { code: '22023' })
+  await assert.rejects(book(db, 'viewer-create', { ...create, scheduledAt: nextSlot(90) },
+    { actor: viewer, source: 'schedule' }), { code: '42501' })
+  await assert.rejects(book(db, 'wrong-agency', { command: 'cancel', id, version: 1 },
+    { agency: agencyB, actor: ownerB, source: 'viewings' }), { code: 'P0002' })
+
+  const second = await book(db, 'second-confirmed', { ...create, scheduledAt: nextSlot(90) })
+  assert.notEqual(second.appointment.id, id)
+  await assert.rejects(book(db, 'failed-reschedule', { command: 'reschedule', id, version: 1, scheduledAt: nextSlot(90) }, options),
+    { code: '23P01' })
+
+  await db.query("INSERT INTO crm_booking_portal_tokens VALUES ('scoped-hash',$1,now()+interval '1 day',NULL)", [id])
+  await db.query("INSERT INTO crm_booking_portal_tokens VALUES ('expired-hash',$1,now()-interval '1 day',NULL)", [id])
+  const portal = { source: 'portal' }
+  await assert.rejects(book(db, 'portal-cross-scope', { command: 'cancel', id: second.appointment.id, version: 1, tokenHash: 'scoped-hash' }, portal), { code: 'P0002' })
+  await assert.rejects(book(db, 'portal-expired', { command: 'cancel', id, version: 1, tokenHash: 'expired-hash' }, portal), { code: 'P0002' })
+  await assert.rejects(book(db, 'portal-approve', { command: 'approve', id, version: 1, tokenHash: 'scoped-hash' }, portal), { code: '42501' })
+
+  const requested = await book(db, 'portal-requests', {
+    command: 'request_reschedule', id, version: 1, tokenHash: 'scoped-hash', scheduledAt: nextSlot(90),
+  }, portal)
+  assert.equal(new Date(requested.appointment.scheduled_at).toISOString(), nextSlot(45))
+  const rescheduleId = (await db.query('SELECT id FROM reschedule_requests WHERE appointment_id=$1', [id])).rows[0].id
+  const approve = { command: 'approve_reschedule', id, version: 2, rescheduleId }
+  await assert.rejects(book(db, 'approve-reschedule', approve, options), { code: '23P01' })
+  assert.equal((await db.query('SELECT status FROM reschedule_requests WHERE id=$1', [rescheduleId])).rows[0].status, 'pending')
+  await book(db, 'cancel-conflict', { command: 'cancel', id: second.appointment.id, version: 1 }, options)
+  const moved = await book(db, 'approve-reschedule', approve, options)
+  assert.equal(moved.appointment.id, id)
+  assert.equal(new Date(moved.appointment.scheduled_at).toISOString(), nextSlot(90))
+  await assert.rejects(book(db, 'complete-stale', { command: 'complete', id, version: 2 }, options), { code: '23505' })
+  await db.query("UPDATE crm_booking_portal_tokens SET revoked_at=now() WHERE appointment_id=$1", [id])
+  await assert.rejects(book(db, 'portal-revoked', { command: 'cancel', id, version: 3, tokenHash: 'scoped-hash' }, portal), { code: 'P0002' })
+
+  await asRole(db, 'authenticated', ownerA, (tx) =>
+    assert.rejects(tx.query("UPDATE appointments SET notes='bypass'"), { code: '42501' }))
+})
+
+test('Phase 4 WhatsApp confirms only its draft, replays the saved ID, and reconciles early receipts', async (t) => {
+  const db = await createFixture()
+  t.after(() => db.close())
+  await replay(db, manifest)
+  await db.query('INSERT INTO auth.users (id) VALUES ($1)', [ownerA])
+  await db.query("INSERT INTO businesses (id,user_id,name,slug) VALUES ($1,$2,'Agency','agency')", [agencyA, ownerA])
+  const contactId = (await db.query("INSERT INTO contacts (business_id,phone_number,name) VALUES ($1,'15550000123','WhatsApp') RETURNING id", [agencyA])).rows[0].id
+  await db.query("INSERT INTO whatsapp_appointment_drafts (business_id,contact_id,data) VALUES ($1,$2,'{\"bookingToken\":\"current-token\"}')", [agencyA, contactId])
+  const create = { command: 'create', contactId, name: 'WhatsApp', scheduledAt: nextSlot() }
+  const options = { source: 'whatsapp' }
+  await assert.rejects(book(db, 'previous-token', create, options), { message: /stale_draft/ })
+  const saved = await book(db, 'current-token', create, options)
+  assert.equal(saved.appointment.crm_contact_id, contactId)
+  assert.ok(saved.appointment.lead_id)
+  await db.query('DELETE FROM whatsapp_appointment_drafts')
+  assert.equal((await book(db, 'current-token', create, options)).appointment.id, saved.appointment.id)
+
+  await db.query("INSERT INTO whatsapp_delivery_receipts (business_id,wa_message_id,status) VALUES ($1,'wamid.early','failed')", [agencyA])
+  await db.exec("UPDATE crm_booking_outbox SET state='accepted',provider_id='wamid.early' WHERE channel='whatsapp'")
+  await db.query("SELECT crm_booking_reconcile_whatsapp($1,'wamid.early')", [agencyA])
+  assert.equal((await book(db, 'current-token', create, options)).confirmation, 'failed')
+  await db.query("UPDATE whatsapp_delivery_receipts SET status='delivered' WHERE business_id=$1", [agencyA])
+  assert.equal((await book(db, 'current-token', create, options)).confirmation, 'accepted')
+})
+
+test('Phase 4 native voice replays a pending request, leaving the time available until approval', async (t) => {
+  const db = await createFixture()
+  t.after(() => db.close())
+  await replay(db, manifest)
+  await replay(db, ['add_native_website_voice','add_native_website_voice_actions','link_native_voice_crm_clients','link_native_voice_crm_booking']
+    .map((name) => 'migrations/' + name + '.sql'))
+  await db.query('INSERT INTO auth.users (id) VALUES ($1)', [ownerA])
+  await db.query("INSERT INTO businesses (id,user_id,name,slug) VALUES ($1,$2,'Agency','agency')", [agencyA, ownerA])
+  const sessionId = (await db.query(`INSERT INTO native_voice_sessions
+    (business_id,request_id,visitor_id,token_hash,status,expires_at)
+    VALUES ($1,gen_random_uuid(),gen_random_uuid(),'hash','connected',now()+interval '1 hour') RETURNING id`, [agencyA])).rows[0].id
+  await db.query("SELECT apply_native_voice_action($1,'save_contact',$2)", [sessionId, JSON.stringify({ name: 'Voice', email: 'voice@example.test' })])
+  const time = nextSlot()
+  const values = JSON.stringify({ confirmed: true, scheduled_at: time })
+  await db.query("SELECT apply_native_voice_action($1,'request_viewing',$2)", [sessionId, values])
+  await db.query("SELECT apply_native_voice_action($1,'request_viewing',$2)", [sessionId, values])
+  const { rows: [pending] } = await db.query("SELECT id,status,lead_id FROM appointments WHERE booking_source='website_voice'")
+  assert.equal(pending.status, 'pending')
+  assert.ok(pending.lead_id)
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM crm_booking_outbox WHERE channel='email'")).rows[0].n, 0)
+  await book(db, 'widget-races-voice', { command: 'create', name: 'Widget', scheduledAt: time }, { source: 'widget' })
+  await assert.rejects(book(db, 'approve-pending-voice', { command: 'approve', id: pending.id, version: 1 },
+    { actor: ownerA, source: 'viewings' }), { code: '23P01' })
+  assert.equal((await db.query('SELECT status FROM appointments WHERE id=$1', [pending.id])).rows[0].status, 'pending')
+})
+
+// PostgreSQL integration uses two connections to a disposable local cluster.
+// PGlite exercises the full migration above but serializes queries on one connection.
+test('Phase 4 PostgreSQL concurrent channels reserve one slot and replay the winner', {
+  skip: !process.env.BOOKING_TEST_PG_MODULE || !process.env.BOOKING_TEST_PG_PORT,
+}, async (t) => {
+  const { Client } = require(process.env.BOOKING_TEST_PG_MODULE)
+  const config = { host: '127.0.0.1', port: Number(process.env.BOOKING_TEST_PG_PORT),
+    user: require('node:os').userInfo().username, database: 'postgres', connectionTimeoutMillis: 5000,
+    statement_timeout: 15000 }
+  const first = new Client(config)
+  const second = new Client(config)
+  await first.connect()
+  t.after(() => first.end())
+  await second.connect()
+  t.after(() => second.end())
+  await first.query(fixtureSql)
+  await replay({ exec: (sql) => first.query(sql) }, manifest)
+  await first.query('INSERT INTO auth.users (id) VALUES ($1)', [ownerA])
+  await first.query("INSERT INTO businesses (id,user_id,name,slug) VALUES ($1,$2,'Concurrency','concurrency')", [agencyA, ownerA])
+
+  const base = { command: 'create', name: 'Viewing customer', scheduledAt: nextSlot() }
+  const dashboard = { actor: ownerA, source: 'schedule' }
+  await first.query('BEGIN')
+  const saved = await book(first, 'first-wins', base, dashboard)
+  const secondPid = (await second.query('SELECT pg_backend_pid() AS pid')).rows[0].pid
+  const contender = assert.rejects(book(second, 'website-racing', base), { code: '23P01' })
+  try {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const blocked = await first.query("SELECT pg_stat_clear_snapshot();").then(() =>
+        first.query("SELECT wait_event_type FROM pg_stat_activity WHERE pid=$1", [secondPid]))
+      if (blocked.rows[0]?.wait_event_type === 'Lock') break
+      if (attempt === 49) assert.fail('The two transactions did not overlap on a PostgreSQL lock.')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+  } finally {
+    await first.query('COMMIT')
+  }
+  await contender
+  const replayed = await book(second, 'first-wins', base, dashboard)
+  assert.equal(replayed.appointment.id, saved.appointment.id)
+  assert.equal(replayed.replayed, true)
+  assert.equal((await first.query("SELECT count(*)::int AS n FROM appointments WHERE status='scheduled'")).rows[0].n, 1)
+  assert.equal((await first.query("SELECT count(*)::int AS n FROM crm_booking_commands")).rows[0].n, 1)
+  await book(second, 'adjacent-after-first', { ...base, scheduledAt: nextSlot(45) })
+})
+
+test('Phase 4 service dispatches only after a saved command and preserves a save when delivery fails', async () => {
+  const events = []
+  const service = loadModule('src/lib/crm/booking/service.ts', {
+    './contract': loadModule('src/lib/crm/booking/contract.ts'),
+    './outbox': { dispatchBookings: async (_db, id) => {
+      events.push(['dispatch', id])
+      throw new Error('Delivery unavailable')
+    } },
+  })
+  const context = { businessId: agencyA, source: 'website' }
+  const body = { requestId: 'stable-form-key', command: 'create', scheduledAt: nextSlot(), name: 'Sarah' }
+  const db = {
+    async rpc(_name, values) {
+      events.push(['commit', values.p_request])
+      return this.response
+    },
+    response: { error: { code: '23P01', message: 'slot_taken' } },
+  }
+  await assert.rejects(service.mutateAppointment(db, context, { ...body, scheduledAt: undefined }), { status: 400 })
+  assert.deepEqual(events, [])
+  await assert.rejects(service.mutateAppointment(db, context, body), { status: 409, code: 'slot_taken' })
+  assert.deepEqual(events, [['commit', body.requestId]])
+  db.response = { data: { appointment: { id: 'saved-viewing' }, confirmation: 'queued', replayed: false } }
+  assert.equal((await service.mutateAppointment(db, context, body)).appointment.id, 'saved-viewing')
+  assert.deepEqual(events.slice(1), [['commit', body.requestId], ['dispatch', 'saved-viewing']])
 })

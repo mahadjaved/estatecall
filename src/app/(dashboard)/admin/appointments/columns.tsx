@@ -11,6 +11,7 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { ChevronRight, MoreHorizontal } from 'lucide-react'
 import { format } from 'date-fns'
 
+import { statusCommand } from '@/lib/crm/booking/contract'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -35,6 +36,8 @@ export interface Appointment {
   scheduled_at: string
   status: string
   notes: string | null
+  booking_version?: number
+  ends_at?: string | null
   assigned_to?: string | null
 }
 
@@ -44,6 +47,7 @@ export const APPOINTMENT_STATUSES = [
   'confirmed',
   'completed',
   'cancelled',
+  'no_show',
 ] as const
 
 /**
@@ -56,6 +60,7 @@ const statusVariant: Record<string, 'default' | 'secondary' | 'destructive' | 'o
   confirmed: 'default',
   completed: 'outline',
   cancelled: 'destructive',
+  no_show: 'outline',
 }
 
 export interface ColumnActions {
@@ -184,7 +189,7 @@ export function createColumns({
                         {APPOINTMENT_STATUSES.map((status) => (
                           <DropdownMenuItem
                             key={status}
-                            disabled={status === appointment.status}
+                            disabled={status === appointment.status || !statusCommand(appointment.status, status)}
                             onClick={() => onStatusChange(appointment, status)}
                           >
                             {titleCase(status)}
@@ -194,10 +199,11 @@ export function createColumns({
                     </DropdownMenuSub>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
+                      disabled={!statusCommand(appointment.status, 'cancelled') || appointment.status === 'cancelled'}
                       onClick={() => onDelete(appointment)}
                       className="text-destructive focus:text-destructive"
                     >
-                      Delete appointment
+                      Cancel viewing
                     </DropdownMenuItem>
                   </>
                 )}

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { bookingError, mutateAppointment } from '@/lib/crm/booking/service'
 import { assignClient } from '@/lib/crm/assignments'
 import { NextResponse } from 'next/server'
 import { requireOwner, isDenied } from '@/lib/business/require-role'
@@ -48,6 +50,22 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Could not assign this client.' }, { status: result.error?.code === 'P0002' ? 404 : 400 })
     }
     return NextResponse.json({ ok: true, assigned_to: assignedTo })
+  }
+
+  if (body.type === 'viewing' || body.type === 'schedule') {
+    const { data } = await supabase.from('appointments').select('booking_version')
+      .eq('id', body.id).eq('business_id', auth.businessId).maybeSingle()
+    if (!data) return NextResponse.json({ error: 'Viewing unavailable.' }, { status: 404 })
+    try {
+      const result = await mutateAppointment(supabase, {
+        businessId: auth.businessId, actorId: auth.userId, source: body.type === 'schedule' ? 'schedule' : 'viewings',
+      }, {
+        command: 'assign', requestId: randomUUID(), id: body.id, version: data.booking_version, assigneeId: assignedTo,
+      })
+      return NextResponse.json({ ok: true, assigned_to: result.appointment.assigned_to })
+    } catch (error) {
+      return bookingError(error)
+    }
   }
 
   const { data, error } = await supabase

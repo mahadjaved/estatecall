@@ -10,70 +10,10 @@ import { loadAiConfig } from '@/lib/ai/config'
 import { knowledgeContextFor } from '@/lib/ai/generate'
 import { resolveAgentForTurn } from '@/lib/ai/agent-resolver'
 import { knowledgeQueryForTurn } from '@/lib/ai/query'
-import { Resend } from 'resend'
 
 interface ChatMessage {
   role: 'user' | 'model'
   parts: string
-}
-
-function getAppointmentEmailHTML(leadName: string, dateTime: string, businessName: string, timezone?: string) {
-  const tz = timezone || 'UTC'
-  const date = new Date(dateTime)
-  const formattedDate = date.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: tz })
-  const formattedTime = date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', timeZone: tz })
-
-  return `
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"></head>
-<body style="margin:0;padding:0;background:#f4f4f4;font-family:'Helvetica Neue',Arial,sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f4;padding:40px 0;">
-    <tr><td align="center">
-      <table width="560" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.06);">
-        <tr>
-          <td style="background:#1a3a2a;padding:32px 40px;text-align:center;">
-            <h1 style="color:#ffffff;font-size:24px;margin:0;font-weight:700;">Appointment Confirmed</h1>
-            <p style="color:rgba(255,255,255,0.7);font-size:14px;margin:8px 0 0 0;">${businessName}</p>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:40px;">
-            <p style="font-size:16px;color:#333;margin:0 0 8px 0;">Hi ${leadName},</p>
-            <p style="font-size:14px;color:#555;margin:0 0 24px 0;">Your property viewing appointment has been booked successfully. Here are the details:</p>
-            <table width="100%" cellpadding="0" cellspacing="0" style="background:#f8faf9;border-radius:12px;padding:24px;margin:0 0 24px 0;">
-              <tr>
-                <td style="padding:8px 0;">
-                  <span style="font-size:12px;color:#888;text-transform:uppercase;letter-spacing:0.5px;">Date</span><br/>
-                  <span style="font-size:15px;color:#1a1a1a;font-weight:600;">${formattedDate}</span>
-                </td>
-              </tr>
-              <tr>
-                <td style="padding:8px 0;">
-                  <span style="font-size:12px;color:#888;text-transform:uppercase;letter-spacing:0.5px;">Time</span><br/>
-                  <span style="font-size:15px;color:#1a1a1a;font-weight:600;">${formattedTime}</span>
-                </td>
-              </tr>
-              <tr>
-                <td style="padding:8px 0;">
-                  <span style="font-size:12px;color:#888;text-transform:uppercase;letter-spacing:0.5px;">Status</span><br/>
-                  <span style="display:inline-block;background:#e8f5e9;color:#1a3a2a;font-size:13px;font-weight:600;padding:4px 12px;border-radius:20px;">Scheduled</span>
-                </td>
-              </tr>
-            </table>
-            <p style="font-size:13px;color:#888;margin:0;">If you need to reschedule or cancel, please contact your agent.</p>
-          </td>
-        </tr>
-        <tr>
-          <td style="background:#f8faf9;padding:20px 40px;text-align:center;border-top:1px solid #eee;">
-            <p style="font-size:12px;color:#aaa;margin:0;">Powered by your real estate team</p>
-          </td>
-        </tr>
-      </table>
-    </td></tr>
-  </table>
-</body>
-</html>`
 }
 
 export async function POST(request: Request) {
@@ -268,55 +208,11 @@ export async function POST(request: Request) {
             })
           }
         } else if (fc.name === 'schedule_appointment') {
-          if (resolvedBusinessId) {
-            const args = fc.args as Record<string, string | undefined>
-            const lead_name = typeof args.lead_name === 'string' && args.lead_name.trim() ? args.lead_name.trim() : typeof args.name === 'string' && args.name.trim() ? args.name.trim() : 'AI Chat Lead'
-            let lead_email = typeof args.lead_email === 'string' ? args.lead_email.trim() : typeof args.email === 'string' ? args.email.trim() : null
-            if (lead_email && (lead_email.toLowerCase() === 'optional@email.com' || lead_email.toLowerCase() === 'n/a' || !lead_email.includes('@'))) {
-              lead_email = null
-            }
-            let lead_phone = typeof args.lead_phone === 'string' ? args.lead_phone.trim() : typeof args.phone === 'string' ? args.phone.trim() : null
-            if (lead_phone && (lead_phone.toLowerCase() === 'customer_phone_captured' || lead_phone.toLowerCase() === 'n/a')) {
-              lead_phone = null
-            }
-            const scheduled_at = args.preferred_time || args.scheduled_at || args.time || new Date().toISOString()
-            const notes = args.notes || args.description || null
-
-            const insertData: Record<string, unknown> = {
-              business_id: resolvedBusinessId,
-              lead_name,
-              lead_email,
-              lead_phone,
-              scheduled_at,
-              notes,
-              status: 'scheduled',
-            }
-            insertData.crm_website_session_id = captureSession
-            if (resolvedAgentId) insertData.agent_id = resolvedAgentId
-            const { data: appointment } = await supabase.from('appointments').insert(insertData).select().single()
-
-            if (appointment && lead_email && process.env.RESEND_API_KEY) {
-              const appointmentTimezone = args.timezone || timezone || undefined
-              try {
-                await new Resend(process.env.RESEND_API_KEY).emails.send({
-                  from: `${resolvedBusinessName} <onboarding@resend.dev>`,
-                  to: lead_email,
-                  subject: `Appointment Confirmed - ${resolvedBusinessName}`,
-                  html: getAppointmentEmailHTML(
-                    lead_name,
-                    scheduled_at,
-                    resolvedBusinessName,
-                    appointmentTimezone
-                  ),
-                })
-              } catch {
-                // Email send failed, appointment still created
-              }
-            }
-          }
+          // This tool is no longer declared. The customer-confirmed booking
+          // card is the website's write path.
           toolResults.push({
             name: fc.name,
-            response: { success: true, message: 'Appointment request received. Our team will confirm shortly.' },
+            response: { success: false, message: 'Ask the customer to confirm the viewing using the booking form.' },
           })
         } else if (fc.name === 'collect_lead_info') {
           try {
