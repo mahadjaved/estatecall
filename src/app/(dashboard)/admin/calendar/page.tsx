@@ -1,6 +1,8 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { FlowReturn } from '@/components/crm/flow-mode/flow-return'
 import { addDays, addMonths, format, isSameDay, isSameMonth, startOfDay, startOfMonth, startOfWeek } from 'date-fns'
 import { CalendarDays, ChevronLeft, ChevronRight, List, Loader2, Plus, SlidersHorizontal } from 'lucide-react'
 import { DashboardLink } from '@/components/dashboard-navigation-progress'
@@ -159,9 +161,9 @@ export default function CalendarPage() {
     setView('day')
   }
 
-  function openDetails(appointment: Appointment) {
+  const openDetails = useCallback((appointment: Appointment) => {
     setBooking({ date: new Date(appointment.scheduled_at), appointment })
-  }
+  }, [])
 
   function saved(appointment: Appointment) {
     setBooking(null)
@@ -187,7 +189,10 @@ export default function CalendarPage() {
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-background" aria-labelledby="calendar-heading">
       <h1 id="calendar-heading" className="sr-only">Calendar</h1>
-      {!accessLoading && <CalendarDeepLinks onBook={() => openBooking()} onUpcoming={() => changeView('upcoming')} />}
+      {!accessLoading && <Suspense fallback={null}>
+        <CalendarDeepLinks onBook={() => openBooking()} onUpcoming={() => changeView('upcoming')} onViewing={openDetails} />
+        <div className="has-[a]:p-3"><FlowReturn /></div>
+      </Suspense>}
       <div className="flex min-h-0 flex-1 border-t">
         <aside aria-label="Calendar filters" className="hidden w-56 shrink-0 overflow-y-auto border-r lg:block">
           <div className="p-4">
@@ -301,7 +306,37 @@ export default function CalendarPage() {
   )
 }
 
-function CalendarDeepLinks({ onBook, onUpcoming }: { onBook: () => void; onUpcoming: () => void }) {
+function CalendarDeepLinks({ onBook, onUpcoming, onViewing }: {
+  onBook: () => void; onUpcoming: () => void; onViewing: (appointment: Appointment) => void
+}) {
   useDeepLinkAction({ new: onBook, upcoming: onUpcoming })
-  return null
+  const query = useSearchParams().toString()
+  const router = useRouter()
+  const pathname = usePathname()
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const params = new URLSearchParams(query)
+    const id = params.get('id')
+    if (!id) return
+    const controller = new AbortController()
+    setError('')
+    async function open(id: string) {
+      try {
+        const response = await fetch('/api/crm/appointments/' + encodeURIComponent(id), { signal: controller.signal })
+        const body = await response.json()
+        if (!response.ok) throw new Error(body.error)
+        if (!controller.signal.aborted) onViewing(body.appointment)
+      } catch (reason) {
+        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Viewing unavailable.')
+      } finally {
+        if (!controller.signal.aborted) {
+          params.delete('id')
+          router.replace(params.size ? pathname + '?' + params : pathname, { scroll: false })
+        }
+      }
+    }
+    void open(id)
+    return () => controller.abort()
+  }, [query, pathname, router, onViewing])
+  return error ? <p className="px-4 py-2 text-sm text-destructive" role="alert">{error}</p> : null
 }

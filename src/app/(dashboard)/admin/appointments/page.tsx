@@ -12,6 +12,7 @@ import {
   Trash2,
   Tag,
 } from 'lucide-react'
+import { FlowReturn } from '@/components/crm/flow-mode/flow-return'
 import { addToast } from '@/lib/toast-store'
 import { usePendingActions } from '@/hooks/use-pending-actions'
 import { createClient } from '@/lib/supabase/client'
@@ -57,6 +58,7 @@ export default function AppointmentsPage() {
 function Appointments() {
   const searchParams = useSearchParams()
   const linkedId = searchParams.get('id')
+  const linkedRequest = searchParams.get('request')
   const pathname = usePathname()
   const router = useRouter()
   const [linkedResult, setLinkedResult] = useState<{ id: string; appointment?: Appointment; error?: string } | null>(null)
@@ -98,6 +100,13 @@ function Appointments() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const { actions: rescheduling, run } = usePendingActions()
   const [expandedId, setExpandedId] = useState<string | null>(null)
+
+  const focusedRequest = rescheduleRequests.some((request) => request.id === linkedRequest) ? linkedRequest : null
+  useEffect(() => {
+    if (!focusedRequest) return
+    const row = document.getElementById('reschedule-' + focusedRequest)
+    row?.focus()
+  }, [focusedRequest])
 
   const fetchData = useCallback(async () => {
     try {
@@ -303,6 +312,10 @@ function Appointments() {
         ) : null}
       </div>
 
+      <FlowReturn />
+      {linkedRequest && !focusedRequest && !loading && <p role="status" className="text-sm text-muted-foreground">
+        This reschedule request is no longer pending.
+      </p>}
       {rescheduleRequests.length > 0 && (
         <Card>
           <CardHeader className="py-4">
@@ -318,6 +331,8 @@ function Appointments() {
               return (
                 <div
                   key={request.id}
+                  id={'reschedule-' + request.id}
+                  tabIndex={-1}
                   className="flex flex-col justify-between gap-3 rounded-md border p-3 sm:flex-row sm:items-center"
                 >
                   <div className="text-sm">

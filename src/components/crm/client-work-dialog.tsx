@@ -65,7 +65,7 @@ function ChangeOpportunity({ clientId, opportunity, owners, action, onExit }: {
   </form>
 }
 
-function OpportunityWorkspace({ clientId }: { clientId: string }) {
+function OpportunityWorkspace({ clientId, opportunityId }: { clientId: string; opportunityId?: string }) {
   const [data, setData] = useState<WorkList | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [offset, setOffset] = useState(0)
@@ -84,6 +84,7 @@ function OpportunityWorkspace({ clientId }: { clientId: string }) {
   useEffect(() => {
     const controller = new AbortController()
     const params = new URLSearchParams({ clientId, offset: String(offset) })
+    if (opportunityId) params.set('opportunity', opportunityId)
     setLoading(true)
     setError('')
     void getWork<WorkList>('/api/crm/opportunities?' + params, controller.signal)
@@ -95,7 +96,7 @@ function OpportunityWorkspace({ clientId }: { clientId: string }) {
       .catch((reason) => { if (!controller.signal.aborted) setError(reason.message) })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [clientId, offset, revision])
+  }, [clientId, opportunityId, offset, revision])
 
   const reload = () => setRevision((value) => value + 1)
   const resetMode = () => { setEdit(null); setTransition(null); reload() }
@@ -118,7 +119,7 @@ function OpportunityWorkspace({ clientId }: { clientId: string }) {
       <div className="flex gap-2">
         {offset > 0 && <Button size="sm" variant="outline" onClick={() => setOffset(Math.max(0, offset - 25))}>Previous</Button>}
         {data.next !== null && <Button size="sm" variant="outline" onClick={() => setOffset(data.next!)}>Next</Button>}
-        {data.canEdit && <Button onClick={() => setEdit('new')}>New opportunity</Button>}
+        {data.canEdit && !opportunityId && <Button onClick={() => setEdit('new')}>New opportunity</Button>}
       </div>
     </div>}
     {edit && <OpportunityEditor key={edit === 'new' ? 'new' : opportunity?.id} clientId={clientId}
@@ -169,8 +170,10 @@ function OpportunityWorkspace({ clientId }: { clientId: string }) {
   </div>
 }
 
-export function ClientWorkDialog({ clientId, clientName }: { clientId: string; clientName: string }) {
-  const [open, setOpen] = useState(false)
+export function ClientWorkDialog({ clientId, clientName, opportunityId }: {
+  clientId: string; clientName: string; opportunityId?: string
+}) {
+  const [open, setOpen] = useState(Boolean(opportunityId))
   return <>
     <Button size="sm" variant="outline" onClick={() => setOpen(true)}>Opportunities &amp; consent</Button>
     <Dialog open={open} onOpenChange={setOpen}>
@@ -184,7 +187,7 @@ export function ClientWorkDialog({ clientId, clientName }: { clientId: string; c
             <TabsTrigger value="opportunities">Opportunities</TabsTrigger>
             <TabsTrigger value="consent">Communication consent</TabsTrigger>
           </TabsList>
-          <TabsContent value="opportunities" className="mt-3"><OpportunityWorkspace clientId={clientId} /></TabsContent>
+          <TabsContent value="opportunities" className="mt-3"><OpportunityWorkspace clientId={clientId} opportunityId={opportunityId} /></TabsContent>
           <TabsContent value="consent" className="mt-3"><ClientConsent clientId={clientId} /></TabsContent>
         </Tabs>}
       </DialogContent>

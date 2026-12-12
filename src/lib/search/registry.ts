@@ -73,6 +73,7 @@ export const COMMANDS: CommandItem[] = [
   // ---------------------------------------------------------------- Pages
   { id: 'overview', label: 'Overview', description: 'Dashboard home and KPIs', group: 'Navigation', icon: LayoutDashboard, kind: 'page', href: '/admin', keywords: ['dashboard', 'home', 'stats', 'kpi'] },
   { id: 'listings', label: 'Listings', description: 'All properties', group: 'Navigation', icon: Building2, kind: 'page', href: '/admin/listings', keywords: ['property', 'properties', 'homes', 'real estate'] },
+  { id: 'flow-mode', label: 'Flow Mode', group: 'Navigation', icon: LayoutDashboard, kind: 'page', href: '/admin/flow-mode', keywords: ['queue', 'today', 'next action'] },
   { id: 'viewings', label: 'Viewings', description: 'Appointment records', group: 'Navigation', icon: Eye, kind: 'page', href: '/admin/appointments', keywords: ['appointments', 'tours', 'visits'] },
   { id: 'schedule', label: 'Schedule', description: 'Calendar of viewings', group: 'Navigation', icon: Calendar, kind: 'page', href: '/admin/calendar', keywords: ['calendar', 'agenda', 'upcoming'] },
   { id: 'clients', label: 'Clients', description: 'Leads and contacts', group: 'Navigation', icon: Users, kind: 'page', href: '/admin/leads', keywords: ['leads', 'contacts', 'crm', 'buyers'] },

@@ -1,7 +1,10 @@
 'use client'
 
 import { LoadingRows } from '@/components/dashboard-skeleton'
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
+import { useState, useRef, useEffect, useCallback, useMemo, Suspense } from 'react'
+import { useSearchParams } from 'next/navigation'
+import { DashboardLink } from '@/components/dashboard-navigation-progress'
+import { FlowReturn } from '@/components/crm/flow-mode/flow-return'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -67,7 +70,15 @@ const STATUS_OPTIONS = [
   })),
 ]
 
-export default function LeadsPage() {
+export default function LeadsRoute() {
+  return <Suspense fallback={<LoadingRows label="clients" />}><LeadsPage /></Suspense>
+}
+
+function LeadsPage() {
+  const params = useSearchParams()
+  const linkedClient = params.get('client')
+  const linkedOpportunity = params.get('opportunity') ?? undefined
+  const flow = params.get('flow')
   const confirm = useConfirm()
   const { canEdit, can, businessId, isOwner } = useModuleAccess('clients')
   const [leads, setLeads] = useState<Lead[]>([])
@@ -117,7 +128,8 @@ export default function LeadsPage() {
         .eq('business_id', business.id)
         .order('created_at', { ascending: false })
 
-      if (filter !== 'all') {
+      if (linkedClient) query = query.eq('id', linkedClient)
+      else if (filter !== 'all') {
         query = query.eq('status', filter)
       }
 
@@ -130,11 +142,13 @@ export default function LeadsPage() {
     } finally {
       setLoading(false)
     }
-  }, [filter])
+  }, [filter, linkedClient])
 
   useEffect(() => {
+    setLoading(true)
+    setExpandedId(linkedClient)
     fetchLeads()
-  }, [fetchLeads])
+  }, [fetchLeads, linkedClient])
 
   /** The field catalogue drives one editable table column each. */
   const fetchCustomFields = useCallback(async () => {
@@ -454,7 +468,8 @@ export default function LeadsPage() {
                   )
                 }
               />
-              <div className="pt-2"><ClientWorkDialog clientId={lead.id} clientName={lead.name} /></div>
+              <div className="pt-2"><ClientWorkDialog key={linkedOpportunity} clientId={lead.id} clientName={lead.name}
+                opportunityId={lead.id === linkedClient ? linkedOpportunity : undefined} /></div>
             </div>
           </div>
         </TabsContent>
@@ -465,7 +480,7 @@ export default function LeadsPage() {
         </TabsContent>
       </Tabs>
     ),
-    [activityVersion, businessId, canEdit, openTranscript, saveNotes]
+    [activityVersion, businessId, canEdit, linkedClient, linkedOpportunity, openTranscript, saveNotes]
   )
 
   return (
@@ -492,6 +507,10 @@ export default function LeadsPage() {
         </div>
       </div>
 
+      <FlowReturn />
+      {linkedClient && <DashboardLink className="inline-block text-sm underline" href={flow ? '/admin/leads?flow=' + encodeURIComponent(flow) : '/admin/leads'}>
+        Show all clients
+      </DashboardLink>}
       <DataTable
         columns={columns}
         data={leads}
@@ -514,7 +533,7 @@ export default function LeadsPage() {
         renderSubRow={renderSubRow}
         expandedId={expandedId}
         getRowId={(lead) => lead.id}
-        emptyMessage="No clients found."
+        emptyMessage={linkedClient ? 'This client is unavailable.' : 'No clients found.'}
       />
 
       <CustomFieldsDialog

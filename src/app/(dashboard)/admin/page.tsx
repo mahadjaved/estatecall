@@ -43,6 +43,7 @@ import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SelectMenu } from '@/components/ui/select-menu'
+import { WorkQueue } from '@/components/crm/flow-mode/work-queue'
 import { TodaysBrief } from './todays-brief'
 
 interface Stats {
@@ -400,6 +401,7 @@ export default function DashboardPage() {
       {/* The brief carries the page heading — its greeting replaces the old
           static "Dashboard Overview" title and welcome subtitle. */}
       <TodaysBrief />
+      <WorkQueue />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {statCards.map((card, i) => {

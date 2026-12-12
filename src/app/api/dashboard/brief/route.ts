@@ -15,6 +15,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { requirePermission, isDenied } from '@/lib/business/require-role'
+import { readQueue } from '@/lib/crm/flow-mode/server'
 import { createServiceClient } from '@/lib/whatsapp/supabase'
 
 export const runtime = 'nodejs'
@@ -22,9 +23,6 @@ export const dynamic = 'force-dynamic'
 
 /** Statuses that still occupy a slot in the day. */
 const LIVE_APPOINTMENT_STATUSES = ['scheduled', 'confirmed']
-
-/** A lead is "waiting" once it has sat unworked for this long. */
-const FOLLOW_UP_AFTER_HOURS = 24
 
 interface Range {
   todayStart: string
@@ -108,7 +106,16 @@ export async function GET(request: NextRequest) {
   const mine = <T>(query: T): T =>
     isOwner ? query : ((query as any).eq('assigned_to', userId) as T)
 
-  const followUpBefore = new Date(Date.now() - FOLLOW_UP_AFTER_HOURS * 60 * 60 * 1000).toISOString()
+  const canView = (key: 'clients' | 'listings' | 'viewings' | 'schedule' | 'whatsapp') =>
+    isOwner || ['view', 'full'].includes(auth.permissions[key] ?? '')
+  const viewings = canView('viewings') || canView('schedule')
+  const empty = Promise.resolve({ count: 0, data: [], error: null })
+  const history = supabase.from('messages')
+    .select('contact_id, sender, timestamp, contacts!inner(id)')
+    .eq('business_id', businessId).eq('contacts.business_id', businessId)
+    .gte('timestamp', range.yesterdayStart).lt('timestamp', range.todayStart)
+    .order('timestamp', { ascending: true }).limit(2000)
+  if (!isOwner) history.eq('contacts.assigned_to', userId)
 
   const [
     viewingsToday,
@@ -120,7 +127,7 @@ export async function GET(request: NextRequest) {
     newLeadsYesterday,
     messagesYesterday,
   ] = await Promise.all([
-    mine(
+    viewings ? mine(
       supabase
         .from('appointments')
         .select('id', { count: 'exact', head: true })
@@ -128,9 +135,9 @@ export async function GET(request: NextRequest) {
         .gte('scheduled_at', range.todayStart)
         .lt('scheduled_at', range.todayEnd)
         .in('status', LIVE_APPOINTMENT_STATUSES)
-    ),
+    ) : empty,
     // Today's completions drive the "making good progress" greeting.
-    mine(
+    viewings ? mine(
       supabase
         .from('appointments')
         .select('id', { count: 'exact', head: true })
@@ -138,30 +145,23 @@ export async function GET(request: NextRequest) {
         .gte('scheduled_at', range.todayStart)
         .lt('scheduled_at', range.todayEnd)
         .eq('status', 'completed')
-    ),
-    mine(
+    ) : empty,
+    canView('whatsapp') ? mine(
       supabase
         .from('contacts')
         .select('unread_count')
         .eq('business_id', businessId)
         .gt('unread_count', 0)
-    ),
-    mine(
-      supabase
-        .from('leads')
-        .select('id', { count: 'exact', head: true })
-        .eq('business_id', businessId)
-        .in('status', ['new', 'contacted'])
-        .lt('created_at', followUpBefore)
-    ),
-    mine(
+    ) : empty,
+    readQueue(supabase, auth, range.todayStart, range.todayEnd, true).eq('kind', 'task'),
+    canView('listings') ? mine(
       supabase
         .from('listings')
         .select('id', { count: 'exact', head: true })
         .eq('business_id', businessId)
         .eq('is_active', false)
-    ),
-    mine(
+    ) : empty,
+    viewings ? mine(
       supabase
         .from('appointments')
         .select('id', { count: 'exact', head: true })
@@ -169,23 +169,16 @@ export async function GET(request: NextRequest) {
         .gte('scheduled_at', range.yesterdayStart)
         .lt('scheduled_at', range.todayStart)
         .eq('status', 'completed')
-    ),
-    mine(
+    ) : empty,
+    canView('clients') ? mine(
       supabase
         .from('leads')
         .select('id', { count: 'exact', head: true })
         .eq('business_id', businessId)
         .gte('created_at', range.yesterdayStart)
         .lt('created_at', range.todayStart)
-    ),
-    supabase
-      .from('messages')
-      .select('contact_id, sender, timestamp')
-      .eq('business_id', businessId)
-      .gte('timestamp', range.yesterdayStart)
-      .lt('timestamp', range.todayStart)
-      .order('timestamp', { ascending: true })
-      .limit(2000),
+    ) : empty,
+    canView('whatsapp') ? history : empty,
   ])
 
   const unread = ((unreadContacts.data as Array<{ unread_count: number }> | null) || []).reduce(
@@ -193,7 +186,10 @@ export async function GET(request: NextRequest) {
     0
   )
 
+  const partial = [viewingsToday, completedToday, unreadContacts, followUps, unpublishedListings,
+    completedYesterday, newLeadsYesterday, messagesYesterday].some((result) => Boolean(result.error))
   return NextResponse.json({
+    partial,
     today: {
       viewings: viewingsToday.count ?? 0,
       viewings_completed: completedToday.count ?? 0,

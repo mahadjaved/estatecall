@@ -23,6 +23,7 @@ import { DashboardLink } from '@/components/dashboard-navigation-progress'
 import { Skeleton } from '@/components/ui/skeleton'
 
 interface BriefData {
+  partial?: boolean
   today: {
     viewings: number
     viewings_completed: number
@@ -88,7 +89,7 @@ function greetingFor(hour: number, data: BriefData | null): string {
   if (isNight) return 'Nice work today'
 
   const clock = hour < 12 ? 'Good morning' : 'Good afternoon'
-  if (!data) return clock
+  if (!data || data.partial) return clock
 
   const { today } = data
 
@@ -188,10 +189,8 @@ export function TodaysBrief() {
     if (today.follow_ups > 0) {
       lines.push({
         key: 'follow-ups',
-        text: `${today.follow_ups} ${plural(today.follow_ups, 'lead')} ${
-          today.follow_ups === 1 ? 'is' : 'are'
-        } waiting for follow-up.`,
-        href: '/admin/leads',
+        text: `${today.follow_ups} follow-up ${plural(today.follow_ups, 'task')} due today or overdue.`,
+        href: '/admin#today-work',
       })
     }
     if (today.unpublished_listings > 0) {
@@ -250,6 +249,7 @@ export function TodaysBrief() {
 
       {/* The lines are supplementary — if they fail to load the greeting still
           stands on its own as the page heading. */}
+      {(failed || data?.partial) && <p role="status" className="mt-3 text-sm text-muted-foreground">Some brief totals are unavailable.</p>}
       {!failed && (
         <div className="mt-4">
           {data ? (
