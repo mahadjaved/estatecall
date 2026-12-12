@@ -44,86 +44,13 @@ export async function assignChat(input: {
   const supabase = createServiceClient()
   if (!supabase) return false
 
-  const eligible = await getEligibleSalesAgents(input.businessId)
-  if (!eligible.some((agent) => agent.userId === input.assignedTo)) return false
-
-  const now = new Date().toISOString()
-  const { data: contactBefore } = await supabase
-    .from('contacts')
-    .select('lead_id, phone_number, assigned_to, status')
-    .eq('id', input.contactId)
-    .eq('business_id', input.businessId)
-    .maybeSingle()
-  if (
-    (contactBefore as { assigned_to?: string | null; status?: string } | null)?.assigned_to === input.assignedTo &&
-    (contactBefore as { status?: string } | null)?.status !== 'closed'
-  ) return true
-
-  const { data: updatedContact, error } = await supabase
-    .from('contacts')
-    .update({
-      assigned_to: input.assignedTo,
-      assigned_at: now,
-      assignment_source: input.source,
-      assignment_listing_id: input.listingId || null,
-      ai_handoff_summary: input.summary || null,
-      status: 'pending',
-      bot_status: 'paused',
-      ai_autoreply_disabled: true,
-    })
-    .eq('id', input.contactId)
-    .eq('business_id', input.businessId)
-    .select('id')
-    .maybeSingle()
-
-  if (error || !updatedContact) {
-    console.error('[chat routing] contact assignment failed:', error?.message || 'contact not found')
-    return false
-  }
-
-  // Mirror the transfer to the linked CRM client so operational isolation is
-  // consistent between WhatsApp and Clients.
-  if ((contactBefore as { lead_id?: string | null } | null)?.lead_id) {
-    await supabase.from('leads').update({ assigned_to: input.assignedTo }).eq('id', (contactBefore as any).lead_id)
-  } else if ((contactBefore as { phone_number?: string } | null)?.phone_number) {
-    await supabase
-      .from('leads')
-      .update({ assigned_to: input.assignedTo })
-      .eq('business_id', input.businessId)
-      .eq('phone', (contactBefore as any).phone_number)
-  }
-
-  // Close any prior open assignment before writing the new history row.
-  await supabase
-    .from('chat_assignments')
-    .update({ closed_at: now })
-    .eq('contact_id', input.contactId)
-    .is('closed_at', null)
-
-  const { error: historyError } = await supabase.from('chat_assignments').insert({
-    business_id: input.businessId,
-    contact_id: input.contactId,
-    assigned_to: input.assignedTo,
-    assigned_by: input.assignedBy || null,
-    source: input.source,
-    listing_id: input.listingId || null,
-    assigned_at: now,
+  const { data, error } = await supabase.rpc('crm_assign_chat', {
+    p_business: input.businessId, p_contact: input.contactId, p_assignee: input.assignedTo,
+    p_source: input.source, p_actor: input.assignedBy ?? null, p_listing: input.listingId ?? null,
+    p_summary: input.summary ?? null,
   })
-
-  if (historyError) console.error('[chat routing] history insert failed:', historyError.message)
-
-  // Private assignment notification: the owner can see every row through
-  // RLS, while only the selected Sales Agent can see this recipient row.
-  await supabase.from('notifications').insert({
-    business_id: input.businessId,
-    recipient_user_id: input.assignedTo,
-    type: 'whatsapp',
-    title: 'New WhatsApp chat assigned',
-    description: input.source === 'manual' ? 'The workspace owner transferred a chat to you.' : 'AI transferred a chat to you.',
-    ref_id: input.contactId,
-    is_read: false,
-  })
-  return true
+  if (error) console.error('[chat routing] assignment failed:', error.code)
+  return !error && data === true
 }
 
 /** Listing rule first; global fixed/round-robin mode handles all other chats. */

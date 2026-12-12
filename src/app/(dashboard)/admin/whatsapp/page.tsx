@@ -25,6 +25,7 @@ import {
 import { createClient } from '@/lib/supabase/client'
 import SettingsPanel from './settings-panel'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { useConfirm } from '@/components/ui/confirm-dialog'
 import { InboxHeader } from './inbox-header'
 import QuickReplyPicker from './quick-replies'
 import type { InteractiveMessage } from '@/lib/whatsapp/interactive'
@@ -115,6 +116,7 @@ const InteractiveComposer = dynamic(() => import('./interactive-composer'))
 const TemplateComposer = dynamic(() => import('./template-composer'))
 
 export default function WhatsAppPage() {
+  const confirmTransfer = useConfirm()
   const { canEdit, isOwner } = useModuleAccess('whatsapp')
   const [config, setConfig] = useState<PublicConfig | null>(null)
   const [loading, setLoading] = useState(true)
@@ -753,6 +755,15 @@ export default function WhatsAppPage() {
     if (!isOwner || transferring) return
     setTransferring(true)
     try {
+      const agent = salesAgents.find((item) => item.user_id === userId)
+      const confirmed = await confirmTransfer({
+        title: `Transfer chat to ${agent?.full_name || 'this agent'}?`,
+        description: conversation.lead_id
+          ? 'The chat will move to this agent. The linked client will also move if the agent has Full Access to Clients.'
+          : 'This change assigns the WhatsApp conversation.',
+        confirmLabel: 'Transfer chat',
+      })
+      if (!confirmed) return
       const response = await fetch(`/api/whatsapp/conversations/${conversation.id}/transfer`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -760,7 +771,6 @@ export default function WhatsAppPage() {
       })
       const json = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(json.error || 'Could not transfer chat')
-      const agent = salesAgents.find((item) => item.user_id === userId)
       patchConversation(conversation.id, {
         assigned_to: userId,
         assignee: { user_id: userId, full_name: agent?.full_name || 'Sales Agent' },

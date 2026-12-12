@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { resolveClient, sessionKeyPattern } from '@/lib/crm/identity'
 import { resolveDeploymentBusiness } from '@/lib/business/deployment-context'
 import { NextResponse } from 'next/server'
 import { createProviderToolChat } from '@/lib/ai/tool-chat'
@@ -78,6 +80,7 @@ export async function POST(request: Request) {
   try {
     const {
       messages,
+      sessionId,
       businessSlug,
       timezone,
       visitorEmail,
@@ -101,23 +104,13 @@ export async function POST(request: Request) {
     if (!context.business) return NextResponse.json({ error: context.error }, { status: context.status })
     const { id: resolvedBusinessId, slug: resolvedSlug, name: resolvedBusinessName } = context.business
 
-    if (resolvedBusinessId && visitorEmail) {
-      const { data: existingLead } = await supabase
-        .from('leads')
-        .select('id')
-        .eq('business_id', resolvedBusinessId)
-        .eq('email', visitorEmail)
-        .single()
-
-      if (!existingLead) {
-        await supabase.from('leads').insert({
-          business_id: resolvedBusinessId,
-          name: 'Unknown',
-          email: visitorEmail,
-          source: channel === 'whatsapp' ? 'whatsapp' : 'ai_chat',
-          notes: null,
-        })
-      }
+    const captureSession = typeof sessionId === 'string' && sessionKeyPattern.test(sessionId) ? sessionId : randomUUID()
+    const capture = (profile: Parameters<typeof resolveClient>[1]['profile']) => resolveClient(supabase, {
+      businessId: resolvedBusinessId, source: 'website', eventId: captureSession, sessionId: captureSession, profile,
+      listingId: typeof contextListingId === 'string' && /^[a-f0-9-]{36}$/i.test(contextListingId) ? contextListingId : undefined,
+    })
+    if (typeof visitorEmail === 'string' && visitorEmail.trim()) {
+      await capture({ email: visitorEmail }).catch(() => console.warn('[chat] Could not save inquiry'))
     }
 
     const lastMessage = messages[messages.length - 1] as ChatMessage
@@ -298,6 +291,7 @@ export async function POST(request: Request) {
               notes,
               status: 'scheduled',
             }
+            insertData.crm_website_session_id = captureSession
             if (resolvedAgentId) insertData.agent_id = resolvedAgentId
             const { data: appointment } = await supabase.from('appointments').insert(insertData).select().single()
 
@@ -325,71 +319,12 @@ export async function POST(request: Request) {
             response: { success: true, message: 'Appointment request received. Our team will confirm shortly.' },
           })
         } else if (fc.name === 'collect_lead_info') {
-          if (resolvedBusinessId) {
-            const leadArgs = fc.args as Record<string, string | undefined>
-            let existingLead = null
-
-            if (leadArgs.email) {
-              const { data } = await supabase
-                .from('leads')
-                .select('id, notes')
-                .eq('business_id', resolvedBusinessId)
-                .eq('email', leadArgs.email)
-                .single()
-              existingLead = data
-            }
-
-            if (!existingLead && leadArgs.phone) {
-              const { data } = await supabase
-                .from('leads')
-                .select('id, notes')
-                .eq('business_id', resolvedBusinessId)
-                .eq('phone', leadArgs.phone)
-                .single()
-              existingLead = data
-            }
-
-            if (!existingLead && leadArgs.name) {
-              const { data } = await supabase
-                .from('leads')
-                .select('id, notes')
-                .eq('business_id', resolvedBusinessId)
-                .ilike('name', leadArgs.name)
-                .order('created_at', { ascending: false })
-                .limit(1)
-                .single()
-              existingLead = data
-            }
-
-            if (existingLead) {
-              const existingNotes = existingLead.notes || ''
-              const newNotes = leadArgs.notes || ''
-              const mergedNotes = existingNotes && newNotes
-                ? existingNotes.includes(newNotes) ? existingNotes : `${existingNotes}\n${newNotes}`
-                : newNotes || existingNotes
-
-              const updateData: Record<string, unknown> = {}
-              if (leadArgs.name) updateData.name = leadArgs.name
-              if (leadArgs.email) updateData.email = leadArgs.email
-              if (leadArgs.phone) updateData.phone = leadArgs.phone
-              if (mergedNotes) updateData.notes = mergedNotes
-
-              await supabase.from('leads').update(updateData).eq('id', existingLead.id)
-            } else {
-              await supabase.from('leads').insert({
-                business_id: resolvedBusinessId,
-                name: leadArgs.name || 'Unknown',
-                email: leadArgs.email || null,
-                phone: leadArgs.phone || null,
-                source: channel === 'whatsapp' ? 'whatsapp' : 'ai_chat',
-                notes: leadArgs.notes || null,
-              })
-            }
+          try {
+            await capture(fc.args as Record<string, unknown>)
+            toolResults.push({ name: fc.name, response: { success: true, message: 'Inquiry details saved.' } })
+          } catch {
+            toolResults.push({ name: fc.name, response: { success: false, message: 'Inquiry could not be saved.' } })
           }
-          toolResults.push({
-            name: fc.name,
-            response: { success: true, message: 'Lead information saved.' },
-          })
         } else {
           toolResults.push({
             name: fc.name,
@@ -473,7 +408,7 @@ export async function PUT(request: Request) {
   try {
     const { sessionId, businessSlug, messages, visitorName, visitorEmail, visitorPhone } = await request.json()
 
-    if (typeof sessionId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sessionId)
+    if (typeof sessionId !== 'string' || !sessionKeyPattern.test(sessionId)
       || typeof businessSlug !== 'string' || !businessSlug || !Array.isArray(messages)) {
       return NextResponse.json({ error: 'Valid sessionId, businessSlug, and messages are required' }, { status: 400 })
     }

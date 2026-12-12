@@ -10,14 +10,12 @@ import { addToast } from '@/lib/toast-store'
 import { createClient } from '@/lib/supabase/client'
 import { format } from 'date-fns'
 import { cn } from '@/lib/utils'
-import { requireWrittenRow } from '@/lib/crm/write-result'
 import { getAccessibleBusiness } from '@/lib/business/access'
 import { useModuleAccess } from '@/hooks/use-business-access'
 import { OperationalAssignmentSelect } from '@/components/operational-assignment-select'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { Badge } from '@/components/ui/badge'
 import {
   Dialog,
   DialogContent,
@@ -31,6 +29,8 @@ import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { DataTable, type BulkAction } from '@/components/ui/data-table'
 import { useConfirm } from '@/components/ui/confirm-dialog'
+import { ClientTimeline } from './client-timeline'
+import { IdentityReviews } from './identity-reviews'
 import { CustomFieldsDialog } from './custom-fields-dialog'
 import { createColumns, LEAD_STATUSES, type Lead, type CustomField } from './columns'
 
@@ -43,25 +43,6 @@ const leadSchema = z.object({
 })
 
 type LeadForm = z.infer<typeof leadSchema>
-
-/**
- * These two mirror the real table columns.
- *
- * They previously described fields that do not exist — `date`/`time` on
- * appointments (the column is a single `scheduled_at` timestamptz) and
- * `transcript`/`message_count` on chat logs (the column is a `messages`
- * JSONB array). Both compiled fine and both silently rendered blank: the
- * viewing rows showed only a status, and "View transcript" opened an empty
- * dialog.
- */
-interface Appointment {
-  id: string
-  lead_name: string
-  lead_email: string | null
-  scheduled_at: string
-  status: string
-  notes: string | null
-}
 
 interface ChatMessage {
   role: 'user' | 'model'
@@ -77,11 +58,6 @@ interface ChatLog {
   messages: ChatMessage[]
 }
 
-/** Chat logs store a JSONB array; guard against a malformed row. */
-function messageCount(log: ChatLog) {
-  return Array.isArray(log.messages) ? log.messages.length : 0
-}
-
 const STATUS_OPTIONS = [
   { value: 'all', label: 'All statuses' },
   ...LEAD_STATUSES.map((status) => ({
@@ -92,7 +68,7 @@ const STATUS_OPTIONS = [
 
 export default function LeadsPage() {
   const confirm = useConfirm()
-  const { canEdit } = useModuleAccess('clients')
+  const { canEdit, can, businessId, isOwner } = useModuleAccess('clients')
   const [leads, setLeads] = useState<Lead[]>([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState('all')
@@ -100,10 +76,9 @@ export default function LeadsPage() {
   const [submitting, setSubmitting] = useState(false)
   const submitPending = useRef(false)
   const [expandedId, setExpandedId] = useState<string | null>(null)
-  const expandedRequests = useRef(new Set<string>())
-  const [loadingDetails, setLoadingDetails] = useState<string[]>([])
-  const [appointments, setAppointments] = useState<Record<string, Appointment[]>>({})
-  const [chatLogs, setChatLogs] = useState<Record<string, ChatLog[]>>({})
+  const createAttempt = useRef<{ key: string; payload: string } | null>(null)
+  const [reviewsOpen, setReviewsOpen] = useState(false)
+  const [activityVersion, setActivityVersion] = useState(0)
   const [customFieldsOpen, setCustomFieldsOpen] = useState(false)
   const [customFields, setCustomFields] = useState<CustomField[]>([])
   // Keyed `${leadId}:${fieldId}` so a lookup is O(1) from a table cell.
@@ -228,62 +203,9 @@ export default function LeadsPage() {
     [customValues]
   )
 
-  const fetchExpandedData = useCallback(async (lead: Lead) => {
-    if (expandedRequests.current.has(lead.id)) return
-    expandedRequests.current.add(lead.id)
-    setLoadingDetails((ids) => [...ids, lead.id])
-    try {
-      const supabase = createClient()
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
-
-      const business = await getAccessibleBusiness(supabase, user, 'id')
-
-      if (!business) return
-
-      const apptFilters: string[] = []
-      if (lead.name) apptFilters.push(`lead_name.ilike.%${lead.name}%`)
-      if (lead.email) apptFilters.push(`lead_email.ilike.%${lead.email}%`)
-
-      if (apptFilters.length > 0) {
-        const { data: apptData } = await supabase
-          .from('appointments')
-          .select('*')
-          .eq('business_id', business.id)
-          .or(apptFilters.join(','))
-          .order('scheduled_at', { ascending: false })
-        setAppointments(prev => ({ ...prev, [lead.id]: apptData ?? [] }))
-      }
-
-      const chatFilters: string[] = []
-      if (lead.name) chatFilters.push(`visitor_name.ilike.%${lead.name}%`)
-      if (lead.email) chatFilters.push(`visitor_email.ilike.%${lead.email}%`)
-      if (lead.phone) chatFilters.push(`visitor_phone.ilike.%${lead.phone}%`)
-
-      if (chatFilters.length > 0) {
-        const { data: chatData } = await supabase
-          .from('chat_logs')
-          .select('*')
-          .eq('business_id', business.id)
-          .or(chatFilters.join(','))
-        setChatLogs(prev => ({ ...prev, [lead.id]: chatData ?? [] }))
-      }
-    } catch {
-      addToast({ title: 'Could not load client activity', type: 'error', variant: 'compact' })
-    } finally {
-      expandedRequests.current.delete(lead.id)
-      setLoadingDetails((ids) => ids.filter((id) => id !== lead.id))
-    }
-  }, [])
-
   const toggleExpand = useCallback((lead: Lead) => {
-    if (expandedId === lead.id) {
-      setExpandedId(null)
-      return
-    }
-    setExpandedId(lead.id)
-    void fetchExpandedData(lead)
-  }, [expandedId, fetchExpandedData])
+    setExpandedId((current) => current === lead.id ? null : lead.id)
+  }, [])
 
   const onSubmit = async (data: LeadForm) => {
     if (!canEdit || submitPending.current) return
@@ -291,24 +213,23 @@ export default function LeadsPage() {
     setSubmitting(true)
 
     try {
-      const supabase = createClient()
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) throw new Error('Sign in again to continue.')
-
-      const business = await getAccessibleBusiness(supabase, user, 'id')
-      if (!business) throw new Error('No accessible agency was found.')
-
-      const name = data.name.trim()
-      if (!name) throw new Error('Enter a client name.')
-
-      requireWrittenRow(await supabase.from('leads').insert({
-        business_id: business.id,
-        name,
-        email: data.email?.trim() || null,
-        phone: data.phone?.trim() || null,
-        source: data.source?.trim() || null,
-        notes: data.notes?.trim() || null,
-      }).select('id').maybeSingle(), 'Could not confirm the save. Check the list before retrying.')
+      const payload = {
+        name: data.name.trim(), email: data.email?.trim() || null, phone: data.phone?.trim() || null,
+        source: data.source?.trim() || null, notes: data.notes?.trim() || null,
+      }
+      if (!payload.name) throw new Error('Enter a client name.')
+      const fingerprint = JSON.stringify(payload)
+      if (createAttempt.current?.payload !== fingerprint) {
+        createAttempt.current = { key: crypto.randomUUID(), payload: fingerprint }
+      }
+      const response = await fetch('/api/crm/clients', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, requestId: createAttempt.current.key }),
+      })
+      const saved = await response.json()
+      if (!response.ok || !saved.id) throw new Error(saved.error || 'Could not confirm the client save.')
+      createAttempt.current = null
+      if (saved.reviewId) addToast({ title: 'Saved. An identity review is available to the owner.', type: 'info', variant: 'compact' })
 
       setDialogOpen(false)
       reset()
@@ -362,9 +283,18 @@ export default function LeadsPage() {
     addToast({ title: 'Client deleted', type: 'success', variant: 'compact' })
   }, [canEdit, confirm])
 
-  const openTranscript = (log: ChatLog) => {
-    setTranscriptLog(log)
-  }
+  const openTranscript = useCallback(async (leadId: string, id: string) => {
+    if (!businessId || !can('logs', 'view')) return
+    const { data, error } = await createClient().from('chat_logs').select('id, visitor_name, visitor_email, visitor_phone, created_at, messages')
+      .eq('business_id', businessId).eq('lead_id', leadId).eq('id', id).maybeSingle()
+    if (error || !data) {
+      addToast({ title: 'Transcript unavailable', type: 'error', variant: 'compact' })
+      return
+    }
+    setTranscriptLog({ ...data, messages: Array.isArray(data.messages)
+      ? data.messages.filter((item: ChatMessage) => item && typeof item.parts === 'string')
+      : [] })
+  }, [businessId, can])
 
   /**
    * Bulk status change. One request for the whole selection rather than a
@@ -434,56 +364,37 @@ export default function LeadsPage() {
     ]
   }, [canEdit, bulkUpdateStatus, bulkDelete])
 
-  /**
-   * Inline edit of a built-in column (name / email / phone).
-   *
-   * Optimistic: the row updates immediately and rolls back if the write fails,
-   * so the cell never sits waiting on the network.
-   */
-  const saveField = useCallback(
-    async (lead: Lead, field: 'name' | 'email' | 'phone', value: string | null) => {
-      if (!canEdit) return false
-      const previous = lead[field] ?? null
-      if (previous === value) return true
-
-      setLeads((current) =>
-        current.map((item) => (item.id === lead.id ? { ...item, [field]: value } : item))
-      )
-
-      const supabase = createClient()
-      const { error } = await supabase.from('leads').update({ [field]: value }).eq('id', lead.id)
-      if (error) {
-        setLeads((current) =>
-          current.map((item) => (item.id === lead.id ? { ...item, [field]: previous } : item))
-        )
-        addToast({ title: error.message, type: 'error', variant: 'compact' })
-        return false
+  const saveProfile = useCallback(async (lead: Lead, fields: Partial<Pick<Lead, 'name' | 'email' | 'phone' | 'notes'>>) => {
+    if (!canEdit) return false
+    try {
+      const response = await fetch('/api/crm/clients/' + lead.id, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...fields, version: lead.version }),
+      })
+      const payload = await response.json()
+      if (!response.ok || !payload.lead) {
+        if (response.status === 409 && !payload.reviewId) void fetchLeads()
+        throw new Error(payload.error || 'Could not save client details.')
       }
+      setLeads((current) => current.map((item) => item.id === lead.id ? { ...item, ...payload.lead } : item))
+      setActivityVersion((version) => version + 1)
       return true
-    },
-    [canEdit]
-  )
+    } catch (error) {
+      addToast({ title: error instanceof Error ? error.message : 'Could not save client details.', type: 'error', variant: 'compact' })
+      return false
+    }
+  }, [canEdit, fetchLeads])
 
-  /** Persist the internal note. No-ops when nothing actually changed. */
-  const saveNotes = useCallback(
-    async (lead: Lead, raw: string) => {
-      if (!canEdit) return
-      const next = raw.trim() === '' ? null : raw
-      if ((lead.notes ?? null) === next) return
+  const saveField = useCallback((lead: Lead, field: 'name' | 'email' | 'phone', value: string | null) =>
+    (lead[field] ?? null) === value ? Promise.resolve(true) : saveProfile(lead, { [field]: value }), [saveProfile])
 
-      const supabase = createClient()
-      const { error } = await supabase.from('leads').update({ notes: next }).eq('id', lead.id)
-      if (error) {
-        addToast({ title: error.message, type: 'error', variant: 'compact' })
-        return
-      }
-      setLeads((current) =>
-        current.map((item) => (item.id === lead.id ? { ...item, notes: next } : item))
-      )
+  const saveNotes = useCallback(async (lead: Lead, raw: string) => {
+    const next = raw.trim() || null
+    if ((lead.notes ?? null) === next) return
+    if (await saveProfile(lead, { notes: next })) {
       addToast({ title: 'Notes saved', type: 'success', variant: 'compact' })
-    },
-    [canEdit]
-  )
+    }
+  }, [saveProfile])
 
   const columns = useMemo(
     () =>
@@ -500,42 +411,13 @@ export default function LeadsPage() {
     [canEdit, updateStatus, deleteClient, toggleExpand, saveField, customFields, customValues, saveCustomValue]
   )
 
-  /**
-   * Expanded row.
-   *
-   * Rebuilt on shadcn Tabs so the three concerns (details, activity, chat) each
-   * get room instead of being crammed into one two-column slab. Notes were
-   * captured by the Add Client form but never displayed anywhere — they are
-   * now the first thing in Details, and editable in place.
-   */
   const renderSubRow = useCallback(
     (lead: Lead) => (
       <Tabs defaultValue="details" className="p-6">
-        {/* Counts inline rather than in badges: a pill around a single digit
-            drew more attention than the number deserved. */}
         <TabsList>
           <TabsTrigger value="details">Details</TabsTrigger>
-          <TabsTrigger value="activity">
-            Viewings
-            {appointments[lead.id]?.length ? (
-              <span className="ml-1.5 text-muted-foreground">
-                {appointments[lead.id].length}
-              </span>
-            ) : null}
-          </TabsTrigger>
-          <TabsTrigger value="chats">
-            Chats
-            {chatLogs[lead.id]?.length ? (
-              <span className="ml-1.5 text-muted-foreground">{chatLogs[lead.id].length}</span>
-            ) : null}
-          </TabsTrigger>
+          <TabsTrigger value="activity">Activity</TabsTrigger>
         </TabsList>
-
-        {/* Details deliberately does NOT repeat email / phone / source / added
-            / custom fields — every one of those is already a column on the row
-            the user just expanded, and duplicating them was the bulk of the
-            noise here. This tab carries only what the row cannot show: the
-            free-text note, and who owns the client. */}
         <TabsContent value="details" className="mt-4">
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_260px]">
             <div className="space-y-1.5">
@@ -557,6 +439,7 @@ export default function LeadsPage() {
 
             <div className="space-y-1.5">
               <Label>Assigned to</Label>
+              <p className="text-xs text-muted-foreground">This sets the client owner. WhatsApp conversations keep their assignees.</p>
               <OperationalAssignmentSelect
                 type="client"
                 permission="clients"
@@ -574,70 +457,13 @@ export default function LeadsPage() {
           </div>
         </TabsContent>
 
-        <TabsContent value="activity" className="mt-4 space-y-2">
-          {loadingDetails.includes(lead.id) ? (
-            <LoadingRows label="Loading viewings…" count={3} />
-          ) : appointments[lead.id]?.length ? (
-            appointments[lead.id].map((appointment) => (
-              <div
-                key={appointment.id}
-                className="flex items-center justify-between rounded-md border bg-background p-3"
-              >
-                <div className="min-w-0 text-sm">
-                  <p className="font-medium">
-                    {format(new Date(appointment.scheduled_at), 'EEEE, MMM d, yyyy')}
-                  </p>
-                  <p className="text-muted-foreground">
-                    {format(new Date(appointment.scheduled_at), 'h:mm a')}
-                  </p>
-                  {appointment.notes && (
-                    <p className="mt-1 truncate text-muted-foreground">{appointment.notes}</p>
-                  )}
-                </div>
-                <Badge variant="outline" className="shrink-0 capitalize">
-                  {appointment.status}
-                </Badge>
-              </div>
-            ))
-          ) : (
-            <p className="text-sm text-muted-foreground">No upcoming viewings.</p>
-          )}
-        </TabsContent>
-
-        <TabsContent value="chats" className="mt-4 space-y-2">
-          {loadingDetails.includes(lead.id) ? (
-            <LoadingRows label="Loading chats…" count={3} />
-          ) : chatLogs[lead.id]?.length ? (
-            chatLogs[lead.id].map((log) => (
-              <div
-                key={log.id}
-                className="flex items-center justify-between rounded-md border bg-background p-3"
-              >
-                <div className="text-sm">
-                  <p className="font-medium">
-                    {messageCount(log)} {messageCount(log) === 1 ? 'message' : 'messages'}
-                  </p>
-                  <p className="text-muted-foreground">
-                    {format(new Date(log.created_at), 'MMM d, yyyy')}
-                  </p>
-                </div>
-                <Button
-                  variant="link"
-                  size="sm"
-                  onClick={() => openTranscript(log)}
-                  className="h-auto p-0"
-                >
-                  View transcript
-                </Button>
-              </div>
-            ))
-          ) : (
-            <p className="text-sm text-muted-foreground">No recorded chat sessions.</p>
-          )}
+        <TabsContent value="activity" className="mt-4">
+          {businessId && <ClientTimeline key={lead.id + ':' + activityVersion} businessId={businessId} leadId={lead.id}
+            onTranscript={(id) => void openTranscript(lead.id, id)} />}
         </TabsContent>
       </Tabs>
     ),
-    [appointments, loadingDetails, chatLogs, canEdit, saveNotes]
+    [activityVersion, businessId, canEdit, openTranscript, saveNotes]
   )
 
   return (
@@ -650,12 +476,13 @@ export default function LeadsPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {isOwner && <Button variant="outline" onClick={() => setReviewsOpen(true)}>Identity reviews</Button>}
           <Button variant="outline" onClick={() => setCustomFieldsOpen(true)} className="gap-2">
             <SlidersHorizontal className="size-4" />
             Custom fields
           </Button>
           {canEdit ? (
-            <Button onClick={() => { reset(); setDialogOpen(true) }} className="gap-2">
+            <Button onClick={() => { createAttempt.current = null; reset(); setDialogOpen(true) }} className="gap-2">
               <Plus className="size-4" />
               Add Client
             </Button>
@@ -746,6 +573,9 @@ export default function LeadsPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {isOwner && <IdentityReviews open={reviewsOpen} onClose={() => setReviewsOpen(false)} clients={leads}
+        onResolved={() => { setActivityVersion((value) => value + 1); void fetchLeads() }} />}
 
       <Dialog open={Boolean(transcriptLog)} onOpenChange={(open) => !open && setTranscriptLog(null)}>
         <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col">

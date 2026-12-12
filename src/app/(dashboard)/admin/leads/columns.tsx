@@ -34,6 +34,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 
 export interface Lead {
+  version?: number
   id: string
   name: string
   email: string | null

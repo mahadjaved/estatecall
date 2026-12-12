@@ -9,7 +9,8 @@
 | Audit baseline | [22147b29](https://github.com/mahadjaved/estatecall/commit/22147b29eab60bee2d126f93db3b78f4cd37b1d2) |
 | Implementation plan baseline | [7f858d0f](https://github.com/mahadjaved/estatecall/commit/7f858d0f0163a047b5af76ea46b11f941d461b6d), reviewed December 12, 2026 |
 | Phase 1 | Implemented, [PR #83](https://github.com/mahadjaved/estatecall/pull/83) merged as `65f40c6d`. Mahad confirmed it is working. |
-| Phase 2 | Implemented for review. See [Agency deployment and handover](docs/agency-deployment.md). Hosted rollout checks are pending. |
+| Phase 2 | [PR #85](https://github.com/mahadjaved/estatecall/pull/85) merged. See [Agency deployment and handover](docs/agency-deployment.md). |
+| Phase 3 | Implemented for review. See [CRM client identity and linked history](docs/crm-identity.md). Hosted and provider checks are pending. |
 
 This is the working project plan. Update this status table after each approved phase with the merged revision, verification results, and remaining work. The baseline findings below describe the revision originally reviewed. Check the current branch and the latest applicable changes before executing a phase. Keep each approved phase independently reviewable and report what changed, what was verified, and what is pending.
 
@@ -518,4 +519,4 @@ Inventory and back up before applying changes. Add nullable columns and tables, 
 | Opportunity scope | Thin buyer/seller pipelines with dated next actions. |
 | External inventory | Built-in listings for the pilot. Decide the external reference strategy before onboarding agencies that rely on other inventory. |
 
-**Next checkpoint:** Review Phase 2 and verify the documented rollout on an isolated hosted Supabase agency. Phase 3 starts with identity and inquiry schema after Phase 2 is accepted. Preserve this document as the scope, verification, and handoff reference.
+**Next checkpoint:** Review the Phase 3 migrations and verify intake and client history on an isolated hosted agency. Phase 4 starts with the shared booking contract and slot protection after Phase 3 is accepted. Preserve this document as the scope, verification, and handoff reference.

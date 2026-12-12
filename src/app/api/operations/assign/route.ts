@@ -1,3 +1,4 @@
+import { assignClient } from '@/lib/crm/assignments'
 import { NextResponse } from 'next/server'
 import { requireOwner, isDenied } from '@/lib/business/require-role'
 import { normalizePermissions, type PermissionKey } from '@/lib/permissions'
@@ -37,6 +38,16 @@ export async function POST(request: Request) {
     if (!member || (member as any).role === 'owner' || (member as any).is_active === false || !hasRequiredAccess) {
       return NextResponse.json({ error: `The Sales Agent needs Full Access to ${target.permission}.` }, { status: 400 })
     }
+  }
+
+  if (body.type === 'client') {
+    const result = await assignClient(supabase, {
+      businessId: auth.businessId, clientId: body.id, assigneeId: assignedTo, actorId: auth.userId,
+    })
+    if (result.error || result.data !== true) {
+      return NextResponse.json({ error: 'Could not assign this client.' }, { status: result.error?.code === 'P0002' ? 404 : 400 })
+    }
+    return NextResponse.json({ ok: true, assigned_to: assignedTo })
   }
 
   const { data, error } = await supabase

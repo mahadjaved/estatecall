@@ -62,6 +62,19 @@ function fixture({ result = { data: { id: 'saved-id' }, error: null }, user = { 
     bindings: {
       ...writeResult, canEdit, businessId: business?.id, createClient: () => client,
       submitPending: { current: false }, mutationPending: { current: false },
+      createAttempt: { current: null },
+      fetch: async (path, request) => {
+        assert.equal(path, '/api/crm/clients')
+        if (!user || !business) return { ok: false, json: async () => ({ error: 'Agency access unavailable' }) }
+        const payload = JSON.parse(request.body)
+        assert.ok(payload.requestId)
+        events.push({ table: 'leads', operation: 'insert', payload })
+        const response = typeof result === 'function' ? result() : result
+        return {
+          ok: !response.error,
+          json: async () => response.error ? { error: response.error.message } : response.data ?? {},
+        }
+      },
       pendingListings: { current: new Set() },
       getAccessibleBusiness: async () => business,
       setSubmitting: (value) => events.push({ submitting: value }),

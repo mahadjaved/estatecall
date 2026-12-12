@@ -1,3 +1,4 @@
+import { clientProfileFields, saveClientProfile } from '@/lib/crm/clients'
 /**
  * GET    /api/whatsapp/conversations/:id  → transcript for one contact
  * PATCH  /api/whatsapp/conversations/:id  → toggle the AI bot / clear unread
@@ -163,7 +164,14 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     }
   }
   if (body.mark_read) updates.unread_count = 0
-  if (typeof body.name === 'string') updates.name = body.name.trim() || null
+  if (body.name !== undefined) {
+    const name = clientProfileFields.name.safeParse(body.name)
+    if (!name.success || Object.keys(updates).length) {
+      return NextResponse.json({ error: 'Send a valid name as a separate profile update.' }, { status: 400 })
+    }
+    return saveClientProfile(supabase, { businessId: auth.businessId, actorId: auth.userId,
+      isOwner: auth.isOwner, contactId: id, profile: { name: name.data } })
+  }
 
   if (Object.keys(updates).length === 0) {
     return NextResponse.json({ error: 'Nothing to update' }, { status: 400 })

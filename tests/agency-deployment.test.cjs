@@ -106,8 +106,8 @@ test('Phase 2 upgrade preserves existing CRM rows and keeps private access scope
       (SELECT array_agg(id ORDER BY id) FROM chat_logs) AS chat_logs
   `)
   const before = await snapshot()
-  await replay(db, manifest.slice(prePhase2))
-  await replay(db, manifest.slice(prePhase2))
+  await replay(db, manifest.slice(prePhase2, manifest.indexOf('migrations/add_crm_client_identity.sql')))
+  await replay(db, manifest.slice(prePhase2, manifest.indexOf('migrations/add_crm_client_identity.sql')))
   assert.deepEqual((await snapshot()).rows, before.rows)
   const privateBucket = await db.query("SELECT public FROM storage.buckets WHERE id = 'whatsapp-private-media'")
   assert.deepEqual(privateBucket.rows, [{ public: false }])
@@ -242,6 +242,7 @@ test('valid public booking and transcript write use the verified agency', async 
   const db = fakeDb([agencies[0]])
   const stubs = {
     '@/lib/business/deployment-context': resolver,
+    '@/lib/crm/identity': loadModule('src/lib/crm/identity.ts'),
     '@/lib/whatsapp/supabase': { createServiceClient: () => db },
   }
   const { POST } = loadModule('src/app/api/book-appointment/route.ts', stubs)
@@ -272,3 +273,141 @@ test('valid public booking and transcript write use the verified agency', async 
   assert.deepEqual(db.writes.map(({ table, payload }) => [table, payload.business_id]),
     [['appointments', agencyA], ['notifications', agencyA], ['chat_logs', agencyA]])
 })
+
+test('Phase 3 preserves explicit identities, reviews uncertain matches, and scopes client history', async (t) => {
+  const db = await createFixture()
+  t.after(() => db.close())
+  const start = manifest.indexOf('migrations/add_crm_client_identity.sql')
+  assert.ok(start > 0)
+  await replay(db, manifest.slice(0, start))
+  await seedAgencyRows(db)
+  const { rows: seeded } = await db.query("SELECT id FROM leads WHERE business_id=$1 AND name='A assigned'", [agencyA])
+  const existing = seeded[0].id
+  const { rows: contacts } = await db.query(
+    "UPDATE contacts SET lead_id=$1,assigned_to=$2 WHERE business_id=$3 RETURNING id", [existing, agent, agencyA],
+  )
+  const contactId = contacts[0].id
+  await db.query("UPDATE leads SET email='person@example.test' WHERE id=$1", [existing])
+
+  await replay(db, manifest.slice(start))
+
+  const call = async (statement, args) => (await db.query(statement, args)).rows[0].result
+  const capture = (agency, source, event, profile, contact = null, session = null) => call(
+    'SELECT crm_resolve_client($1,$2,$3,$4,$5,$6) AS result',
+    [agency, source, event, JSON.stringify(profile), contact, session],
+  )
+  const linked = await capture(agencyA, 'whatsapp', 'wa-message-1', {}, contactId)
+  assert.equal(linked.lead_id, existing)
+
+  const phoneLess = await db.query("INSERT INTO contacts (business_id,wa_user_id) VALUES ($1,'PK.123') RETURNING id", [agencyA])
+  const phoneLessId = phoneLess.rows[0].id
+  const [one, replayed] = await Promise.all([
+    capture(agencyA, 'whatsapp', 'wa-no-phone', { name: 'A assigned' }, phoneLessId),
+    capture(agencyA, 'whatsapp', 'wa-no-phone', { name: 'A assigned' }, phoneLessId),
+  ])
+  assert.ok(one.lead_id)
+  assert.notEqual(one.lead_id, existing)
+  assert.equal(one.lead_id, replayed.lead_id)
+  assert.equal(one.inquiry_id, replayed.inquiry_id)
+  assert.equal(one.created, true)
+  assert.equal(replayed.created, false)
+
+  const session = '90000000-0000-4000-8000-000000000011'
+  const site = await capture(agencyA, 'website', session, { email: 'PERSON@example.test' }, null, session)
+  assert.ok(site.review_id)
+  assert.notEqual(site.lead_id, existing)
+  const beta = await capture(agencyB, 'website', session, { email: 'PERSON@example.test' }, null, session)
+  assert.equal(beta.review_id, null)
+  const { rows: log } = await db.query(
+    "INSERT INTO chat_logs (business_id,session_id,public_session_id,messages) VALUES ($1,$2::text,$2::text::uuid,'[]') RETURNING lead_id",
+    [agencyA, session],
+  )
+  assert.equal(log[0].lead_id, site.lead_id)
+  const { rows: viewing } = await db.query(
+    "INSERT INTO appointments (business_id,lead_name,scheduled_at,crm_website_session_id) VALUES ($1,'A assigned',now(),$2) RETURNING id,lead_id",
+    [agencyA, session],
+  )
+  assert.equal(viewing[0].lead_id, site.lead_id)
+  assert.equal(await call('SELECT crm_review_identity($1,$2,$3,$4) AS result', [agencyA,site.review_id,ownerA,existing]), true)
+  await capture(agencyA, 'website', session, { name: 'Different Name' }, null, session)
+  const verified = await db.query('SELECT name FROM leads WHERE id=$1', [existing])
+  assert.equal(verified.rows[0].name, 'A assigned')
+  const verifiedViewing = await db.query('SELECT lead_id FROM appointments WHERE id=$1', [viewing[0].id])
+  assert.equal(verifiedViewing.rows[0].lead_id, existing)
+
+  const edit = (id, contact, version, patch) => call(
+    "SELECT crm_save_client_profile($1,$2,true,$3,$4,$5,$6) AS result",
+    [agencyA,ownerA,id,contact,version,JSON.stringify(patch)],
+  )
+  const saved = await edit(existing,null,1,{ email: null })
+  assert.equal(saved.lead.email, null)
+  const sidebar = await db.query('SELECT email FROM contacts WHERE id=$1',[contactId])
+  assert.equal(sidebar.rows[0].email, null)
+  const stale = await edit(null,contactId,1,{ name: 'Stale value' })
+  assert.equal(stale.conflict, 'stale_profile')
+  const savedFromChat = await edit(null,contactId,2,{ name: 'Updated from inbox' })
+  assert.equal(savedFromChat.lead.name, 'Updated from inbox')
+  const providerRefresh = await call('SELECT resolve_whatsapp_contact($1,$2,$3,NULL,$4) AS result',
+    [agencyA,'15550000100','PK.987','Provider display name'])
+  assert.equal(providerRefresh.contact.name, 'Updated from inbox')
+  const restoreEmail = await edit(existing,null,3,{ email: 'updated@example.test' })
+  assert.equal(restoreEmail.lead.email,'updated@example.test')
+  const clearFromChat = await edit(null,contactId,4,{ email: null })
+  assert.equal(clearFromChat.lead.email,null)
+  assert.equal(clearFromChat.contact.email,null)
+
+
+  await db.query("UPDATE business_members SET permissions=permissions || '{\"whatsapp\":\"full\"}' WHERE business_id=$1 AND user_id=$2", [agencyA,agent])
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.equal(await call("SELECT crm_assign_chat($1,$2,$3,'manual',$4,NULL,NULL) AS result", [agencyA,phoneLessId,agent,ownerA]), true)
+  }
+  const assignments = await db.query('SELECT id FROM chat_assignments WHERE business_id=$1 AND contact_id=$2', [agencyA,phoneLessId])
+  assert.equal(assignments.rows.length, 1)
+  await db.query("INSERT INTO messages (business_id,contact_id,sender,content) VALUES ($1,$2,'user','Explicit history')",[agencyA,contactId])
+  await asRole(db,'authenticated',ownerA,async (tx) => {
+    const rows = await tx.query('SELECT kind,detail FROM crm_client_timeline($1,$2)',[agencyA,existing])
+    assert.ok(rows.rows.some((row) => row.kind === 'transcript'))
+    assert.ok(rows.rows.some((row) => row.kind === 'whatsapp_message' && row.detail === 'Explicit history'))
+    const outside = await tx.query('SELECT kind FROM crm_client_timeline($1,$2)',[agencyB,beta.lead_id])
+    assert.deepEqual(outside.rows,[])
+    const isolated = await tx.query('SELECT kind FROM crm_client_timeline($1,$2)',[agencyA,one.lead_id])
+    assert.ok(!isolated.rows.some((row) => row.kind === 'whatsapp_message'))
+  })
+
+  await asRole(db,'authenticated',agent,async (tx) => {
+    const timeline = await tx.query('SELECT kind FROM crm_client_timeline($1,$2)',[agencyA,existing])
+    assert.ok(timeline.rows.some((row) => row.kind === 'whatsapp_message'))
+    assert.ok(!timeline.rows.some((row) => row.kind === 'transcript'))
+  })
+
+  const denied = await asRole(db,'authenticated',agent,async (tx) => {
+    const rows = await tx.query('SELECT claim_privilege FROM (SELECT has_function_privilege(current_user, $1, \'EXECUTE\') AS claim_privilege) v',[
+      'crm_resolve_client(uuid,text,text,jsonb,uuid,uuid,uuid,uuid,uuid,boolean)',
+    ])
+    return rows.rows[0].claim_privilege
+  })
+  assert.equal(denied,false)
+  await testNativeVoiceClientLinks(db)
+})
+
+async function testNativeVoiceClientLinks(db) {
+  await replay(db, ['migrations/add_native_website_voice.sql','migrations/add_native_website_voice_actions.sql',
+    'migrations/link_native_voice_crm_clients.sql'])
+  const sessionId = '90000000-0000-4000-8000-000000000020'
+  await db.query(`
+    INSERT INTO native_voice_sessions (id,business_id,request_id,visitor_id,token_hash,status,expires_at)
+     VALUES ($1,$2,gen_random_uuid(),gen_random_uuid(),'hash','connected',now()+interval '1 hour')
+  `,[sessionId,agencyA])
+  const save = JSON.stringify({ name: 'Voice prospect', email: 'voice@example.test' })
+  await db.query("SELECT apply_native_voice_action($1,'save_contact',$2)",[sessionId,save])
+  await db.query("SELECT apply_native_voice_action($1,'save_contact',$2)",[sessionId,save])
+  await db.query("SELECT apply_native_voice_action($1,'request_viewing',$2)",[sessionId,JSON.stringify({ confirmed: true, scheduled_at: new Date(Date.now() + 86400000).toISOString() })])
+  const result = await db.query(`
+    SELECT i.lead_id,a.lead_id AS booked_lead FROM crm_inquiries i
+      JOIN native_voice_sessions s ON s.id=i.session_id AND s.business_id=i.business_id
+      JOIN appointments a ON a.id=s.appointment_id AND a.business_id=s.business_id
+    WHERE s.id=$1
+  `,[sessionId])
+  assert.equal(result.rows.length,1)
+  assert.equal(result.rows[0].lead_id,result.rows[0].booked_lead)
+}

@@ -73,7 +73,7 @@ export async function POST(request: Request) {
         timezone: timezone || null,
         status: 'scheduled',
       })
-      .select()
+      .select('id, business_id, lead_name, lead_email, lead_phone, scheduled_at, timezone, notes, status, created_at')
       .single()
 
     if (error) {

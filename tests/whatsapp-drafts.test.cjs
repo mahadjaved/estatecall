@@ -126,7 +126,8 @@ for (const saveFails of [false, true]) {
       upsertContactDetailed: async () => ({ created: false, contact: {
         id: contact, status: 'open', bot_status: 'active', last_inbound_at: '2026-01-01',
       } }),
-      recordInboundMessage: async () => ({ message: { id: 'inbound' }, inserted: true }), ensureLead: async () => {},
+      recordInboundMessage: async () => ({ message: { id: 'inbound' }, inserted: true }),
+      resolveClient: async () => ({ lead_id: 'linked-client' }),
       incrementAiReplyCount: async () => {},
       dispatchInboundToFlows: async () => ({ consumed: false }),
       loadAiConfig: async () => null,

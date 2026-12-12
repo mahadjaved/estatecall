@@ -1,3 +1,4 @@
+import { resolveClient } from '@/lib/crm/identity'
 /**
  * Inbound webhook processing.
  *
@@ -18,7 +19,6 @@ import { sendAndRecordButtons, sendAndRecordText } from './outbound'
 import { createServiceClient } from './supabase'
 import {
   applyDeliveryStatus,
-  ensureLead,
   incrementAiReplyCount,
   isDuplicateInbound,
   recordInboundMessage,
@@ -422,6 +422,7 @@ async function createAppointmentFromDraft(
 
   const payload: Record<string, unknown> = {
     business_id: businessId,
+    crm_contact_id: contactId,
     lead_name,
     lead_email,
     lead_phone,
@@ -478,6 +479,18 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
   summary.received += 1
 
   if (message.id && (await isDuplicateInbound(config.business_id, message.id))) {
+    const db = createServiceClient()
+    if (db && message.type !== 'reaction') {
+      const { data: stored } = await db.from('messages').select('contact_id, contacts!inner(lead_id)')
+        .eq('business_id', config.business_id).eq('wa_message_id', message.id)
+        .is('contacts.lead_id', null).maybeSingle()
+      if (stored) {
+        await resolveClient(db, {
+          businessId: config.business_id, source: 'whatsapp', eventId: message.id,
+          contactId: stored.contact_id, trustedPhone: Boolean(normalizePhone(message.from || '')),
+        }).catch(() => summary.errors.push('Could not recover CRM inquiry'))
+      }
+    }
     summary.duplicates += 1
     return
   }
@@ -572,7 +585,20 @@ async function handleMessage(config: WhatsAppConfig, value: WebhookValue, messag
     })
   }
 
-  if (customerPhone) await ensureLead(config.business_id, customerPhone, profileName)
+  if (isFirstInboundMessage || contact.status === 'closed' || !contact.lead_id) {
+    const db = createServiceClient()
+    if (db) {
+      try {
+        await resolveClient(db, {
+          businessId: config.business_id, source: 'whatsapp', eventId: message.id,
+          contactId: contact.id, profile: { name: profileName }, trustedPhone: Boolean(incomingPhone),
+        })
+      } catch {
+        // The conversation and inbound message remain available even if CRM intake is delayed.
+        summary.errors.push('Could not record CRM inquiry')
+      }
+    }
+  }
 
   // A customer replying to a closed thread starts a fresh AI-owned query.
   if (contact.status === 'closed') {
