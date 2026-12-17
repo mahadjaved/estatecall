@@ -111,7 +111,7 @@ test('public session validation forbids phone identity, settings injection and o
 test('native reservations enforce RLS, idempotency, tenant isolation, expiry and usage limits', async () => {
  const db = new PGlite()
  try {
-  await db.exec('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS; CREATE TABLE businesses (id uuid PRIMARY KEY);')
+  await db.exec('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS; CREATE TABLE businesses (id uuid PRIMARY KEY); CREATE TABLE leads(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),business_id uuid,name text,email text,phone text,source text,notes text); CREATE TABLE appointments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),business_id uuid,lead_name text,lead_email text,lead_phone text,scheduled_at timestamptz,status text,notes text);')
   const migration = readFileSync(resolve(root, 'supabase/migrations/add_native_website_voice.sql'), 'utf8')
   await db.exec(migration); await db.exec(migration)
   const a=crypto.randomUUID(), b=crypto.randomUUID(), visitor=crypto.randomUUID(), request=crypto.randomUUID()
@@ -175,7 +175,8 @@ test('voice CRM actions isolate contacts and make viewing retries idempotent', a
   CREATE TABLE businesses(id uuid PRIMARY KEY);
   CREATE TABLE leads(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),business_id uuid,name text,email text,phone text,source text,notes text);
   CREATE TABLE appointments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),business_id uuid,lead_name text,lead_email text,lead_phone text,scheduled_at timestamptz,status text,notes text);`)
-  for(const name of ['add_native_website_voice.sql','add_native_website_voice_actions.sql']) await db.exec(readFileSync(resolve(root,'supabase/migrations',name),'utf8'))
+  const migration=readFileSync(resolve(root,'supabase/migrations/add_native_website_voice.sql'),'utf8')
+  await db.exec(migration); await db.exec(migration)
   const business=crypto.randomUUID(),session=crypto.randomUUID(),other=crypto.randomUUID()
   await db.query('INSERT INTO businesses VALUES ($1)',[business])
   await db.query("INSERT INTO leads(id,business_id,name,email,notes) VALUES ($1,$2,'Private existing contact','visitor@example.com','Private notes')",[other,business])
