@@ -63,7 +63,7 @@ npm run dev
 ```
 
 1. Open [localhost:3000/login](http://localhost:3000/login) and sign in with the owner account. Confirm you land on `/admin` and see the expected business.
-2. Create a sample client from **Leads** and a sample viewing. Check that both are visible to the owner.
+2. Create a sample client from **Clients** and a sample viewing from **Viewings**. Check that both are visible to the owner.
 3. To use the public site, open **Website** in the dashboard, confirm it is published, and check `/` and `/listings` in a signed-out window.
 
 If sign-in succeeds but the dashboard shows an access error, confirm the user UUID matches `businesses.user_id` and has an owner row in `public.business_members`. If a Data API request reports a missing relation or permission error, check the schema order, project URL, and Data API grants.
