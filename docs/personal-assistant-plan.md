@@ -679,7 +679,7 @@ need the migration.
 | `src/app/api/assistant/chat/route.ts`, `actions/[id]/route.ts`, `settings/route.ts` | Endpoints. |
 | `supabase/migrations/add_assistant.sql` | Section 10. |
 | `tests/assistant-*.test.cjs` | Section 15. |
-| `docs/assistant.md`, `third_party/react-bits-LICENSE.md` | Feature documentation and licence notice. |
+| `docs/assistant.md`, [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md#react-bits-strands) | Feature documentation and licence notice. |
 
 **Changed**
 
@@ -731,7 +731,7 @@ this repo uses `ui/` for primitives only.
 | Fills its parent | Wrap in a sized, `relative`, `rounded-full overflow-hidden` button. |
 | Renders nothing without WebGL2 | Feature-detect once and fall back to a static gradient orb. |
 | Continuous render loop | It already pauses when offscreen or in a hidden tab and honours reduced motion. Lazy-load it, cap `maxDevicePixelRatio` at 1.5, and measure idle GPU cost on a modest laptop. If it is too high, add a pause for the idle state to our copy and document the deviation. |
-| Licence: MIT + Commons Clause | Use inside an application is permitted; reselling or redistributing the component itself is not. Keep the notice in `third_party/`. Worth a read, since this product is sold white-label. |
+| Licence: MIT + Commons Clause | Use inside an application is permitted; reselling or redistributing the component itself is not. See [third-party notices](../THIRD_PARTY_NOTICES.md#react-bits-strands). Worth a read, since this product is sold white-label. |
 
 ---
 

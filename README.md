@@ -49,4 +49,4 @@ Run `npm run lint`, `npm run type-check`, and `npm test` before opening a pull r
 
 ## Licensing
 
-The repository does not currently declare a project-wide license. Bundled third-party code has its own terms and attribution in [`third_party/`](third_party/).
+EstateCall's original code is released under the [MIT License](LICENSE). Bundled third-party code is covered by its respective terms in [Third-party notices](THIRD_PARTY_NOTICES.md), including the React Bits Strands component.
