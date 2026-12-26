@@ -2,7 +2,7 @@
 
 The customer calling icon sits beside the existing website chat icon. It opens a phone-style panel and starts live browser audio, microphone controls, elapsed time, audio-reactive visual feedback, transcripts and hang-up. It does not dial telephone numbers. The CRM contains configuration and conversation history, not a dialer.
 
-The audio service in `services/voice` runs as part of your own deployment. It uses WebRTC, Silero voice detection, turn detection, streaming speech recognition / synthesis, interruptions, silence and duration limits. The source attribution is retained in `third_party`; no upstream account, hosted API or widget is used.
+The audio service in `services/voice` runs as part of your own deployment. It uses WebRTC, Silero voice detection, turn detection, streaming speech recognition / synthesis, interruptions, silence and duration limits. See [third-party notices](../THIRD_PARTY_NOTICES.md#dograh-voice-runtime-code) for source attribution.
 
 ## Shared behavior
 
