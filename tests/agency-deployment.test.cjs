@@ -9,8 +9,10 @@ const { btree_gist } = require('@electric-sql/pglite/contrib/btree_gist')
 
 const root = resolve(__dirname, '..')
 const read = (path) => readFileSync(resolve(root, path), 'utf8')
-const manifest = read('docs/agency-deployment.md')
-  .split('<!-- fresh-migrations:start -->')[1].split('```text\n')[1].split('\n```')[0].split('\n')
+const manifest = Array.from(
+  read('supabase/bootstrap.psql').matchAll(/^\\ir ([^\r\n]+)$/gm),
+  ([, path]) => path,
+)
 
 async function replay(db, files) {
   for (const file of files) {

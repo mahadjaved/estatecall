@@ -295,7 +295,7 @@ test('DashboardMain and DashboardHeader adjust gutters and bottom clearance in d
 
   const waDock = renderMain('/admin/whatsapp', { dock: true })
   assert.match(waDock, /pb-\[5\.25rem\]/)
-  assert.doesNotMatch(waDock, /pt-16/)
+  assert.match(waDock, /pt-16/)
 
   const siteDock = renderMain('/admin/website', { dock: true })
   assert.match(siteDock, /pb-\[5\.25rem\]/)

@@ -76,7 +76,6 @@ function fixture({ result = { data: { id: 'saved-id' }, error: null }, user = { 
           json: async () => response.error ? { error: response.error.message } : response.data ?? {},
         }
       },
-      pendingListings: { current: new Set() },
       getAccessibleBusiness: async () => business,
       setSubmitting: (value) => events.push({ submitting: value }),
       setDialogOpen: (value) => events.push({ open: value }),
@@ -175,13 +174,16 @@ test('viewing notification failure keeps the saved viewing and reports delivery 
   assert.ok(f.events.some((event) => event.toast?.type === 'info'))
 })
 
+const runListingAction = (_id, _action, work) => work()
+
 function listingDetail(f) {
   return handlers(admin + '/listings/[id]/page.tsx', 'ListingDetailPage',
     ['mutateListing', 'toggleVisibleToAI', 'deleteListing'], {
       ...f.bindings, listing: { id: 'listing', is_visible_to_ai: false },
       setListing: (saved) => f.events.push({ saved }),
       confirm: async () => true,
-      router: { push: (path) => f.events.push({ path }) },
+      run: runListingAction,
+      navigate: (path) => f.events.push({ path }),
     })
 }
 
@@ -238,6 +240,7 @@ test('listing list keeps the old rows after failed updates and deletes', async (
     ['mutateListing', 'toggleActive', 'deleteListing'], {
       ...f.bindings,
       confirm: async () => true,
+      run: runListingAction,
       setListings: () => f.events.push({ listChanged: true }),
       refreshAfterSave: async () => f.events.push({ refreshed: true }),
     })
