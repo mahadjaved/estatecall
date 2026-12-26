@@ -40,16 +40,7 @@ Customer's WhatsApp
 
 ## 2. Database migration
 
-Run once against your Supabase project (SQL Editor or `supabase db push`):
-
-```
-supabase/migrations/rebuild_whatsapp.sql
-```
-
-It is idempotent and safe to re-run. It creates/upgrades `whatsapp_config`,
-`contacts` and `messages`, adds the unique index on `wa_message_id` (webhook
-retry protection), installs the triggers that maintain conversation ordering and
-unread counts, tightens RLS, and enables realtime on both tables.
+For a fresh Supabase project, follow the [database setup](setup.md#2-initialize-supabase). It applies `rebuild_whatsapp.sql` and its follow-up migrations in order. On an existing installation, review the [upgrade procedure](agency-deployment.md#upgrade-an-existing-deployment) and the [inbox schema upgrades](#inbox-schema-upgrades) before applying any outstanding files.
 
 ---
 
@@ -62,14 +53,15 @@ Required:
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key |
 | `SUPABASE_SERVICE_ROLE_KEY` | **Required** — the webhook has no user session |
-| `GOOGLE_AI_API_KEY` | Gemini key for the AI chatbot |
 
-Optional:
+Optional or feature-specific:
 
 | Variable | Notes |
 | --- | --- |
-| `NEXT_PUBLIC_APP_URL` | Public origin; used to render the webhook callback URL |
-| `WHATSAPP_VERIFY_TOKEN` | Default hub verify token (defaults to `estatecall_verify`) |
+| `NEXT_PUBLIC_APP_URL` | Public HTTPS origin used to form the webhook callback URL |
+| `GOOGLE_AI_API_KEY` | Optional Gemini fallback for AI auto-replies |
+| `WHATSAPP_CREDENTIAL_KEY` | Base64-encoded 32-byte key for encrypting dashboard-saved credentials |
+| `WHATSAPP_VERIFY_TOKEN` | Custom webhook verify token to share with Meta |
 | `WHATSAPP_APP_SECRET` | Enables `X-Hub-Signature-256` validation on the webhook |
 | `WHATSAPP_GRAPH_VERSION` | Graph API version (defaults to `v21.0`) |
 | `WHATSAPP_PHONE_NUMBER_ID` | Single-tenant fallback if you don't want to use the UI |
@@ -88,18 +80,17 @@ Credentials saved in the dashboard always take priority over env values.
    token. For production, create a System User in Business Settings and generate
    a *permanent* token with `whatsapp_business_messaging` and
    `whatsapp_business_management` permissions — the temporary token expires in 24 h.
-3. In EstateCall, open **Dashboard → WhatsApp → Settings**, paste the Phone
+3. Configure `WHATSAPP_CREDENTIAL_KEY` and `WHATSAPP_APP_SECRET` on the server. In EstateCall, open **Dashboard → WhatsApp → Settings**, paste the Phone
    Number ID, the WABA ID (optional) and the token, then click **Save credentials**.
    The app immediately validates them against Meta and shows the verified number.
 4. Still in Settings, copy the **Callback URL** and **Verify token**.
 5. In Meta, go to **WhatsApp → Configuration → Webhook → Edit**, paste both
    values and click *Verify and save*.
 6. Click **Manage** next to Webhook fields and subscribe to **`messages`**.
-7. Back in EstateCall, turn on **WhatsApp channel** and **AI chatbot auto-reply**.
+7. Back in EstateCall, turn on **WhatsApp channel**. Enable **AI chatbot auto-reply** if you have configured an AI provider and want automated replies.
 8. Click **Test connection** — optionally enter a phone number to receive a real
    test message.
-9. Message your WhatsApp Business number from a phone. The conversation appears
-   in the inbox within a second and the AI replies.
+9. Message your WhatsApp Business number from a phone and check that the conversation appears in the inbox. Reply from the dashboard and verify the phone receives it. Test AI replies separately if enabled.
 
 ---
 

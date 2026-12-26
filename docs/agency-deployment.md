@@ -4,70 +4,7 @@ EstateCall pilots run one agency per app deployment and Supabase project. Use th
 
 ## Fresh project
 
-Use the Supabase SQL editor or the documented PostgreSQL connection to apply these files in order. The entries below are relative to `supabase/`. Record each successful file and its Git revision in the agency deployment log. The historical filenames do not form a timestamped migration sequence. Stop on an error and reconcile the applied state before continuing.
-
-<!-- fresh-migrations:start -->
-```text
-schema.sql
-migrations/add_listings.sql
-migrations/add_websites.sql
-migrations/add_website_luxury_fields.sql
-migrations/add_chat_logs.sql
-migrations/add_tickets.sql
-migrations/add_reschedule_notifications.sql
-migrations/fix_appointments_and_notifications.sql
-migrations/add_appointments_timezone.sql
-migrations/rebuild_whatsapp.sql
-migrations/add_ai_suite.sql
-migrations/add_team_access.sql
-migrations/platform_homepage_and_crm.sql
-migrations/fix_businesses_rls_recursion.sql
-migrations/agent_enhancements.sql
-migrations/add_agent_id_to_knowledge.sql
-migrations/add_website_knowledge_import.sql
-migrations/extend_ai_usage_modes_for_website_import.sql
-migrations/add_flows.sql
-migrations/root_domain_website.sql
-migrations/add_contact_tags.sql
-migrations/add_listings_ai_visibility.sql
-migrations/add_default_currency.sql
-migrations/add_listing_photos_bucket.sql
-migrations/add_avatars_bucket.sql
-migrations/add_chat_media_bucket.sql
-migrations/add_whatsapp_notification_type.sql
-migrations/add_whatsapp_appointment_drafts.sql
-migrations/repair_whatsapp_appointment_drafts.sql
-migrations/white_label_cleanup.sql
-migrations/zz_granular_permissions_and_sales_agents.sql
-migrations/zz_appointments_rls_and_contact_fields_fix.sql
-migrations/add_dashboard_sticky_sidebar.sql
-migrations/add_dashboard_font_preference.sql
-migrations/add_dashboard_dock_mode.sql
-migrations/add_dashboard_compact_mode.sql
-migrations/add_lead_custom_values.sql
-migrations/add_widget_settings.sql
-migrations/add_whatsapp_contact_identity.sql
-migrations/add_whatsapp_delivery_receipts.sql
-migrations/add_whatsapp_history_index.sql
-migrations/add_whatsapp_inbox_presence.sql
-migrations/fix_contacts_replica_identity.sql
-migrations/add_whatsapp_inbox_queues.sql
-migrations/add_whatsapp_interactive_content.sql
-migrations/add_whatsapp_private_media.sql
-migrations/add_whatsapp_reactions.sql
-migrations/add_whatsapp_reply_context.sql
-migrations/add_whatsapp_send_attempts.sql
-migrations/add_public_chat_session_key.sql
-migrations/zz_private_crm_public_access.sql
-migrations/add_crm_client_identity.sql
-migrations/add_crm_client_operations.sql
-migrations/add_crm_client_timeline.sql
-migrations/add_crm_opportunities_and_tasks.sql
-migrations/add_crm_booking_contract.sql
-migrations/add_crm_booking_operations.sql
-migrations/add_crm_booking_constraints.sql
-```
-<!-- fresh-migrations:end -->
+Follow the [setup guide](setup.md) to configure the Data API, apply the database schema, and create the first owner. [The bootstrap file](../supabase/bootstrap.psql) lists the SQL files in dependency order for a fresh project. Record the Git revision and the applied files in the agency deployment log.
 
 Optional website voice uses `add_native_website_voice.sql` and then `add_native_website_voice_actions.sql` then `link_native_voice_crm_clients.sql` and `link_native_voice_crm_booking.sql`. Follow [native website voice](native-website-voice.md) for runtime config and verification. The WhatsApp schema is installed even for agencies that connect their number later because dashboard permissions and Flows depend on its tables. Follow [WhatsApp setup](whatsapp-setup.md) for credentials, webhook subscription and channel verification.
 
